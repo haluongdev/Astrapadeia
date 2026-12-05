@@ -1,0 +1,16 @@
+fastapi
+uvicorn[standard]
+pydantic>=2
+python-dotenv
+requests
+sqlalchemy>=2
+psycopg2-binary
+numpy
+sentence-transformers
+pymupdf
+python-docx
+python-pptx
+pillow
+pytesseract
+langdetect
+nltk

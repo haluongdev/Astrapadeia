@@ -1,0 +1,409 @@
+@import "tailwindcss";
+
+/* Vietnamese-safe global text stack. Segoe UI/Noto Sans provide Vietnamese
+   glyph coverage when Be Vietnam Pro or Inter is not available locally. */
+:root,
+html,
+body,
+button,
+input,
+textarea,
+select {
+  font-family:
+    "Be Vietnam Pro",
+    "Inter",
+    "Segoe UI",
+    "Noto Sans",
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    Arial,
+    sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Scholyx global cosmic theme: these project-specific classes were absent
+   from the exported source, leaving white page backgrounds and transparent cards. */
+:root { color-scheme: dark; }
+html { min-height: 100%; background: #050816; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 50% -15%, #12193c 0%, #090e22 39%, #050816 78%);
+  color: #e2e8f0;
+}
+#root { min-height: 100vh; }
+.cosmic-grid {
+  background-color: transparent;
+  background-image:
+    linear-gradient(rgba(99, 102, 241, .055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(99, 102, 241, .055) 1px, transparent 1px);
+  background-size: 52px 52px;
+}
+.cosmic-card {
+  background: linear-gradient(135deg, rgba(17, 24, 48, .94), rgba(9, 13, 30, .97));
+  border-color: rgba(99, 102, 241, .22);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, .18);
+}
+.cosmic-glass {
+  background: rgba(12, 16, 35, .9);
+  border-color: rgba(99, 102, 241, .25);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.font-space {
+  font-family: "Be Vietnam Pro", "Inter", "Segoe UI", "Noto Sans", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+}
+@keyframes scholyx-fade-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fadeIn { animation: scholyx-fade-in .3s ease-out both; }
+.interactive-bounce { transition: transform .2s ease, filter .2s ease; }
+.interactive-bounce:hover { transform: translateY(-2px); filter: brightness(1.08); }
+.interactive-bounce:active { transform: translateY(0) scale(.98); }
+.box-lift { transition: transform .25s ease, box-shadow .25s ease; }
+.box-lift:hover { transform: translateY(-3px); box-shadow: 0 18px 48px rgba(0, 0, 0, .25); }
+.animated-cosmic-gradient {
+  background-image:
+    radial-gradient(ellipse at 70% 15%, rgba(79, 70, 229, .15), transparent 55%),
+    radial-gradient(ellipse at 12% 88%, rgba(6, 182, 212, .1), transparent 50%),
+    linear-gradient(135deg, rgba(17, 24, 48, .95), rgba(9, 13, 30, .98));
+}
+/* ==========================================================================
+   Scholyx 3D Flashcard Flipping (Hộp Flashcard 3D Lật Mặt)
+   ========================================================================== */
+.flip-container {
+  perspective: 1000px;
+  -webkit-perspective: 1000px;
+}
+
+.flip-container .flipper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+}
+
+.flip-container .flipper.flipped {
+  transform: rotateY(180deg);
+}
+
+.flip-container .front,
+.flip-container .back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+}
+
+.flip-container .front {
+  transform: rotateY(0deg);
+  z-index: 2;
+}
+
+.flip-container .back {
+  transform: rotateY(180deg);
+  z-index: 1;
+}
+
+.flip-container .flipper.flipped .front {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.flip-container .flipper.flipped .back {
+  z-index: 2;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fadeIn { animation: none; }
+  .box-lift, .interactive-bounce { transition: none; }
+  .box-lift:hover, .interactive-bounce:hover { transform: none; }
+  .flip-container .flipper {
+    transition: transform 0.05s ease !important;
+  }
+}
+
+
+
+/* Rich educational content: deliberately scoped to lesson body (no changes to cosmic theme). */
+.scholyx-rich-content h1,.scholyx-rich-content h2,.scholyx-rich-content h3{font-weight:750;color:#e2e8f0;margin:1.4em 0 .6em}
+.scholyx-rich-content h1{font-size:1.45rem}.scholyx-rich-content h2{font-size:1.25rem}.scholyx-rich-content h3{font-size:1.1rem}
+.scholyx-rich-content p{margin:.8em 0}.scholyx-rich-content ul{list-style:disc;padding-left:1.5rem;margin:.7em 0}
+.scholyx-rich-content ol{list-style:decimal;padding-left:1.5rem;margin:.7em 0}
+.scholyx-rich-content li{margin:.35em 0}.scholyx-rich-content strong{color:#f8fafc;font-weight:700}
+.scholyx-rich-content table{display:block;overflow-x:auto;border-collapse:collapse;max-width:100%}
+.scholyx-rich-content th,.scholyx-rich-content td{border:1px solid #334155;padding:.5rem .75rem}
+.scholyx-rich-content .katex-display{overflow-x:auto;overflow-y:hidden;max-width:100%;padding:.45rem 0}
+.scholyx-rich-content code{overflow-wrap:anywhere}
+
+/* ==========================================================================
+   Scholyx Day / Night Theme Variables & Scoped Light Mode (`html[data-theme="day"]`)
+   Strictly scoped to `html[data-theme="day"]` so dark mode (`data-theme="night"`)
+   remains 100% identical to the original Scholyx cosmic design.
+   ========================================================================== */
+:root,
+html[data-theme="night"] {
+  --scholyx-bg: #050816;
+  --scholyx-fg: #e2e8f0;
+  --scholyx-card-bg: rgba(17, 24, 48, 0.94);
+  --scholyx-card-border: rgba(99, 102, 241, 0.22);
+  --scholyx-input-bg: #0a0f25;
+  --scholyx-input-border: rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="day"] {
+  color-scheme: light;
+  --scholyx-bg: #eef5ff;
+  --scholyx-fg: #162942;
+  --scholyx-card-bg: rgba(255, 255, 255, 0.88);
+  --scholyx-card-border: rgba(99, 134, 194, 0.28);
+  --scholyx-input-bg: #ffffff;
+  --scholyx-input-border: #b8cae4;
+  background: var(--scholyx-bg);
+}
+
+html[data-theme="day"] body,
+html[data-theme="day"] #root {
+  background:
+    radial-gradient(ellipse at 15% 5%, rgba(147, 197, 253, 0.35), transparent 45%),
+    radial-gradient(ellipse at 85% 15%, rgba(196, 181, 253, 0.28), transparent 42%),
+    linear-gradient(160deg, #f5f9ff 0%, #edf4ff 52%, #e3eeff 100%);
+  color: var(--scholyx-fg);
+}
+
+/* Soften starfield canvas in day mode without removing it */
+html[data-theme="day"] canvas.fixed.inset-0 {
+  opacity: 0.22 !important;
+  filter: invert(0.85) hue-rotate(180deg);
+}
+
+html[data-theme="day"] .cosmic-grid {
+  background-image:
+    linear-gradient(rgba(79, 70, 229, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(79, 70, 229, 0.055) 1px, transparent 1px);
+}
+
+html[data-theme="day"] .cosmic-card,
+html[data-theme="day"] .cosmic-glass,
+html[data-theme="day"] .animated-cosmic-gradient,
+html[data-theme="day"] header.cosmic-glass,
+html[data-theme="day"] aside.cosmic-glass {
+  background: var(--scholyx-card-bg);
+  border-color: var(--scholyx-card-border);
+  box-shadow: 0 10px 30px rgba(37, 76, 133, 0.08);
+}
+
+html[data-theme="day"] .scholyx-theme-toggle {
+  background: #ffffff;
+  border-color: rgba(99, 102, 241, 0.35);
+  color: #1e293b;
+  box-shadow: 0 2px 8px rgba(37, 76, 133, 0.08);
+}
+html[data-theme="day"] .scholyx-theme-toggle:hover {
+  background: #f1f5f9;
+  border-color: rgba(79, 70, 229, 0.55);
+}
+
+/* Surface & Container backgrounds in Day Mode (excluding solid CTA buttons) */
+html[data-theme="day"] :is(div, section, article, aside, header, footer, nav, main, ul, td, th, tr, form, label, span):is(
+  .bg-slate-900,
+  .bg-slate-950,
+  .bg-indigo-950,
+  .bg-slate-800,
+  .bg-gray-900,
+  .bg-\[\#050816\],
+  .bg-\[\#060919\],
+  .bg-\[\#070a1c\],
+  .bg-\[\#070b1d\],
+  .bg-\[\#080c1d\],
+  .bg-\[\#080c20\],
+  .bg-\[\#090d1f\],
+  .bg-\[\#090d20\],
+  .bg-\[\#090e22\],
+  .bg-\[\#0a0e22\],
+  .bg-\[\#0a0e24\],
+  .bg-\[\#0a0f24\],
+  .bg-\[\#0a0f25\],
+  .bg-\[\#0a0f26\],
+  .bg-\[\#0b1026\],
+  .bg-\[\#0b1028\],
+  .bg-\[\#0b1129\],
+  .bg-\[\#0c1229\],
+  .bg-\[\#0c122b\],
+  .bg-\[\#0d132a\],
+  .bg-\[\#0d142d\],
+  .bg-\[\#0e1329\],
+  .bg-\[\#0e142f\],
+  .bg-\[\#0e1530\],
+  .bg-\[\#0f1631\],
+  .bg-\[\#0f172a\],
+  .bg-\[\#111834\],
+  .bg-\[\#121938\],
+  .bg-\[\#131b3a\]
+) {
+  background-color: #f4f8ff;
+  border-color: rgba(100, 135, 190, 0.25);
+}
+
+html[data-theme="day"] :is(div, section, article, aside, header, footer, nav, main):is(
+  [class*="bg-slate-950/"],
+  [class*="bg-slate-900/"],
+  [class*="bg-indigo-950/"],
+  [class*="bg-[#0"],
+  [class*="bg-[#1"]
+) {
+  background-color: rgba(244, 248, 255, 0.92);
+  border-color: rgba(100, 135, 190, 0.25);
+}
+
+html[data-theme="day"] :is(button):is(
+  .bg-\[\#0e1329\],
+  .bg-\[\#090d1f\],
+  .bg-\[\#0a0f25\],
+  .bg-\[\#0b1026\],
+  .bg-slate-900,
+  .bg-slate-800,
+  [class*="bg-slate-900/"],
+  [class*="bg-slate-800/"],
+  [class*="bg-white/5"],
+  [class*="bg-white/10"]
+) {
+  background-color: #ffffff;
+  border-color: rgba(100, 135, 190, 0.32);
+  color: #1e293b;
+}
+
+/* Form inputs, selects, textareas */
+html[data-theme="day"] :is(input, select, textarea) {
+  background-color: var(--scholyx-input-bg) !important;
+  color: #0f172a !important;
+  border-color: var(--scholyx-input-border) !important;
+}
+html[data-theme="day"] :is(input, select, textarea)::placeholder {
+  color: #64748b !important;
+}
+html[data-theme="day"] :is(input, select, textarea):focus {
+  border-color: #4f46e5 !important;
+  outline-color: #6366f1;
+}
+
+/* Typography & readable text contrast in Day Mode */
+html[data-theme="day"] :is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200, .text-slate-300, .text-gray-100, .text-gray-200, .text-gray-300) {
+  color: #162942;
+}
+html[data-theme="day"] :is(.text-slate-400, .text-slate-500, .text-gray-400, .text-gray-500) {
+  color: #4b5e78;
+}
+html[data-theme="day"] :is(.text-cyan-100, .text-cyan-200, .text-cyan-300, .text-cyan-400) {
+  color: #0369a1;
+}
+html[data-theme="day"] :is(.text-indigo-100, .text-indigo-200, .text-indigo-300, .text-indigo-400) {
+  color: #3730a3;
+}
+html[data-theme="day"] :is(.text-emerald-200, .text-emerald-300, .text-emerald-400, .text-green-300, .text-green-400) {
+  color: #047857;
+}
+html[data-theme="day"] :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-yellow-300) {
+  color: #b45309;
+}
+html[data-theme="day"] :is(.text-rose-200, .text-rose-300, .text-rose-400, .text-red-300, .text-red-400) {
+  color: #be123c;
+}
+html[data-theme="day"] :is(.text-purple-200, .text-purple-300, .text-violet-300, .text-fuchsia-300) {
+  color: #6d28d9;
+}
+
+/* Borders in Day Mode */
+html[data-theme="day"] :is(.border-white\/5, .border-white\/10, .border-white\/15, .border-white\/20, .border-indigo-900\/30, .border-indigo-900\/40, .border-slate-800) {
+  border-color: rgba(100, 135, 190, 0.25);
+}
+
+/* Preserve bright white text on solid / gradient CTA buttons & badges */
+html[data-theme="day"] :is(button, a, span)[class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-indigo-500"]:not([class*="bg-indigo-500/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-cyan-600"]:not([class*="bg-cyan-600/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-cyan-500"]:not([class*="bg-cyan-500/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-emerald-500"]:not([class*="bg-emerald-500/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-rose-600"]:not([class*="bg-rose-600/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-rose-500"]:not([class*="bg-rose-500/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-amber-600"]:not([class*="bg-amber-600/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-blue-600"]:not([class*="bg-blue-600/"]),
+html[data-theme="day"] :is(button, a)[class*="from-indigo-600"],
+html[data-theme="day"] :is(button, a)[class*="from-indigo-500"],
+html[data-theme="day"] :is(button, a)[class*="from-cyan-500"],
+html[data-theme="day"] :is(button, a)[class*="from-emerald-500"],
+html[data-theme="day"] :is(button, a)[class*="from-amber-500"],
+html[data-theme="day"] :is(button, a)[class*="from-rose-500"] {
+  color: #ffffff !important;
+}
+
+html[data-theme="day"] :is(button, a)[class*="from-indigo-600"] :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="from-indigo-500"] :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="from-cyan-500"] :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="from-emerald-500"] :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="from-amber-500"] :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="from-rose-500"] :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]) :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]) :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="bg-rose-600"]:not([class*="bg-rose-600/"]) :is(span, svg) {
+  color: inherit;
+}
+
+/* Rich lesson content in Day Mode */
+html[data-theme="day"] .scholyx-rich-content {
+  color: #1e293b;
+}
+html[data-theme="day"] .scholyx-rich-content :is(h1, h2, h3, strong) {
+  color: #0f172a;
+}
+html[data-theme="day"] .scholyx-rich-content :is(th, td) {
+  border-color: #cbd5e1;
+}
+
+
+/* ---------- Day Mode: bổ sung màu nền tối còn sót & tăng độ dễ đọc ---------- */
+html[data-theme="day"] :is(div, section, article, aside, header, footer, nav, main, ul, td, th, tr, form, label, span):is(
+  .bg-\[\#0c1126\],
+  .bg-\[\#11172e\],
+  .bg-\[\#070913\],
+  .bg-\[\#070a1a\],
+  .bg-black,
+  .bg-slate-700,
+  .bg-zinc-900,
+  .bg-zinc-950,
+  .bg-neutral-900,
+  .bg-neutral-950
+) {
+  background-color: #f4f8ff;
+  border-color: rgba(100, 135, 190, 0.25);
+}
+
+/* Lớp phủ popup/modal: giữ mờ nhẹ, không đen kịt trên nền sáng */
+html[data-theme="day"] :is(div)[class*="bg-black/"] {
+  background-color: rgba(15, 30, 60, 0.45);
+}
+
+/* Chữ phụ đậm hơn một chút để dễ đọc */
+html[data-theme="day"] :is(.text-slate-400, .text-slate-500, .text-gray-400, .text-gray-500, .text-slate-600) {
+  color: #3f526b;
+}
+
+/* Chữ rất nhỏ (nhãn, badge): nâng cỡ tối thiểu để đọc được */
+.text-\[8px\] { font-size: 10px !important; }
+.text-\[9px\] { font-size: 11px !important; }
+.text-\[10px\] { font-size: 12px !important; line-height: 1.35; }
+.text-\[11px\] { font-size: 12.5px !important; }
