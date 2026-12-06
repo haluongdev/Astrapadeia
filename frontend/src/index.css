@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "katex/dist/katex.min.css";
 
 /* Vietnamese-safe global text stack. Segoe UI/Noto Sans provide Vietnamese
    glyph coverage when Be Vietnam Pro or Inter is not available locally. */
@@ -27,51 +28,101 @@ select {
 
 /* Scholyx global cosmic theme: these project-specific classes were absent
    from the exported source, leaving white page backgrounds and transparent cards. */
-:root { color-scheme: dark; }
-html { min-height: 100%; background: #050816; }
+:root {
+  color-scheme: dark;
+}
+html {
+  min-height: 100%;
+  background: #050816;
+}
 body {
   margin: 0;
   min-height: 100vh;
-  background: radial-gradient(ellipse at 50% -15%, #12193c 0%, #090e22 39%, #050816 78%);
+  background: radial-gradient(
+    ellipse at 50% -15%,
+    #12193c 0%,
+    #090e22 39%,
+    #050816 78%
+  );
   color: #e2e8f0;
 }
-#root { min-height: 100vh; }
+#root {
+  min-height: 100vh;
+}
 .cosmic-grid {
   background-color: transparent;
   background-image:
-    linear-gradient(rgba(99, 102, 241, .055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(99, 102, 241, .055) 1px, transparent 1px);
+    linear-gradient(rgba(99, 102, 241, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(99, 102, 241, 0.055) 1px, transparent 1px);
   background-size: 52px 52px;
 }
 .cosmic-card {
-  background: linear-gradient(135deg, rgba(17, 24, 48, .94), rgba(9, 13, 30, .97));
-  border-color: rgba(99, 102, 241, .22);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, .18);
+  background: linear-gradient(
+    135deg,
+    rgba(17, 24, 48, 0.94),
+    rgba(9, 13, 30, 0.97)
+  );
+  border-color: rgba(99, 102, 241, 0.22);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
 }
 .cosmic-glass {
-  background: rgba(12, 16, 35, .9);
-  border-color: rgba(99, 102, 241, .25);
+  background: rgba(12, 16, 35, 0.9);
+  border-color: rgba(99, 102, 241, 0.25);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
 }
 .font-space {
-  font-family: "Be Vietnam Pro", "Inter", "Segoe UI", "Noto Sans", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  font-family:
+    "Be Vietnam Pro", "Inter", "Segoe UI", "Noto Sans", "Space Grotesk",
+    ui-sans-serif, system-ui, sans-serif;
 }
 @keyframes scholyx-fade-in {
-  from { opacity: 0; transform: translateY(5px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
-.animate-fadeIn { animation: scholyx-fade-in .3s ease-out both; }
-.interactive-bounce { transition: transform .2s ease, filter .2s ease; }
-.interactive-bounce:hover { transform: translateY(-2px); filter: brightness(1.08); }
-.interactive-bounce:active { transform: translateY(0) scale(.98); }
-.box-lift { transition: transform .25s ease, box-shadow .25s ease; }
-.box-lift:hover { transform: translateY(-3px); box-shadow: 0 18px 48px rgba(0, 0, 0, .25); }
+.animate-fadeIn {
+  animation: scholyx-fade-in 0.3s ease-out both;
+}
+.interactive-bounce {
+  transition:
+    transform 0.2s ease,
+    filter 0.2s ease;
+}
+.interactive-bounce:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+}
+.interactive-bounce:active {
+  transform: translateY(0) scale(0.98);
+}
+.box-lift {
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.box-lift:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.25);
+}
 .animated-cosmic-gradient {
   background-image:
-    radial-gradient(ellipse at 70% 15%, rgba(79, 70, 229, .15), transparent 55%),
-    radial-gradient(ellipse at 12% 88%, rgba(6, 182, 212, .1), transparent 50%),
-    linear-gradient(135deg, rgba(17, 24, 48, .95), rgba(9, 13, 30, .98));
+    radial-gradient(
+      ellipse at 70% 15%,
+      rgba(79, 70, 229, 0.15),
+      transparent 55%
+    ),
+    radial-gradient(
+      ellipse at 12% 88%,
+      rgba(6, 182, 212, 0.1),
+      transparent 50%
+    ),
+    linear-gradient(135deg, rgba(17, 24, 48, 0.95), rgba(9, 13, 30, 0.98));
 }
 /* ==========================================================================
    Scholyx 3D Flashcard Flipping (Hộp Flashcard 3D Lật Mặt)
@@ -128,26 +179,104 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-fadeIn { animation: none; }
-  .box-lift, .interactive-bounce { transition: none; }
-  .box-lift:hover, .interactive-bounce:hover { transform: none; }
+  .animate-fadeIn {
+    animation: none;
+  }
+  .box-lift,
+  .interactive-bounce {
+    transition: none;
+  }
+  .box-lift:hover,
+  .interactive-bounce:hover {
+    transform: none;
+  }
   .flip-container .flipper {
     transition: transform 0.05s ease !important;
   }
 }
 
-
-
-/* Rich educational content: deliberately scoped to lesson body (no changes to cosmic theme). */
-.scholyx-rich-content h1,.scholyx-rich-content h2,.scholyx-rich-content h3{font-weight:750;color:#e2e8f0;margin:1.4em 0 .6em}
-.scholyx-rich-content h1{font-size:1.45rem}.scholyx-rich-content h2{font-size:1.25rem}.scholyx-rich-content h3{font-size:1.1rem}
-.scholyx-rich-content p{margin:.8em 0}.scholyx-rich-content ul{list-style:disc;padding-left:1.5rem;margin:.7em 0}
-.scholyx-rich-content ol{list-style:decimal;padding-left:1.5rem;margin:.7em 0}
-.scholyx-rich-content li{margin:.35em 0}.scholyx-rich-content strong{color:#f8fafc;font-weight:700}
-.scholyx-rich-content table{display:block;overflow-x:auto;border-collapse:collapse;max-width:100%}
-.scholyx-rich-content th,.scholyx-rich-content td{border:1px solid #334155;padding:.5rem .75rem}
-.scholyx-rich-content .katex-display{overflow-x:auto;overflow-y:hidden;max-width:100%;padding:.45rem 0}
-.scholyx-rich-content code{overflow-wrap:anywhere}
+/* Shared academic Markdown and math, scoped to content slots. */
+.scholyx-rich-content {
+  max-inline-size: 100%;
+}
+.scholyx-rich-content:not(.scholyx-lesson-content) > :first-child {
+  margin-block-start: 0;
+}
+.scholyx-rich-content:not(.scholyx-lesson-content) > :last-child {
+  margin-block-end: 0;
+}
+.scholyx-rich-content h1,
+.scholyx-rich-content h2,
+.scholyx-rich-content h3 {
+  font-weight: 750;
+  color: #e2e8f0;
+  margin: 1.4em 0 0.6em;
+}
+.scholyx-rich-content h1 {
+  font-size: 1.45rem;
+}
+.scholyx-rich-content h2 {
+  font-size: 1.25rem;
+}
+.scholyx-rich-content h3 {
+  font-size: 1.1rem;
+}
+.scholyx-rich-content p {
+  margin: 0.8em 0;
+}
+.scholyx-rich-content ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+  margin: 0.7em 0;
+}
+.scholyx-rich-content ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+  margin: 0.7em 0;
+}
+.scholyx-rich-content li {
+  margin: 0.35em 0;
+}
+.scholyx-rich-content strong {
+  color: #f8fafc;
+  font-weight: 700;
+}
+.scholyx-rich-content table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  max-width: 100%;
+}
+.scholyx-rich-content th,
+.scholyx-rich-content td {
+  border: 1px solid #334155;
+  padding: 0.5rem 0.75rem;
+}
+.scholyx-rich-content .katex-display {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  padding: 0.45em 0;
+}
+/* An oversized block scrolls from its start; short expressions stay centered. */
+.scholyx-rich-content .katex-display > .katex {
+  inline-size: max-content;
+  min-inline-size: 100%;
+}
+/* Keep tall fractions/roots inside the scrollport without adding line spacing. */
+.scholyx-rich-content .katex:not(.katex-display > .katex) {
+  display: inline-block;
+  vertical-align: middle;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  padding-block: 0.35em;
+  margin-block: -0.35em;
+}
+.scholyx-rich-inline {
+  white-space: pre-line;
+}
+.scholyx-rich-content code {
+  overflow-wrap: anywhere;
+}
 
 /* ==========================================================================
    Scholyx Day / Night Theme Variables & Scoped Light Mode (`html[data-theme="day"]`)
@@ -178,8 +307,16 @@ html[data-theme="day"] {
 html[data-theme="day"] body,
 html[data-theme="day"] #root {
   background:
-    radial-gradient(ellipse at 15% 5%, rgba(147, 197, 253, 0.35), transparent 45%),
-    radial-gradient(ellipse at 85% 15%, rgba(196, 181, 253, 0.28), transparent 42%),
+    radial-gradient(
+      ellipse at 15% 5%,
+      rgba(147, 197, 253, 0.35),
+      transparent 45%
+    ),
+    radial-gradient(
+      ellipse at 85% 15%,
+      rgba(196, 181, 253, 0.28),
+      transparent 42%
+    ),
     linear-gradient(160deg, #f5f9ff 0%, #edf4ff 52%, #e3eeff 100%);
   color: var(--scholyx-fg);
 }
@@ -218,69 +355,88 @@ html[data-theme="day"] .scholyx-theme-toggle:hover {
 }
 
 /* Surface & Container backgrounds in Day Mode (excluding solid CTA buttons) */
-html[data-theme="day"] :is(div, section, article, aside, header, footer, nav, main, ul, td, th, tr, form, label, span):is(
-  .bg-slate-900,
-  .bg-slate-950,
-  .bg-indigo-950,
-  .bg-slate-800,
-  .bg-gray-900,
-  .bg-\[\#050816\],
-  .bg-\[\#060919\],
-  .bg-\[\#070a1c\],
-  .bg-\[\#070b1d\],
-  .bg-\[\#080c1d\],
-  .bg-\[\#080c20\],
-  .bg-\[\#090d1f\],
-  .bg-\[\#090d20\],
-  .bg-\[\#090e22\],
-  .bg-\[\#0a0e22\],
-  .bg-\[\#0a0e24\],
-  .bg-\[\#0a0f24\],
-  .bg-\[\#0a0f25\],
-  .bg-\[\#0a0f26\],
-  .bg-\[\#0b1026\],
-  .bg-\[\#0b1028\],
-  .bg-\[\#0b1129\],
-  .bg-\[\#0c1229\],
-  .bg-\[\#0c122b\],
-  .bg-\[\#0d132a\],
-  .bg-\[\#0d142d\],
-  .bg-\[\#0e1329\],
-  .bg-\[\#0e142f\],
-  .bg-\[\#0e1530\],
-  .bg-\[\#0f1631\],
-  .bg-\[\#0f172a\],
-  .bg-\[\#111834\],
-  .bg-\[\#121938\],
-  .bg-\[\#131b3a\]
-) {
+html[data-theme="day"]
+  :is(
+    div,
+    section,
+    article,
+    aside,
+    header,
+    footer,
+    nav,
+    main,
+    ul,
+    td,
+    th,
+    tr,
+    form,
+    label,
+    span
+  ):is(
+    .bg-slate-900,
+    .bg-slate-950,
+    .bg-indigo-950,
+    .bg-slate-800,
+    .bg-gray-900,
+    .bg-\[\#050816\],
+    .bg-\[\#060919\],
+    .bg-\[\#070a1c\],
+    .bg-\[\#070b1d\],
+    .bg-\[\#080c1d\],
+    .bg-\[\#080c20\],
+    .bg-\[\#090d1f\],
+    .bg-\[\#090d20\],
+    .bg-\[\#090e22\],
+    .bg-\[\#0a0e22\],
+    .bg-\[\#0a0e24\],
+    .bg-\[\#0a0f24\],
+    .bg-\[\#0a0f25\],
+    .bg-\[\#0a0f26\],
+    .bg-\[\#0b1026\],
+    .bg-\[\#0b1028\],
+    .bg-\[\#0b1129\],
+    .bg-\[\#0c1229\],
+    .bg-\[\#0c122b\],
+    .bg-\[\#0d132a\],
+    .bg-\[\#0d142d\],
+    .bg-\[\#0e1329\],
+    .bg-\[\#0e142f\],
+    .bg-\[\#0e1530\],
+    .bg-\[\#0f1631\],
+    .bg-\[\#0f172a\],
+    .bg-\[\#111834\],
+    .bg-\[\#121938\],
+    .bg-\[\#131b3a\]
+  ) {
   background-color: #f4f8ff;
   border-color: rgba(100, 135, 190, 0.25);
 }
 
-html[data-theme="day"] :is(div, section, article, aside, header, footer, nav, main):is(
-  [class*="bg-slate-950/"],
-  [class*="bg-slate-900/"],
-  [class*="bg-indigo-950/"],
-  [class*="bg-[#0"],
-  [class*="bg-[#1"]
-) {
+html[data-theme="day"]
+  :is(div, section, article, aside, header, footer, nav, main):is(
+    [class*="bg-slate-950/"],
+    [class*="bg-slate-900/"],
+    [class*="bg-indigo-950/"],
+    [class*="bg-[#0"],
+    [class*="bg-[#1"]
+  ) {
   background-color: rgba(244, 248, 255, 0.92);
   border-color: rgba(100, 135, 190, 0.25);
 }
 
-html[data-theme="day"] :is(button):is(
-  .bg-\[\#0e1329\],
-  .bg-\[\#090d1f\],
-  .bg-\[\#0a0f25\],
-  .bg-\[\#0b1026\],
-  .bg-slate-900,
-  .bg-slate-800,
-  [class*="bg-slate-900/"],
-  [class*="bg-slate-800/"],
-  [class*="bg-white/5"],
-  [class*="bg-white/10"]
-) {
+html[data-theme="day"]
+  :is(button):is(
+    .bg-\[\#0e1329\],
+    .bg-\[\#090d1f\],
+    .bg-\[\#0a0f25\],
+    .bg-\[\#0b1026\],
+    .bg-slate-900,
+    .bg-slate-800,
+    [class*="bg-slate-900/"],
+    [class*="bg-slate-800/"],
+    [class*="bg-white/5"],
+    [class*="bg-white/10"]
+  ) {
   background-color: #ffffff;
   border-color: rgba(100, 135, 190, 0.32);
   color: #1e293b;
@@ -301,47 +457,95 @@ html[data-theme="day"] :is(input, select, textarea):focus {
 }
 
 /* Typography & readable text contrast in Day Mode */
-html[data-theme="day"] :is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200, .text-slate-300, .text-gray-100, .text-gray-200, .text-gray-300) {
+html[data-theme="day"]
+  :is(
+    .text-white,
+    .text-slate-50,
+    .text-slate-100,
+    .text-slate-200,
+    .text-slate-300,
+    .text-gray-100,
+    .text-gray-200,
+    .text-gray-300
+  ) {
   color: #162942;
 }
-html[data-theme="day"] :is(.text-slate-400, .text-slate-500, .text-gray-400, .text-gray-500) {
+html[data-theme="day"]
+  :is(.text-slate-400, .text-slate-500, .text-gray-400, .text-gray-500) {
   color: #4b5e78;
 }
-html[data-theme="day"] :is(.text-cyan-100, .text-cyan-200, .text-cyan-300, .text-cyan-400) {
+html[data-theme="day"]
+  :is(.text-cyan-100, .text-cyan-200, .text-cyan-300, .text-cyan-400) {
   color: #0369a1;
 }
-html[data-theme="day"] :is(.text-indigo-100, .text-indigo-200, .text-indigo-300, .text-indigo-400) {
+html[data-theme="day"]
+  :is(.text-indigo-100, .text-indigo-200, .text-indigo-300, .text-indigo-400) {
   color: #3730a3;
 }
-html[data-theme="day"] :is(.text-emerald-200, .text-emerald-300, .text-emerald-400, .text-green-300, .text-green-400) {
+html[data-theme="day"]
+  :is(
+    .text-emerald-200,
+    .text-emerald-300,
+    .text-emerald-400,
+    .text-green-300,
+    .text-green-400
+  ) {
   color: #047857;
 }
-html[data-theme="day"] :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-yellow-300) {
+html[data-theme="day"]
+  :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-yellow-300) {
   color: #b45309;
 }
-html[data-theme="day"] :is(.text-rose-200, .text-rose-300, .text-rose-400, .text-red-300, .text-red-400) {
+html[data-theme="day"]
+  :is(
+    .text-rose-200,
+    .text-rose-300,
+    .text-rose-400,
+    .text-red-300,
+    .text-red-400
+  ) {
   color: #be123c;
 }
-html[data-theme="day"] :is(.text-purple-200, .text-purple-300, .text-violet-300, .text-fuchsia-300) {
+html[data-theme="day"]
+  :is(.text-purple-200, .text-purple-300, .text-violet-300, .text-fuchsia-300) {
   color: #6d28d9;
 }
 
 /* Borders in Day Mode */
-html[data-theme="day"] :is(.border-white\/5, .border-white\/10, .border-white\/15, .border-white\/20, .border-indigo-900\/30, .border-indigo-900\/40, .border-slate-800) {
+html[data-theme="day"]
+  :is(
+    .border-white\/5,
+    .border-white\/10,
+    .border-white\/15,
+    .border-white\/20,
+    .border-indigo-900\/30,
+    .border-indigo-900\/40,
+    .border-slate-800
+  ) {
   border-color: rgba(100, 135, 190, 0.25);
 }
 
 /* Preserve bright white text on solid / gradient CTA buttons & badges */
-html[data-theme="day"] :is(button, a, span)[class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]),
-html[data-theme="day"] :is(button, a, span)[class*="bg-indigo-500"]:not([class*="bg-indigo-500/"]),
-html[data-theme="day"] :is(button, a, span)[class*="bg-cyan-600"]:not([class*="bg-cyan-600/"]),
-html[data-theme="day"] :is(button, a, span)[class*="bg-cyan-500"]:not([class*="bg-cyan-500/"]),
-html[data-theme="day"] :is(button, a, span)[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]),
-html[data-theme="day"] :is(button, a, span)[class*="bg-emerald-500"]:not([class*="bg-emerald-500/"]),
-html[data-theme="day"] :is(button, a, span)[class*="bg-rose-600"]:not([class*="bg-rose-600/"]),
-html[data-theme="day"] :is(button, a, span)[class*="bg-rose-500"]:not([class*="bg-rose-500/"]),
-html[data-theme="day"] :is(button, a, span)[class*="bg-amber-600"]:not([class*="bg-amber-600/"]),
-html[data-theme="day"] :is(button, a, span)[class*="bg-blue-600"]:not([class*="bg-blue-600/"]),
+html[data-theme="day"]
+  :is(button, a, span)[class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]),
+html[data-theme="day"]
+  :is(button, a, span)[class*="bg-indigo-500"]:not([class*="bg-indigo-500/"]),
+html[data-theme="day"]
+  :is(button, a, span)[class*="bg-cyan-600"]:not([class*="bg-cyan-600/"]),
+html[data-theme="day"]
+  :is(button, a, span)[class*="bg-cyan-500"]:not([class*="bg-cyan-500/"]),
+html[data-theme="day"]
+  :is(button, a, span)[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]),
+html[data-theme="day"]
+  :is(button, a, span)[class*="bg-emerald-500"]:not([class*="bg-emerald-500/"]),
+html[data-theme="day"]
+  :is(button, a, span)[class*="bg-rose-600"]:not([class*="bg-rose-600/"]),
+html[data-theme="day"]
+  :is(button, a, span)[class*="bg-rose-500"]:not([class*="bg-rose-500/"]),
+html[data-theme="day"]
+  :is(button, a, span)[class*="bg-amber-600"]:not([class*="bg-amber-600/"]),
+html[data-theme="day"]
+  :is(button, a, span)[class*="bg-blue-600"]:not([class*="bg-blue-600/"]),
 html[data-theme="day"] :is(button, a)[class*="from-indigo-600"],
 html[data-theme="day"] :is(button, a)[class*="from-indigo-500"],
 html[data-theme="day"] :is(button, a)[class*="from-cyan-500"],
@@ -357,14 +561,20 @@ html[data-theme="day"] :is(button, a)[class*="from-cyan-500"] :is(span, svg),
 html[data-theme="day"] :is(button, a)[class*="from-emerald-500"] :is(span, svg),
 html[data-theme="day"] :is(button, a)[class*="from-amber-500"] :is(span, svg),
 html[data-theme="day"] :is(button, a)[class*="from-rose-500"] :is(span, svg),
-html[data-theme="day"] :is(button, a)[class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]) :is(span, svg),
-html[data-theme="day"] :is(button, a)[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]) :is(span, svg),
-html[data-theme="day"] :is(button, a)[class*="bg-rose-600"]:not([class*="bg-rose-600/"]) :is(span, svg) {
+html[data-theme="day"]
+  :is(button, a)[class*="bg-indigo-600"]:not([class*="bg-indigo-600/"])
+  :is(span, svg),
+html[data-theme="day"]
+  :is(button, a)[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"])
+  :is(span, svg),
+html[data-theme="day"]
+  :is(button, a)[class*="bg-rose-600"]:not([class*="bg-rose-600/"])
+  :is(span, svg) {
   color: inherit;
 }
 
 /* Rich lesson content in Day Mode */
-html[data-theme="day"] .scholyx-rich-content {
+html[data-theme="day"] .scholyx-lesson-content {
   color: #1e293b;
 }
 html[data-theme="day"] .scholyx-rich-content :is(h1, h2, h3, strong) {
@@ -374,20 +584,36 @@ html[data-theme="day"] .scholyx-rich-content :is(th, td) {
   border-color: #cbd5e1;
 }
 
-
 /* ---------- Day Mode: bổ sung màu nền tối còn sót & tăng độ dễ đọc ---------- */
-html[data-theme="day"] :is(div, section, article, aside, header, footer, nav, main, ul, td, th, tr, form, label, span):is(
-  .bg-\[\#0c1126\],
-  .bg-\[\#11172e\],
-  .bg-\[\#070913\],
-  .bg-\[\#070a1a\],
-  .bg-black,
-  .bg-slate-700,
-  .bg-zinc-900,
-  .bg-zinc-950,
-  .bg-neutral-900,
-  .bg-neutral-950
-) {
+html[data-theme="day"]
+  :is(
+    div,
+    section,
+    article,
+    aside,
+    header,
+    footer,
+    nav,
+    main,
+    ul,
+    td,
+    th,
+    tr,
+    form,
+    label,
+    span
+  ):is(
+    .bg-\[\#0c1126\],
+    .bg-\[\#11172e\],
+    .bg-\[\#070913\],
+    .bg-\[\#070a1a\],
+    .bg-black,
+    .bg-slate-700,
+    .bg-zinc-900,
+    .bg-zinc-950,
+    .bg-neutral-900,
+    .bg-neutral-950
+  ) {
   background-color: #f4f8ff;
   border-color: rgba(100, 135, 190, 0.25);
 }
@@ -398,12 +624,28 @@ html[data-theme="day"] :is(div)[class*="bg-black/"] {
 }
 
 /* Chữ phụ đậm hơn một chút để dễ đọc */
-html[data-theme="day"] :is(.text-slate-400, .text-slate-500, .text-gray-400, .text-gray-500, .text-slate-600) {
+html[data-theme="day"]
+  :is(
+    .text-slate-400,
+    .text-slate-500,
+    .text-gray-400,
+    .text-gray-500,
+    .text-slate-600
+  ) {
   color: #3f526b;
 }
 
 /* Chữ rất nhỏ (nhãn, badge): nâng cỡ tối thiểu để đọc được */
-.text-\[8px\] { font-size: 10px !important; }
-.text-\[9px\] { font-size: 11px !important; }
-.text-\[10px\] { font-size: 12px !important; line-height: 1.35; }
-.text-\[11px\] { font-size: 12.5px !important; }
+.text-\[8px\] {
+  font-size: 10px !important;
+}
+.text-\[9px\] {
+  font-size: 11px !important;
+}
+.text-\[10px\] {
+  font-size: 12px !important;
+  line-height: 1.35;
+}
+.text-\[11px\] {
+  font-size: 12.5px !important;
+}

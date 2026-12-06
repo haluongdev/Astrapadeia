@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { RichLessonContent } from "./common/RichLessonContent";
 import {
   PenTool,
   Clock,
@@ -21,10 +22,16 @@ import {
   Cloud,
   CloudOff,
   BookOpen,
-  Filter
-} from 'lucide-react';
-import { useApp } from '../context/AppContext';
-import { Question, CognitiveLevel, QuestionType, UserExamAnswer, ExamSubmission } from '../types';
+  Filter,
+} from "lucide-react";
+import { useApp } from "../context/AppContext";
+import {
+  Question,
+  CognitiveLevel,
+  QuestionType,
+  UserExamAnswer,
+  ExamSubmission,
+} from "../types";
 import {
   learningApi,
   type ApiSubject,
@@ -32,9 +39,9 @@ import {
   type ApiQuestion,
   type ApiPracticeQuota,
   type ApiSubmissionResult,
-  type SubmittedAnswerPayload
-} from '../services/learningApi';
-import confetti from 'canvas-confetti';
+  type SubmittedAnswerPayload,
+} from "../services/learningApi";
+import confetti from "canvas-confetti";
 
 interface PracticeModuleProps {
   initialSubjectId?: string;
@@ -43,56 +50,58 @@ interface PracticeModuleProps {
 }
 
 const SUBJECT_CODE_TO_UI: Record<string, string> = {
-  TOAN: 'toan',
-  VAT_LI: 'ly',
-  HOA_HOC: 'hoa',
-  SINH_HOC: 'sinh',
-  LICH_SU: 'su',
-  DIA_LI: 'dia',
-  TIENG_ANH: 'anh',
+  TOAN: "toan",
+  VAT_LI: "ly",
+  HOA_HOC: "hoa",
+  SINH_HOC: "sinh",
+  LICH_SU: "su",
+  DIA_LI: "dia",
+  TIENG_ANH: "anh",
 };
 
 const UI_SUBJECT_TO_CODE: Record<string, string> = {
-  toan: 'TOAN',
-  TOAN: 'TOAN',
-  ly: 'VAT_LI',
-  VAT_LI: 'VAT_LI',
-  hoa: 'HOA_HOC',
-  HOA_HOC: 'HOA_HOC',
-  sinh: 'SINH_HOC',
-  SINH_HOC: 'SINH_HOC',
-  su: 'LICH_SU',
-  LICH_SU: 'LICH_SU',
-  dia: 'DIA_LI',
-  DIA_LI: 'DIA_LI',
-  anh: 'TIENG_ANH',
-  TIENG_ANH: 'TIENG_ANH',
+  toan: "TOAN",
+  TOAN: "TOAN",
+  ly: "VAT_LI",
+  VAT_LI: "VAT_LI",
+  hoa: "HOA_HOC",
+  HOA_HOC: "HOA_HOC",
+  sinh: "SINH_HOC",
+  SINH_HOC: "SINH_HOC",
+  su: "LICH_SU",
+  LICH_SU: "LICH_SU",
+  dia: "DIA_LI",
+  DIA_LI: "DIA_LI",
+  anh: "TIENG_ANH",
+  TIENG_ANH: "TIENG_ANH",
 };
 
 function mapApiQuestionToUiQuestion(q: ApiQuestion): Question {
   const formatMap: Record<string, QuestionType> = {
-    nhieu_lua_chon: 'choice',
-    dung_sai: 'true_false',
-    tra_loi_ngan: 'short_answer',
+    nhieu_lua_chon: "choice",
+    dung_sai: "true_false",
+    tra_loi_ngan: "short_answer",
   };
   const levelMap: Record<string, CognitiveLevel> = {
-    biet: 'nhan_biet',
-    hieu: 'thong_hieu',
-    van_dung: 'van_dung',
+    biet: "nhan_biet",
+    hieu: "thong_hieu",
+    van_dung: "van_dung",
   };
 
-  const options: string[] | undefined = Array.isArray(q.du_lieu_cau_hoi?.phuong_an)
+  const options: string[] | undefined = Array.isArray(
+    q.du_lieu_cau_hoi?.phuong_an,
+  )
     ? q.du_lieu_cau_hoi.phuong_an.map((o: unknown) => String(o))
     : undefined;
 
-  let propositions: Question['propositions'] = undefined;
+  let propositions: Question["propositions"] = undefined;
   if (Array.isArray(q.du_lieu_cau_hoi?.menh_de)) {
     const keyMap = (q.dap_an_dung?.menh_de ?? {}) as Record<string, boolean>;
     propositions = q.du_lieu_cau_hoi.menh_de.map((m: any, idx: number) => {
-      const id = String(m.id ?? ['a', 'b', 'c', 'd'][idx] ?? `p${idx + 1}`);
+      const id = String(m.id ?? ["a", "b", "c", "d"][idx] ?? `p${idx + 1}`);
       return {
         id,
-        text: String(m.text ?? m.noi_dung ?? ''),
+        text: String(m.text ?? m.noi_dung ?? ""),
         isCorrect: Boolean(keyMap[id]),
       };
     });
@@ -100,23 +109,35 @@ function mapApiQuestionToUiQuestion(q: ApiQuestion): Question {
 
   return {
     id: q.ma_cau_hoi,
-    subjectId: q.ma_mon ? (SUBJECT_CODE_TO_UI[q.ma_mon] ?? q.ma_mon.toLowerCase()) : 'toan',
+    subjectId: q.ma_mon
+      ? (SUBJECT_CODE_TO_UI[q.ma_mon] ?? q.ma_mon.toLowerCase())
+      : "toan",
     grade: (q.khoi_lop as 10 | 11 | 12) || 12,
     chapterId: q.ma_chu_de,
     topic: q.ten_chu_de || q.ma_chu_de,
-    type: formatMap[q.dinh_dang_cau] ?? 'choice',
-    level: levelMap[q.muc_do] ?? 'nhan_biet',
+    type: formatMap[q.dinh_dang_cau] ?? "choice",
+    level: levelMap[q.muc_do] ?? "nhan_biet",
     content: q.noi_dung,
     options,
     correctOptionIndex:
-      typeof q.dap_an_dung?.index === 'number' ? q.dap_an_dung.index : undefined,
+      typeof q.dap_an_dung?.index === "number"
+        ? q.dap_an_dung.index
+        : undefined,
     propositions,
     shortAnswerKey:
-      q.dap_an_dung?.gia_tri !== undefined ? String(q.dap_an_dung.gia_tri) : undefined,
-    explanation: q.loi_giai ?? '',
-    accessTier: q.muc_truy_cap ?? 'free',
-    status: 'published',
-    points: q.diem_toi_da ?? (q.dinh_dang_cau === 'dung_sai' ? 1.0 : q.dinh_dang_cau === 'tra_loi_ngan' ? 0.5 : 0.25),
+      q.dap_an_dung?.gia_tri !== undefined
+        ? String(q.dap_an_dung.gia_tri)
+        : undefined,
+    explanation: q.loi_giai ?? "",
+    accessTier: q.muc_truy_cap ?? "free",
+    status: "published",
+    points:
+      q.diem_toi_da ??
+      (q.dinh_dang_cau === "dung_sai"
+        ? 1.0
+        : q.dinh_dang_cau === "tra_loi_ngan"
+          ? 0.5
+          : 0.25),
     tags: q.the ?? [],
   };
 }
@@ -124,7 +145,7 @@ function mapApiQuestionToUiQuestion(q: ApiQuestion): Question {
 export const PracticeModule: React.FC<PracticeModuleProps> = ({
   initialSubjectId,
   onOpenVIPModal,
-  onAskAIQuestion
+  onAskAIQuestion,
 }) => {
   const {
     subjects: contextSubjects,
@@ -134,26 +155,34 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     refreshLearningState,
     activeScreenId,
     screenParams,
-    navigateTo
+    navigateTo,
   } = useApp();
 
   // Catalog state from PostgreSQL
   const [dbSubjects, setDbSubjects] = useState<ApiSubject[]>([]);
   const [dbTopics, setDbTopics] = useState<ApiTopic[]>([]);
   const [catalogLoading, setCatalogLoading] = useState<boolean>(false);
-  const [availableBankCount, setAvailableBankCount] = useState<number | null>(null);
+  const [availableBankCount, setAvailableBankCount] = useState<number | null>(
+    null,
+  );
   const [quotaInfo, setQuotaInfo] = useState<ApiPracticeQuota | null>(null);
 
   // Builder configuration state
   const explicitSubjectKey = initialSubjectId || screenParams?.subjectId;
   // Không chọn sẵn môn nào: chỉ dùng môn được truyền vào, còn lại lấy môn đầu tiên trong danh mục sau khi tải.
-  const initialCode = explicitSubjectKey ? (UI_SUBJECT_TO_CODE[explicitSubjectKey] || String(explicitSubjectKey).toUpperCase()) : '';
-  const [selectedSubjectCode, setSelectedSubjectCode] = useState<string>(initialCode);
-  const [selectedTopicId, setSelectedTopicId] = useState<string>('all');
-  const [selectedLevelFilter, setSelectedLevelFilter] = useState<'biet' | 'hieu' | 'van_dung' | 'hon_hop'>('hon_hop');
+  const initialCode = explicitSubjectKey
+    ? UI_SUBJECT_TO_CODE[explicitSubjectKey] ||
+      String(explicitSubjectKey).toUpperCase()
+    : "";
+  const [selectedSubjectCode, setSelectedSubjectCode] =
+    useState<string>(initialCode);
+  const [selectedTopicId, setSelectedTopicId] = useState<string>("all");
+  const [selectedLevelFilter, setSelectedLevelFilter] = useState<
+    "biet" | "hieu" | "van_dung" | "hon_hop"
+  >("hon_hop");
   const [selectedFormatFilter, setSelectedFormatFilter] = useState<
-    'nhieu_lua_chon' | 'dung_sai' | 'tra_loi_ngan' | 'hon_hop'
-  >('hon_hop');
+    "nhieu_lua_chon" | "dung_sai" | "tra_loi_ngan" | "hon_hop"
+  >("hon_hop");
   const [questionCount, setQuestionCount] = useState<number>(5);
   const [isStudyMode, setIsStudyMode] = useState<boolean>(false);
   const [practiceNotice, setPracticeNotice] = useState<string | null>(null);
@@ -166,30 +195,38 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
   const [isSessionActive, setIsSessionActive] = useState<boolean>(false);
   const [sessionQuestions, setSessionQuestions] = useState<Question[]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(0);
-  const [userAnswers, setUserAnswers] = useState<Record<string, UserExamAnswer>>({});
+  const [userAnswers, setUserAnswers] = useState<
+    Record<string, UserExamAnswer>
+  >({});
   const [secondsElapsed, setSecondsElapsed] = useState<number>(0);
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [submissionResult, setSubmissionResult] = useState<ExamSubmission | null>(null);
-  const [serverResultDetail, setServerResultDetail] = useState<ApiSubmissionResult | null>(null);
+  const [submissionResult, setSubmissionResult] =
+    useState<ExamSubmission | null>(null);
+  const [serverResultDetail, setServerResultDetail] =
+    useState<ApiSubmissionResult | null>(null);
 
   // Auto-save state
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveStatus, setSaveStatus] = useState<
+    "idle" | "saving" | "saved" | "error"
+  >("idle");
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const saveVersionRef = useRef<number>(0);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingAnswersRef = useRef<Record<string, UserExamAnswer>>({});
 
   // Confirmation & Feedback Modals
-  const [showSubmitConfirmModal, setShowSubmitConfirmModal] = useState<boolean>(false);
-  const [showExitConfirmModal, setShowExitConfirmModal] = useState<boolean>(false);
+  const [showSubmitConfirmModal, setShowSubmitConfirmModal] =
+    useState<boolean>(false);
+  const [showExitConfirmModal, setShowExitConfirmModal] =
+    useState<boolean>(false);
   const [showFeedbackModal, setShowFeedbackModal] = useState<boolean>(false);
-  const [feedbackText, setFeedbackText] = useState<string>('');
+  const [feedbackText, setFeedbackText] = useState<string>("");
 
   const showToast = (msg: string) => {
     setPracticeNotice(msg);
     setTimeout(() => {
-      setPracticeNotice(prev => (prev === msg ? null : prev));
+      setPracticeNotice((prev) => (prev === msg ? null : prev));
     }, 5000);
   };
 
@@ -199,10 +236,12 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
   // Sync route params (e.g. subjectId or retryMistakes from MistakeNotebook)
   useEffect(() => {
     if (screenParams?.subjectId) {
-      const mapped = UI_SUBJECT_TO_CODE[screenParams.subjectId] || String(screenParams.subjectId).toUpperCase();
+      const mapped =
+        UI_SUBJECT_TO_CODE[screenParams.subjectId] ||
+        String(screenParams.subjectId).toUpperCase();
       if (mapped !== selectedSubjectCode) {
         setSelectedSubjectCode(mapped);
-        setSelectedTopicId('all');
+        setSelectedTopicId("all");
       }
     }
     if (screenParams?.topicId) {
@@ -218,14 +257,14 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
       if (Array.isArray(catalog.subjects) && catalog.subjects.length > 0) {
         setDbSubjects(catalog.subjects);
         if (!explicitSubjectKey) {
-          setSelectedSubjectCode(prev => prev || catalog.subjects[0].ma_mon);
+          setSelectedSubjectCode((prev) => prev || catalog.subjects[0].ma_mon);
         }
       }
       if (Array.isArray(catalog.topics)) {
         setDbTopics(catalog.topics);
       }
 
-      if (currentUser.id !== 'guest') {
+      if (currentUser.id !== "guest") {
         const activeRes = await learningApi.getActivePracticeSession();
         if (activeRes.quota) {
           setQuotaInfo(activeRes.quota);
@@ -238,10 +277,14 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
           activeRes.questions.length > 0 &&
           !screenParams?.retryMistakes
         ) {
-          const restoredQuestions = activeRes.questions.map(mapApiQuestionToUiQuestion);
+          const restoredQuestions = activeRes.questions.map(
+            mapApiQuestionToUiQuestion,
+          );
           const restoredAnswers: Record<string, UserExamAnswer> = {};
           if (activeRes.savedAnswers) {
-            for (const [qId, payload] of Object.entries(activeRes.savedAnswers)) {
+            for (const [qId, payload] of Object.entries(
+              activeRes.savedAnswers,
+            )) {
               restoredAnswers[qId] = {
                 questionId: qId,
                 selectedOptionIndex: payload.selectedOptionIndex,
@@ -259,16 +302,25 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
           setSecondsElapsed(activeRes.elapsedSeconds ?? 0);
           setIsSubmitted(false);
           setIsSessionActive(true);
-          setSaveStatus('saved');
+          setSaveStatus("saved");
 
-          const savedIdx = Number(localStorage.getItem(`${uiIndexKey}_${activeRes.attemptId}`) || 0);
+          const savedIdx = Number(
+            localStorage.getItem(`${uiIndexKey}_${activeRes.attemptId}`) || 0,
+          );
           setCurrentIndex(
-            Number.isInteger(savedIdx) && savedIdx >= 0 && savedIdx < restoredQuestions.length ? savedIdx : 0
+            Number.isInteger(savedIdx) &&
+              savedIdx >= 0 &&
+              savedIdx < restoredQuestions.length
+              ? savedIdx
+              : 0,
           );
         }
       }
     } catch (err) {
-      console.warn('Could not load practice catalog/session from backend:', err);
+      console.warn(
+        "Could not load practice catalog/session from backend:",
+        err,
+      );
     } finally {
       setCatalogLoading(false);
     }
@@ -280,9 +332,17 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
   // Auto-trigger mistake retry session when navigated from MistakeNotebook with retryMistakes=true
   useEffect(() => {
-    if (screenParams?.retryMistakes && currentUser.id !== 'guest' && !isStartingSession) {
-      const targetQuestionIds = Array.isArray(screenParams.questionIds) ? screenParams.questionIds : undefined;
-      const targetSubject = screenParams.subjectId ? UI_SUBJECT_TO_CODE[screenParams.subjectId] || screenParams.subjectId : undefined;
+    if (
+      screenParams?.retryMistakes &&
+      currentUser.id !== "guest" &&
+      !isStartingSession
+    ) {
+      const targetQuestionIds = Array.isArray(screenParams.questionIds)
+        ? screenParams.questionIds
+        : undefined;
+      const targetSubject = screenParams.subjectId
+        ? UI_SUBJECT_TO_CODE[screenParams.subjectId] || screenParams.subjectId
+        : undefined;
       void handleStartPracticeSession({
         retryMistakes: true,
         questionIds: targetQuestionIds,
@@ -300,9 +360,13 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
       try {
         const res = await learningApi.listQuestions({
           subjectId: selectedSubjectCode,
-          topicId: selectedTopicId !== 'all' ? selectedTopicId : undefined,
-          level: selectedLevelFilter !== 'hon_hop' ? selectedLevelFilter : undefined,
-          format: selectedFormatFilter !== 'hon_hop' ? selectedFormatFilter : undefined,
+          topicId: selectedTopicId !== "all" ? selectedTopicId : undefined,
+          level:
+            selectedLevelFilter !== "hon_hop" ? selectedLevelFilter : undefined,
+          format:
+            selectedFormatFilter !== "hon_hop"
+              ? selectedFormatFilter
+              : undefined,
           limit: 100,
         });
         if (!alive) return;
@@ -319,13 +383,21 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     return () => {
       alive = false;
     };
-  }, [selectedSubjectCode, selectedTopicId, selectedLevelFilter, selectedFormatFilter]);
+  }, [
+    selectedSubjectCode,
+    selectedTopicId,
+    selectedLevelFilter,
+    selectedFormatFilter,
+  ]);
 
   // Save currentIndex to localStorage for quick UI position restore
   useEffect(() => {
     if (activeAttemptId && isSessionActive && !isSubmitted) {
       try {
-        localStorage.setItem(`${uiIndexKey}_${activeAttemptId}`, String(currentIndex));
+        localStorage.setItem(
+          `${uiIndexKey}_${activeAttemptId}`,
+          String(currentIndex),
+        );
       } catch {
         // ignore storage errors
       }
@@ -337,7 +409,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     let timer: ReturnType<typeof setInterval> | undefined;
     if (isSessionActive && !isSubmitted) {
       timer = setInterval(() => {
-        setSecondsElapsed(prev => prev + 1);
+        setSecondsElapsed((prev) => prev + 1);
       }, 1000);
     }
     return () => {
@@ -347,8 +419,12 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
   // Debounced auto-save to Backend PostgreSQL with sequence guard & retry
   const flushSaveToServer = useCallback(
-    async (attemptId: string, answersToSave: Record<string, UserExamAnswer>, version: number) => {
-      if (!attemptId || currentUser.id === 'guest' || isSubmitted) return;
+    async (
+      attemptId: string,
+      answersToSave: Record<string, UserExamAnswer>,
+      version: number,
+    ) => {
+      if (!attemptId || currentUser.id === "guest" || isSubmitted) return;
       const payload: Record<string, SubmittedAnswerPayload> = {};
       for (const [qId, ans] of Object.entries(answersToSave)) {
         payload[qId] = {
@@ -360,36 +436,44 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
       }
       if (Object.keys(payload).length === 0) return;
 
-      setSaveStatus('saving');
+      setSaveStatus("saving");
       try {
         const res = await learningApi.savePracticeAnswers(attemptId, payload);
         // Only update status if no newer change has been made
         if (version === saveVersionRef.current) {
-          setSaveStatus('saved');
+          setSaveStatus("saved");
           setLastSavedAt(
             res.savedAt
-              ? new Date(res.savedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-              : new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+              ? new Date(res.savedAt).toLocaleTimeString("vi-VN", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
+                })
+              : new Date().toLocaleTimeString("vi-VN", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
+                }),
           );
         }
       } catch (err) {
         if (version === saveVersionRef.current) {
-          setSaveStatus('error');
+          setSaveStatus("error");
         }
-        console.warn('Auto-save practice answers failed:', err);
+        console.warn("Auto-save practice answers failed:", err);
       }
     },
-    [currentUser.id, isSubmitted]
+    [currentUser.id, isSubmitted],
   );
 
   const scheduleAutoSave = useCallback(
     (nextAnswers: Record<string, UserExamAnswer>, immediate = false) => {
       pendingAnswersRef.current = nextAnswers;
-      if (!activeAttemptId || isSubmitted || currentUser.id === 'guest') return;
+      if (!activeAttemptId || isSubmitted || currentUser.id === "guest") return;
 
       saveVersionRef.current += 1;
       const currentVersion = saveVersionRef.current;
-      setSaveStatus('saving');
+      setSaveStatus("saving");
 
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
@@ -403,19 +487,19 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
         }, 450);
       }
     },
-    [activeAttemptId, isSubmitted, currentUser.id, flushSaveToServer]
+    [activeAttemptId, isSubmitted, currentUser.id, flushSaveToServer],
   );
 
   // Retry auto-save when browser comes back online
   useEffect(() => {
     const handleOnline = () => {
-      if (activeAttemptId && !isSubmitted && saveStatus === 'error') {
+      if (activeAttemptId && !isSubmitted && saveStatus === "error") {
         const v = ++saveVersionRef.current;
         void flushSaveToServer(activeAttemptId, pendingAnswersRef.current, v);
       }
     };
-    window.addEventListener('online', handleOnline);
-    return () => window.removeEventListener('online', handleOnline);
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
   }, [activeAttemptId, isSubmitted, saveStatus, flushSaveToServer]);
 
   // Start Practice via Backend PostgreSQL
@@ -428,8 +512,10 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     setPracticeError(null);
     setPracticeNotice(null);
 
-    if (currentUser.id === 'guest') {
-      setPracticeError('Vui lòng đăng nhập tài khoản học sinh để tạo phiên luyện tập và lưu kết quả.');
+    if (currentUser.id === "guest") {
+      setPracticeError(
+        "Vui lòng đăng nhập tài khoản học sinh để tạo phiên luyện tập và lưu kết quả.",
+      );
       return;
     }
 
@@ -438,19 +524,25 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
       const isRetry = Boolean(overrideParams?.retryMistakes);
       const res = await learningApi.startPracticeSession({
         subjectId: overrideParams?.subjectId ?? selectedSubjectCode,
-        topicId: !isRetry && selectedTopicId !== 'all' ? selectedTopicId : undefined,
-        level: !isRetry ? selectedLevelFilter : 'hon_hop',
-        format: !isRetry ? selectedFormatFilter : 'hon_hop',
-        questionCount: overrideParams?.questionIds?.length ?? Math.max(1, questionCount),
+        topicId:
+          !isRetry && selectedTopicId !== "all" ? selectedTopicId : undefined,
+        level: !isRetry ? selectedLevelFilter : "hon_hop",
+        format: !isRetry ? selectedFormatFilter : "hon_hop",
+        questionCount:
+          overrideParams?.questionIds?.length ?? Math.max(1, questionCount),
         studyMode: isStudyMode,
         retryMistakes: isRetry,
         questionIds: overrideParams?.questionIds,
         forceNew: overrideParams?.forceNew ?? true,
       });
 
-      const mappedQuestions = (res.questions ?? []).map(mapApiQuestionToUiQuestion);
+      const mappedQuestions = (res.questions ?? []).map(
+        mapApiQuestionToUiQuestion,
+      );
       if (mappedQuestions.length === 0) {
-        setPracticeError('Không tìm thấy câu hỏi phù hợp trong ngân hàng cho bộ lọc đã chọn.');
+        setPracticeError(
+          "Không tìm thấy câu hỏi phù hợp trong ngân hàng cho bộ lọc đã chọn.",
+        );
         return;
       }
 
@@ -482,22 +574,36 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
       setSubmissionResult(null);
       setServerResultDetail(null);
       setIsSessionActive(true);
-      setSaveStatus('saved');
-      setLastSavedAt(new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      setSaveStatus("saved");
+      setLastSavedAt(
+        new Date().toLocaleTimeString("vi-VN", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+      );
 
-      if (activeScreenId !== 'practice-room') {
-        navigateTo('practice-room');
+      if (activeScreenId !== "practice-room") {
+        navigateTo("practice-room");
       }
       if (res.recovered) {
-        showToast('Đã khôi phục phiên luyện tập đang thực hiện từ hệ thống.');
+        showToast("Đã khôi phục phiên luyện tập đang thực hiện từ hệ thống.");
       } else if (isRetry) {
-        showToast(`Đã tạo phiên luyện lại ${mappedQuestions.length} câu hỏi sai cần khắc phục.`);
+        showToast(
+          `Đã tạo phiên luyện lại ${mappedQuestions.length} câu hỏi sai cần khắc phục.`,
+        );
       }
     } catch (err: any) {
-      const msg = err instanceof Error ? err.message : 'Không thể khởi tạo phiên luyện tập. Vui lòng thử lại.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Không thể khởi tạo phiên luyện tập. Vui lòng thử lại.";
       setPracticeError(msg);
-      if (err?.code === 'DAILY_QUOTA_EXCEEDED' || msg.includes('hạn mức')) {
-        void learningApi.getPracticeQuota().then(setQuotaInfo).catch(() => {});
+      if (err?.code === "DAILY_QUOTA_EXCEEDED" || msg.includes("hạn mức")) {
+        void learningApi
+          .getPracticeQuota()
+          .then(setQuotaInfo)
+          .catch(() => {});
       }
     } finally {
       setIsStartingSession(false);
@@ -512,7 +618,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
         if (res.quota) setQuotaInfo(res.quota);
       }
     } catch (e) {
-      console.warn('Abandon session error:', e);
+      console.warn("Abandon session error:", e);
     }
     setActiveAttemptId(null);
     setActivePracticeMeta(null);
@@ -521,7 +627,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     setSessionQuestions([]);
     setUserAnswers({});
     setShowExitConfirmModal(false);
-    navigateTo('practice-setup');
+    navigateTo("practice-setup");
   };
 
   const currentQ = sessionQuestions[currentIndex];
@@ -529,30 +635,48 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
   // Check if a question has been answered
   const isQuestionAnswered = (q: Question, ans?: UserExamAnswer): boolean => {
     if (!ans) return false;
-    if (q.type === 'choice') return typeof ans.selectedOptionIndex === 'number';
-    if (q.type === 'true_false') {
-      return Boolean(ans.selectedPropositions && Object.keys(ans.selectedPropositions).length > 0);
+    if (q.type === "choice") return typeof ans.selectedOptionIndex === "number";
+    if (q.type === "true_false") {
+      return Boolean(
+        ans.selectedPropositions &&
+        Object.keys(ans.selectedPropositions).length > 0,
+      );
     }
-    if (q.type === 'short_answer') return Boolean(ans.shortAnswerText && ans.shortAnswerText.trim().length > 0);
-    if (q.type !== 'choice' && q.type !== 'true_false' && q.type !== 'short_answer') return false;
+    if (q.type === "short_answer")
+      return Boolean(
+        ans.shortAnswerText && ans.shortAnswerText.trim().length > 0,
+      );
+    if (
+      q.type !== "choice" &&
+      q.type !== "true_false" &&
+      q.type !== "short_answer"
+    )
+      return false;
     return false;
   };
 
-  const answeredCount = sessionQuestions.filter(q => isQuestionAnswered(q, userAnswers[q.id])).length;
-  const unansweredCountInRoom = Math.max(0, sessionQuestions.length - answeredCount);
-  const flaggedCount = sessionQuestions.filter(q => userAnswers[q.id]?.isFlagged).length;
+  const answeredCount = sessionQuestions.filter((q) =>
+    isQuestionAnswered(q, userAnswers[q.id]),
+  ).length;
+  const unansweredCountInRoom = Math.max(
+    0,
+    sessionQuestions.length - answeredCount,
+  );
+  const flaggedCount = sessionQuestions.filter(
+    (q) => userAnswers[q.id]?.isFlagged,
+  ).length;
 
   // Answer handlers
   const handleSelectChoice = (optionIdx: number) => {
     if (!currentQ || isSubmitted) return;
-    setUserAnswers(prev => {
+    setUserAnswers((prev) => {
       const next = {
         ...prev,
         [currentQ.id]: {
           ...prev[currentQ.id],
           questionId: currentQ.id,
-          selectedOptionIndex: optionIdx
-        }
+          selectedOptionIndex: optionIdx,
+        },
       };
       scheduleAutoSave(next, false);
       return next;
@@ -561,7 +685,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
   const handleSelectProposition = (propId: string, val: boolean) => {
     if (!currentQ || isSubmitted) return;
-    setUserAnswers(prev => {
+    setUserAnswers((prev) => {
       const currentProps = prev[currentQ.id]?.selectedPropositions || {};
       const next = {
         ...prev,
@@ -570,9 +694,9 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
           questionId: currentQ.id,
           selectedPropositions: {
             ...currentProps,
-            [propId]: val
-          }
-        }
+            [propId]: val,
+          },
+        },
       };
       scheduleAutoSave(next, false);
       return next;
@@ -581,31 +705,30 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
   const handleShortAnswerChange = (val: string) => {
     if (!currentQ || isSubmitted) return;
-    setUserAnswers(prev => {
+    setUserAnswers((prev) => {
       const next = {
         ...prev,
         [currentQ.id]: {
           ...prev[currentQ.id],
           questionId: currentQ.id,
-          shortAnswerText: val
-        }
+          shortAnswerText: val,
+        },
       };
       scheduleAutoSave(next, false);
       return next;
     });
   };
 
-
   const toggleFlagCurrent = () => {
     if (!currentQ || isSubmitted) return;
-    setUserAnswers(prev => {
+    setUserAnswers((prev) => {
       const next = {
         ...prev,
         [currentQ.id]: {
           ...prev[currentQ.id],
           questionId: currentQ.id,
-          isFlagged: !prev[currentQ.id]?.isFlagged
-        }
+          isFlagged: !prev[currentQ.id]?.isFlagged,
+        },
       };
       scheduleAutoSave(next, true);
       return next;
@@ -646,7 +769,10 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
         };
       }
 
-      const result = await learningApi.submitPracticeSession(activeAttemptId, payload);
+      const result = await learningApi.submitPracticeSession(
+        activeAttemptId,
+        payload,
+      );
       setServerResultDetail(result);
       if (result.quota) {
         setQuotaInfo(result.quota);
@@ -654,15 +780,19 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
       // Enrich sessionQuestions with correct answers & explanations returned by server AFTER submission
       if (Array.isArray(result.items)) {
-        const itemMap = new Map(result.items.map(it => [it.questionId, it]));
-        setSessionQuestions(prev =>
-          prev.map(q => {
+        const itemMap = new Map(result.items.map((it) => [it.questionId, it]));
+        setSessionQuestions((prev) =>
+          prev.map((q) => {
             const detail = itemMap.get(q.id);
             if (!detail) return q;
             const correctAns = detail.correctAnswer ?? {};
             let updatedProps = q.propositions;
-            if (q.type === 'true_false' && q.propositions && correctAns.menh_de) {
-              updatedProps = q.propositions.map(p => ({
+            if (
+              q.type === "true_false" &&
+              q.propositions &&
+              correctAns.menh_de
+            ) {
+              updatedProps = q.propositions.map((p) => ({
                 ...p,
                 isCorrect: Boolean(correctAns.menh_de[p.id]),
               }));
@@ -670,21 +800,26 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
             return {
               ...q,
               correctOptionIndex:
-                typeof correctAns.index === 'number'
+                typeof correctAns.index === "number"
                   ? correctAns.index
-                  : typeof correctAns.correctOptionIndex === 'number'
+                  : typeof correctAns.correctOptionIndex === "number"
                     ? correctAns.correctOptionIndex
                     : q.correctOptionIndex,
               propositions: updatedProps,
               shortAnswerKey:
-                correctAns.gia_tri !== undefined ? String(correctAns.gia_tri) : q.shortAnswerKey,
+                correctAns.gia_tri !== undefined
+                  ? String(correctAns.gia_tri)
+                  : q.shortAnswerKey,
               explanation: detail.explanation ?? q.explanation,
             };
-          })
+          }),
         );
       }
 
-      const topicBreakdownSimple: Record<string, { total: number; correct: number }> = {};
+      const topicBreakdownSimple: Record<
+        string,
+        { total: number; correct: number }
+      > = {};
       for (const [tId, tb] of Object.entries(result.topicBreakdown || {})) {
         const label = tb.topicName || tId;
         topicBreakdownSimple[label] = {
@@ -693,10 +828,12 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
         };
       }
 
-      const uiSubjectId = SUBJECT_CODE_TO_UI[selectedSubjectCode] || selectedSubjectCode.toLowerCase();
+      const uiSubjectId =
+        SUBJECT_CODE_TO_UI[selectedSubjectCode] ||
+        selectedSubjectCode.toLowerCase();
       const subjectLabel =
-        dbSubjects.find(s => s.ma_mon === selectedSubjectCode)?.ten_mon ||
-        contextSubjects.find(s => s.id === uiSubjectId)?.name ||
+        dbSubjects.find((s) => s.ma_mon === selectedSubjectCode)?.ten_mon ||
+        contextSubjects.find((s) => s.id === uiSubjectId)?.name ||
         selectedSubjectCode;
 
       const sub: ExamSubmission = {
@@ -705,7 +842,9 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
         examTitle: activePracticeMeta?.ten_bai || `Luyện tập ${subjectLabel}`,
         subjectId: uiSubjectId,
         userId: currentUser.id,
-        startedAt: new Date(Date.now() - result.durationSeconds * 1000).toISOString(),
+        startedAt: new Date(
+          Date.now() - result.durationSeconds * 1000,
+        ).toISOString(),
         submittedAt: new Date().toISOString(),
         durationSeconds: result.durationSeconds,
         answers: userAnswers,
@@ -735,7 +874,10 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
         } catch {}
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Nộp bài thất bại. Vui lòng thử lại.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Nộp bài thất bại. Vui lòng thử lại.";
       setPracticeError(msg);
       setShowSubmitConfirmModal(false);
     } finally {
@@ -746,16 +888,24 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
   // Feedback report submission
   const handleReportFeedback = () => {
     if (!currentQ || !feedbackText.trim()) return;
-    submitFeedback('question_error', feedbackText, currentQ.id);
+    submitFeedback("question_error", feedbackText, currentQ.id);
     setShowFeedbackModal(false);
-    setFeedbackText('');
-    showToast('Cảm ơn bạn! Ban biên tập QTND sẽ kiểm tra và phản hồi câu hỏi này sớm nhất.');
+    setFeedbackText("");
+    showToast(
+      "Cảm ơn bạn! Ban biên tập QTND sẽ kiểm tra và phản hồi câu hỏi này sớm nhất.",
+    );
   };
 
   // Filter topics for the currently selected subject
-  const filteredTopics = dbTopics.filter(t => t.ma_mon === selectedSubjectCode);
-  const isFree = quotaInfo ? !quotaInfo.isVip : currentUser.vipTier === 'free';
-  const remainingToday = quotaInfo ? quotaInfo.remainingToday : isFree ? 30 : null;
+  const filteredTopics = dbTopics.filter(
+    (t) => t.ma_mon === selectedSubjectCode,
+  );
+  const isFree = quotaInfo ? !quotaInfo.isVip : currentUser.vipTier === "free";
+  const remainingToday = quotaInfo
+    ? quotaInfo.remainingToday
+    : isFree
+      ? 30
+      : null;
   const dailyLimit = quotaInfo ? quotaInfo.dailyLimit : isFree ? 30 : null;
   const usedToday = quotaInfo ? quotaInfo.usedToday : 0;
 
@@ -769,10 +919,12 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
             <span>Phòng Luyện Tập Theo Chủ Đề (PRAC)</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
-            {activePracticeMeta?.ten_bai || 'Luyện Tập Bám Sát Dạng Đề & Mức Độ Tư Duy'}
+            {activePracticeMeta?.ten_bai ||
+              "Luyện Tập Bám Sát Dạng Đề & Mức Độ Tư Duy"}
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Tự động lưu đáp án thời gian thực vào PostgreSQL, chấm điểm chuẩn QĐ 764 tại máy chủ và đồng bộ Sổ câu sai
+            Tự động lưu đáp án thời gian thực vào PostgreSQL, chấm điểm chuẩn QĐ
+            764 tại máy chủ và đồng bộ Sổ câu sai
           </p>
         </div>
 
@@ -781,32 +933,36 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
             {/* Real-time Save Status Badge */}
             <div
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
-                saveStatus === 'saving'
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                  : saveStatus === 'error'
-                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 cursor-pointer'
-                  : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                saveStatus === "saving"
+                  ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                  : saveStatus === "error"
+                    ? "bg-rose-500/15 border-rose-500/40 text-rose-300 cursor-pointer"
+                    : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
               }`}
               onClick={() => {
-                if (saveStatus === 'error' && activeAttemptId) {
+                if (saveStatus === "error" && activeAttemptId) {
                   const v = ++saveVersionRef.current;
-                  void flushSaveToServer(activeAttemptId, pendingAnswersRef.current, v);
+                  void flushSaveToServer(
+                    activeAttemptId,
+                    pendingAnswersRef.current,
+                    v,
+                  );
                 }
               }}
               title={
-                saveStatus === 'error'
-                  ? 'Nhấn để thử lưu lại ngay'
+                saveStatus === "error"
+                  ? "Nhấn để thử lưu lại ngay"
                   : lastSavedAt
-                  ? `Đã lưu lúc ${lastSavedAt}`
-                  : 'Tự động lưu đáp án'
+                    ? `Đã lưu lúc ${lastSavedAt}`
+                    : "Tự động lưu đáp án"
               }
             >
-              {saveStatus === 'saving' ? (
+              {saveStatus === "saving" ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   <span>Đang lưu...</span>
                 </>
-              ) : saveStatus === 'error' ? (
+              ) : saveStatus === "error" ? (
                 <>
                   <CloudOff className="w-3.5 h-3.5" />
                   <span>Lưu thất bại (Thử lại)</span>
@@ -814,7 +970,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               ) : (
                 <>
                   <Cloud className="w-3.5 h-3.5" />
-                  <span>Đã lưu{lastSavedAt ? ` (${lastSavedAt})` : ''}</span>
+                  <span>Đã lưu{lastSavedAt ? ` (${lastSavedAt})` : ""}</span>
                 </>
               )}
             </div>
@@ -823,7 +979,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               <Clock className="w-4 h-4 text-cyan-400" />
               <span>
                 {Math.floor(secondsElapsed / 60)}:
-                {String(secondsElapsed % 60).padStart(2, '0')}
+                {String(secondsElapsed % 60).padStart(2, "0")}
               </span>
             </div>
 
@@ -839,7 +995,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold text-xs shadow-md shadow-emerald-500/30 hover:opacity-90 disabled:opacity-50 transition flex items-center gap-1.5"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>{isSubmitting ? 'Đang chấm...' : 'Nộp Bài'}</span>
+              <span>{isSubmitting ? "Đang chấm..." : "Nộp Bài"}</span>
             </button>
           </div>
         )}
@@ -864,7 +1020,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
             <span>{practiceError}</span>
           </div>
           <div className="flex items-center gap-2 self-end sm:self-auto">
-            {isFree && practiceError.includes('hạn mức') && (
+            {isFree && practiceError.includes("hạn mức") && (
               <button
                 onClick={onOpenVIPModal}
                 className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold text-xs whitespace-nowrap"
@@ -888,35 +1044,52 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
           <div className="w-full max-w-md p-6 rounded-2xl cosmic-card border border-emerald-500/40 space-y-4">
             <div className="flex items-center gap-3 text-emerald-400">
               <CheckCircle2 className="w-6 h-6 flex-shrink-0" />
-              <h3 className="font-bold text-white text-base">Xác Nhận Nộp Bài Luyện Tập</h3>
+              <h3 className="font-bold text-white text-base">
+                Xác Nhận Nộp Bài Luyện Tập
+              </h3>
             </div>
 
             <div className="p-4 rounded-xl bg-[#090d20] border border-white/10 space-y-2 text-xs">
               <div className="flex justify-between">
                 <span className="text-slate-400">Tổng số câu hỏi:</span>
-                <span className="font-bold text-white">{sessionQuestions.length} câu</span>
+                <span className="font-bold text-white">
+                  {sessionQuestions.length} câu
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Số câu đã trả lời:</span>
-                <span className="font-bold text-emerald-400">{answeredCount} câu</span>
+                <span className="font-bold text-emerald-400">
+                  {answeredCount} câu
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Số câu chưa trả lời (bỏ trống):</span>
-                <span className={`font-bold ${unansweredCountInRoom > 0 ? 'text-amber-400' : 'text-slate-300'}`}>
+                <span className="text-slate-400">
+                  Số câu chưa trả lời (bỏ trống):
+                </span>
+                <span
+                  className={`font-bold ${unansweredCountInRoom > 0 ? "text-amber-400" : "text-slate-300"}`}
+                >
                   {unansweredCountInRoom} câu
                 </span>
               </div>
               {flaggedCount > 0 && (
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Câu đang đánh dấu xem lại:</span>
-                  <span className="font-bold text-amber-300">{flaggedCount} câu</span>
+                  <span className="text-slate-400">
+                    Câu đang đánh dấu xem lại:
+                  </span>
+                  <span className="font-bold text-amber-300">
+                    {flaggedCount} câu
+                  </span>
                 </div>
               )}
             </div>
 
             {unansweredCountInRoom > 0 && (
               <p className="text-xs text-amber-300 leading-relaxed">
-                Bạn vẫn còn <strong>{unansweredCountInRoom} câu chưa trả lời</strong>. Sau khi nộp bài, hệ thống sẽ chấm điểm tự động và không thể chỉnh sửa lại bài làm.
+                Bạn vẫn còn{" "}
+                <strong>{unansweredCountInRoom} câu chưa trả lời</strong>. Sau
+                khi nộp bài, hệ thống sẽ chấm điểm tự động và không thể chỉnh
+                sửa lại bài làm.
               </p>
             )}
 
@@ -956,10 +1129,14 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
           <div className="w-full max-w-md p-6 rounded-2xl cosmic-card border border-rose-500/40 space-y-4">
             <div className="flex items-center gap-3 text-rose-400">
               <AlertTriangle className="w-6 h-6 flex-shrink-0" />
-              <h3 className="font-bold text-white text-base">Rời Khỏi Phòng Luyện Tập?</h3>
+              <h3 className="font-bold text-white text-base">
+                Rời Khỏi Phòng Luyện Tập?
+              </h3>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Phiên làm bài hiện tại đã được tự động lưu trên máy chủ PostgreSQL theo tài khoản của bạn. Bạn có thể tạm rời đi (giữ phiên để làm tiếp sau) hoặc hủy bỏ phiên này.
+              Phiên làm bài hiện tại đã được tự động lưu trên máy chủ PostgreSQL
+              theo tài khoản của bạn. Bạn có thể tạm rời đi (giữ phiên để làm
+              tiếp sau) hoặc hủy bỏ phiên này.
             </p>
             <div className="pt-2 flex flex-col sm:flex-row items-center justify-end gap-2">
               <button
@@ -971,7 +1148,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               <button
                 onClick={() => {
                   setShowExitConfirmModal(false);
-                  navigateTo('practice-setup');
+                  navigateTo("practice-setup");
                 }}
                 className="w-full sm:w-auto px-4 py-2 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 border border-indigo-500/30 text-xs font-bold transition"
               >
@@ -989,7 +1166,9 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
       )}
 
       {/* Guard for practice-room when no active session */}
-      {activeScreenId === 'practice-room' && !isSessionActive && !isSubmitted ? (
+      {activeScreenId === "practice-room" &&
+      !isSessionActive &&
+      !isSubmitted ? (
         <div className="p-8 sm:p-12 rounded-2xl cosmic-card border border-indigo-500/30 text-center space-y-4 max-w-lg mx-auto my-8">
           <div className="w-14 h-14 rounded-2xl bg-indigo-500/20 text-cyan-400 border border-cyan-500/30 flex items-center justify-center mx-auto">
             {catalogLoading || isStartingSession ? (
@@ -1000,14 +1179,16 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
           </div>
           <h3 className="text-xl font-bold text-white font-space">
             {catalogLoading || isStartingSession
-              ? 'Đang Khôi Phục Phiên Luyện Tập...'
-              : 'Chưa Có Phiên Luyện Tập Đang Mở'}
+              ? "Đang Khôi Phục Phiên Luyện Tập..."
+              : "Chưa Có Phiên Luyện Tập Đang Mở"}
           </h3>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Bạn chưa bắt đầu bài luyện nào hoặc phiên luyện tập trước đó đã hoàn thành. Vui lòng thiết lập cấu hình môn học, chủ đề và mức độ để bắt đầu làm bài mới.
+            Bạn chưa bắt đầu bài luyện nào hoặc phiên luyện tập trước đó đã hoàn
+            thành. Vui lòng thiết lập cấu hình môn học, chủ đề và mức độ để bắt
+            đầu làm bài mới.
           </p>
           <button
-            onClick={() => navigateTo('practice-setup')}
+            onClick={() => navigateTo("practice-setup")}
             className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-600 text-slate-950 font-bold text-xs shadow-lg shadow-cyan-500/25 hover:brightness-110 transition interactive-bounce"
           >
             Đến Cấu Hình Luyện Tập →
@@ -1016,7 +1197,8 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
       ) : null}
 
       {/* Builder screen when on practice-setup (or not in active room) */}
-      {(!isSessionActive || activeScreenId === 'practice-setup') && activeScreenId !== 'practice-room' ? (
+      {(!isSessionActive || activeScreenId === "practice-setup") &&
+      activeScreenId !== "practice-room" ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Configuration Form */}
           <div className="lg:col-span-2 p-6 rounded-2xl cosmic-card border border-white/5 space-y-5">
@@ -1027,7 +1209,8 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               </h3>
               {catalogLoading && (
                 <span className="text-xs text-cyan-300 flex items-center gap-1">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang tải dữ liệu...
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang tải dữ
+                  liệu...
                 </span>
               )}
             </div>
@@ -1038,15 +1221,19 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                 <div className="space-y-0.5">
                   <div className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Bạn đang có một phiên luyện tập chưa nộp ({sessionQuestions.length} câu)</span>
+                    <span>
+                      Bạn đang có một phiên luyện tập chưa nộp (
+                      {sessionQuestions.length} câu)
+                    </span>
                   </div>
                   <p className="text-[11px] text-slate-300">
-                    Đã làm {answeredCount}/{sessionQuestions.length} câu • Bạn có thể tiếp tục làm ngay mà không tốn thêm hạn mức.
+                    Đã làm {answeredCount}/{sessionQuestions.length} câu • Bạn
+                    có thể tiếp tục làm ngay mà không tốn thêm hạn mức.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
-                    onClick={() => navigateTo('practice-room')}
+                    onClick={() => navigateTo("practice-room")}
                     className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition"
                   >
                     Tiếp Tục Làm Bài →
@@ -1063,33 +1250,37 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
             {/* 1. Subject Selector (from PostgreSQL mon_hoc) */}
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-300">1. Chọn Môn Học (Ngân hàng câu hỏi chuẩn GDPT 2018):</label>
+              <label className="text-xs font-semibold text-slate-300">
+                1. Chọn Môn Học (Ngân hàng câu hỏi chuẩn GDPT 2018):
+              </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {(dbSubjects.length > 0
-                  ? dbSubjects.map(s => ({ code: s.ma_mon, name: s.ten_mon }))
+                  ? dbSubjects.map((s) => ({ code: s.ma_mon, name: s.ten_mon }))
                   : [
-                      { code: 'TOAN', name: 'Toán' },
-                      { code: 'VAT_LI', name: 'Vật lí' },
-                      { code: 'HOA_HOC', name: 'Hóa học' },
-                      { code: 'SINH_HOC', name: 'Sinh học' },
-                      { code: 'LICH_SU', name: 'Lịch sử' },
-                      { code: 'DIA_LI', name: 'Địa lí' },
+                      { code: "TOAN", name: "Toán" },
+                      { code: "VAT_LI", name: "Vật lí" },
+                      { code: "HOA_HOC", name: "Hóa học" },
+                      { code: "SINH_HOC", name: "Sinh học" },
+                      { code: "LICH_SU", name: "Lịch sử" },
+                      { code: "DIA_LI", name: "Địa lí" },
                     ]
-                ).map(s => (
+                ).map((s) => (
                   <button
                     key={s.code}
                     onClick={() => {
                       setSelectedSubjectCode(s.code);
-                      setSelectedTopicId('all');
+                      setSelectedTopicId("all");
                     }}
                     className={`p-3 rounded-xl text-xs font-bold text-left border transition flex items-center justify-between ${
                       selectedSubjectCode === s.code
-                        ? 'bg-indigo-600/40 text-cyan-300 border-cyan-400/50'
-                        : 'bg-[#0a0e22] text-slate-300 border-white/5 hover:border-white/20'
+                        ? "bg-indigo-600/40 text-cyan-300 border-cyan-400/50"
+                        : "bg-[#0a0e22] text-slate-300 border-white/5 hover:border-white/20"
                     }`}
                   >
                     <span>{s.name}</span>
-                    {selectedSubjectCode === s.code && <Check className="w-3.5 h-3.5 text-cyan-400" />}
+                    {selectedSubjectCode === s.code && (
+                      <Check className="w-3.5 h-3.5 text-cyan-400" />
+                    )}
                   </button>
                 ))}
               </div>
@@ -1103,28 +1294,35 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
-                  onClick={() => setSelectedTopicId('all')}
+                  onClick={() => setSelectedTopicId("all")}
                   className={`p-3 rounded-xl text-left border transition flex items-center justify-between ${
-                    selectedTopicId === 'all'
-                      ? 'bg-cyan-950/40 border-cyan-400/50 text-cyan-200'
-                      : 'bg-[#0a0e22] border-white/5 text-slate-300 hover:border-white/20'
+                    selectedTopicId === "all"
+                      ? "bg-cyan-950/40 border-cyan-400/50 text-cyan-200"
+                      : "bg-[#0a0e22] border-white/5 text-slate-300 hover:border-white/20"
                   }`}
                 >
                   <div>
-                    <div className="text-xs font-bold">Tất cả chủ đề của môn học</div>
-                    <div className="text-[10px] text-slate-400">Tổng hợp toàn bộ chuyên đề ({filteredTopics.length} chủ đề)</div>
+                    <div className="text-xs font-bold">
+                      Tất cả chủ đề của môn học
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      Tổng hợp toàn bộ chuyên đề ({filteredTopics.length} chủ
+                      đề)
+                    </div>
                   </div>
-                  {selectedTopicId === 'all' && <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
+                  {selectedTopicId === "all" && (
+                    <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  )}
                 </button>
 
-                {filteredTopics.map(topic => (
+                {filteredTopics.map((topic) => (
                   <button
                     key={topic.ma_chu_de}
                     onClick={() => setSelectedTopicId(topic.ma_chu_de)}
                     className={`p-3 rounded-xl text-left border transition flex items-center justify-between ${
                       selectedTopicId === topic.ma_chu_de
-                        ? 'bg-cyan-950/40 border-cyan-400/50 text-cyan-200'
-                        : 'bg-[#0a0e22] border-white/5 text-slate-300 hover:border-white/20'
+                        ? "bg-cyan-950/40 border-cyan-400/50 text-cyan-200"
+                        : "bg-[#0a0e22] border-white/5 text-slate-300 hover:border-white/20"
                     }`}
                   >
                     <div className="pr-2">
@@ -1136,9 +1334,13 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-slate-400">Mã: {topic.ma_chu_de}</div>
+                      <div className="text-[10px] text-slate-400">
+                        Mã: {topic.ma_chu_de}
+                      </div>
                     </div>
-                    {selectedTopicId === topic.ma_chu_de && <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
+                    {selectedTopicId === topic.ma_chu_de && (
+                      <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    )}
                   </button>
                 ))}
               </div>
@@ -1151,11 +1353,27 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
-                  { id: 'hon_hop' as const, label: 'Hỗn Hợp', desc: 'Đủ các mức độ' },
-                  { id: 'biet' as const, label: 'Nhận Biết', desc: 'Định nghĩa, công thức' },
-                  { id: 'hieu' as const, label: 'Thông Hiểu', desc: 'Áp dụng cơ bản' },
-                  { id: 'van_dung' as const, label: 'Vận Dụng', desc: 'Tổng hợp & nâng cao' }
-                ].map(lvl => {
+                  {
+                    id: "hon_hop" as const,
+                    label: "Hỗn Hợp",
+                    desc: "Đủ các mức độ",
+                  },
+                  {
+                    id: "biet" as const,
+                    label: "Nhận Biết",
+                    desc: "Định nghĩa, công thức",
+                  },
+                  {
+                    id: "hieu" as const,
+                    label: "Thông Hiểu",
+                    desc: "Áp dụng cơ bản",
+                  },
+                  {
+                    id: "van_dung" as const,
+                    label: "Vận Dụng",
+                    desc: "Tổng hợp & nâng cao",
+                  },
+                ].map((lvl) => {
                   const isSelected = selectedLevelFilter === lvl.id;
                   return (
                     <button
@@ -1163,15 +1381,19 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                       onClick={() => setSelectedLevelFilter(lvl.id)}
                       className={`p-3 rounded-xl text-left border transition ${
                         isSelected
-                          ? 'bg-indigo-600/30 border-indigo-400 text-white'
-                          : 'bg-[#0a0e22] border-white/5 text-slate-400 hover:border-white/20'
+                          ? "bg-indigo-600/30 border-indigo-400 text-white"
+                          : "bg-[#0a0e22] border-white/5 text-slate-400 hover:border-white/20"
                       }`}
                     >
                       <div className="font-bold text-xs flex items-center justify-between">
                         <span>{lvl.label}</span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-cyan-400" />}
+                        {isSelected && (
+                          <Check className="w-3.5 h-3.5 text-cyan-400" />
+                        )}
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">{lvl.desc}</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        {lvl.desc}
+                      </div>
                     </button>
                   );
                 })}
@@ -1185,11 +1407,17 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                 {[
-                  { id: 'hon_hop' as const, label: 'Tất Cả Dạng' },
-                  { id: 'nhieu_lua_chon' as const, label: 'Nhiều Lựa Chọn (4 đáp án)' },
-                  { id: 'dung_sai' as const, label: 'Đúng / Sai (4 mệnh đề)' },
-                  { id: 'tra_loi_ngan' as const, label: 'Trả Lời Ngắn (Điền số)' },
-                ].map(t => {
+                  { id: "hon_hop" as const, label: "Tất Cả Dạng" },
+                  {
+                    id: "nhieu_lua_chon" as const,
+                    label: "Nhiều Lựa Chọn (4 đáp án)",
+                  },
+                  { id: "dung_sai" as const, label: "Đúng / Sai (4 mệnh đề)" },
+                  {
+                    id: "tra_loi_ngan" as const,
+                    label: "Trả Lời Ngắn (Điền số)",
+                  },
+                ].map((t) => {
                   const isSelected = selectedFormatFilter === t.id;
                   return (
                     <button
@@ -1197,12 +1425,14 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                       onClick={() => setSelectedFormatFilter(t.id)}
                       className={`p-3 rounded-xl text-left border transition flex items-center justify-between ${
                         isSelected
-                          ? 'bg-cyan-950/40 border-cyan-400/60 text-cyan-200'
-                          : 'bg-[#0a0e22] border-white/5 text-slate-400 hover:border-white/20'
+                          ? "bg-cyan-950/40 border-cyan-400/60 text-cyan-200"
+                          : "bg-[#0a0e22] border-white/5 text-slate-400 hover:border-white/20"
                       }`}
                     >
                       <span className="text-xs font-bold">{t.label}</span>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
+                      {isSelected && (
+                        <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      )}
                     </button>
                   );
                 })}
@@ -1223,24 +1453,28 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {[1, 3, 5, 10, 15, 20].map(cnt => {
-                    const exceedsBank = availableBankCount !== null && availableBankCount > 0 && cnt > availableBankCount;
+                  {[1, 3, 5, 10, 15, 20].map((cnt) => {
+                    const exceedsBank =
+                      availableBankCount !== null &&
+                      availableBankCount > 0 &&
+                      cnt > availableBankCount;
                     return (
                       <button
                         key={cnt}
                         onClick={() => {
                           const capped =
-                            availableBankCount !== null && availableBankCount > 0
+                            availableBankCount !== null &&
+                            availableBankCount > 0
                               ? Math.min(cnt, availableBankCount)
                               : cnt;
                           setQuestionCount(capped);
                         }}
                         className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
                           questionCount === cnt
-                            ? 'bg-indigo-600 text-white border-indigo-400'
+                            ? "bg-indigo-600 text-white border-indigo-400"
                             : exceedsBank
-                            ? 'bg-[#0a0e22] text-slate-500 border-white/5 opacity-60'
-                            : 'bg-[#0a0e22] text-slate-300 border-white/5 hover:border-white/20'
+                              ? "bg-[#0a0e22] text-slate-500 border-white/5 opacity-60"
+                              : "bg-[#0a0e22] text-slate-300 border-white/5 hover:border-white/20"
                         }`}
                       >
                         {cnt} câu
@@ -1254,8 +1488,8 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                         onClick={() => setQuestionCount(availableBankCount)}
                         className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
                           questionCount === availableBankCount
-                            ? 'bg-indigo-600 text-white border-indigo-400'
-                            : 'bg-[#0a0e22] text-cyan-300 border-cyan-500/30'
+                            ? "bg-indigo-600 text-white border-indigo-400"
+                            : "bg-[#0a0e22] text-cyan-300 border-cyan-500/30"
                         }`}
                       >
                         Tối đa ({availableBankCount} câu)
@@ -1273,8 +1507,8 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                     onClick={() => setIsStudyMode(false)}
                     className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition ${
                       !isStudyMode
-                        ? 'bg-indigo-600/30 border-indigo-500/50 text-indigo-200'
-                        : 'bg-[#0a0e22] text-slate-400 border-white/5'
+                        ? "bg-indigo-600/30 border-indigo-500/50 text-indigo-200"
+                        : "bg-[#0a0e22] text-slate-400 border-white/5"
                     }`}
                   >
                     Bấm giờ & Xem giải sau khi nộp
@@ -1283,8 +1517,8 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                     onClick={() => setIsStudyMode(true)}
                     className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition ${
                       isStudyMode
-                        ? 'bg-purple-600/30 border-purple-500/50 text-purple-200'
-                        : 'bg-[#0a0e22] text-slate-400 border-white/5'
+                        ? "bg-purple-600/30 border-purple-500/50 text-purple-200"
+                        : "bg-[#0a0e22] text-slate-400 border-white/5"
                     }`}
                   >
                     Luyện tập chuyên đề
@@ -1297,13 +1531,16 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center gap-2">
                 <Filter className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
-                  Chưa có câu hỏi đã xuất bản (published) khớp với tổ hợp bộ lọc hiện tại. Vui lòng chọn "Tất Cả Dạng" hoặc "Hỗn Hợp" mức độ!
+                  Chưa có câu hỏi đã xuất bản (published) khớp với tổ hợp bộ lọc
+                  hiện tại. Vui lòng chọn "Tất Cả Dạng" hoặc "Hỗn Hợp" mức độ!
                 </span>
               </div>
             )}
 
             <button
-              onClick={() => void handleStartPracticeSession({ forceNew: true })}
+              onClick={() =>
+                void handleStartPracticeSession({ forceNew: true })
+              }
               disabled={isStartingSession || availableBankCount === 0}
               className="w-full py-3.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-500 hover:brightness-110 disabled:opacity-50 text-white font-bold text-sm shadow-xl shadow-indigo-500/30 flex items-center justify-center gap-2 transition"
             >
@@ -1315,7 +1552,9 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               ) : (
                 <>
                   <Play className="w-4 h-4 fill-white" />
-                  <span>Khởi Tạo & Bắt Đầu Luyện Tập ({questionCount} câu)</span>
+                  <span>
+                    Khởi Tạo & Bắt Đầu Luyện Tập ({questionCount} câu)
+                  </span>
                 </>
               )}
             </button>
@@ -1331,23 +1570,35 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               <div className="space-y-2 text-xs text-slate-300">
                 <div className="flex justify-between py-1 border-b border-white/5">
                   <span className="text-slate-400">Cấp tài khoản:</span>
-                  <span className="font-bold text-white">{!isFree ? 'VIP / PRE' : 'Miễn Phí (Free)'}</span>
+                  <span className="font-bold text-white">
+                    {!isFree ? "VIP / PRE" : "Miễn Phí (Free)"}
+                  </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-white/5">
                   <span className="text-slate-400">Hạn mức câu/ngày:</span>
                   <span className="font-bold text-emerald-400">
-                    {dailyLimit === null ? 'Không giới hạn' : `Tối đa ${dailyLimit} câu/ngày`}
+                    {dailyLimit === null
+                      ? "Không giới hạn"
+                      : `Tối đa ${dailyLimit} câu/ngày`}
                   </span>
                 </div>
                 {dailyLimit !== null && (
                   <>
                     <div className="flex justify-between py-1 border-b border-white/5">
-                      <span className="text-slate-400">Đã sử dụng hôm nay:</span>
-                      <span className="font-bold text-cyan-300">{usedToday} / {dailyLimit} câu</span>
+                      <span className="text-slate-400">
+                        Đã sử dụng hôm nay:
+                      </span>
+                      <span className="font-bold text-cyan-300">
+                        {usedToday} / {dailyLimit} câu
+                      </span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-white/5">
-                      <span className="text-slate-400">Số câu còn lại hôm nay:</span>
-                      <span className={`font-bold ${(remainingToday ?? 0) <= 5 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                      <span className="text-slate-400">
+                        Số câu còn lại hôm nay:
+                      </span>
+                      <span
+                        className={`font-bold ${(remainingToday ?? 0) <= 5 ? "text-rose-400" : "text-emerald-400"}`}
+                      >
                         {remainingToday} câu
                       </span>
                     </div>
@@ -1356,13 +1607,15 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                 <div className="flex justify-between py-1 border-b border-white/5">
                   <span className="text-slate-400">Sổ câu sai:</span>
                   <span className="font-bold text-indigo-300">
-                    {!isFree ? 'Không giới hạn' : 'Lưu tối đa 50 câu'}
+                    {!isFree ? "Không giới hạn" : "Lưu tối đa 50 câu"}
                   </span>
                 </div>
                 <div className="flex justify-between py-1">
                   <span className="text-slate-400">Lời giải sau khi nộp:</span>
                   <span className="font-bold text-amber-300">
-                    {!isFree ? 'Lời giải chi tiết đầy đủ' : 'Đáp án & lời giải chuẩn'}
+                    {!isFree
+                      ? "Lời giải chi tiết đầy đủ"
+                      : "Đáp án & lời giải chuẩn"}
                   </span>
                 </div>
               </div>
@@ -1384,8 +1637,14 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               </div>
               <ul className="text-slate-400 leading-relaxed space-y-1 list-disc list-inside">
                 <li>Nhiều lựa chọn (4 phương án): 0.25đ / câu.</li>
-                <li>Đúng/Sai (4 mệnh đề a, b, c, d): Đúng 1 ý = 0.1đ; 2 ý = 0.25đ; 3 ý = 0.5đ; 4 ý = 1.0đ.</li>
-                <li>Trả lời ngắn: Chấp nhận cả dấu chấm (.) và dấu phẩy (,) thập phân kèm sai số cho phép.</li>
+                <li>
+                  Đúng/Sai (4 mệnh đề a, b, c, d): Đúng 1 ý = 0.1đ; 2 ý = 0.25đ;
+                  3 ý = 0.5đ; 4 ý = 1.0đ.
+                </li>
+                <li>
+                  Trả lời ngắn: Chấp nhận cả dấu chấm (.) và dấu phẩy (,) thập
+                  phân kèm sai số cho phép.
+                </li>
               </ul>
             </div>
           </div>
@@ -1401,13 +1660,19 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               Kết Quả Bài Luyện Tập
             </h3>
             <div className="text-5xl font-black text-cyan-400 font-space tracking-tight">
-              {submissionResult.score.toFixed(2)}{' '}
-              <span className="text-lg text-slate-400 font-normal">/ {submissionResult.maxScore}</span>
+              {submissionResult.score.toFixed(2)}{" "}
+              <span className="text-lg text-slate-400 font-normal">
+                / {submissionResult.maxScore}
+              </span>
             </div>
             {serverResultDetail?.rawMaxScore !== undefined && (
               <div className="text-xs text-slate-400">
-                Điểm gốc đạt được: <strong className="text-slate-200">{serverResultDetail.rawScore} / {serverResultDetail.rawMaxScore} điểm</strong>
-                {serverResultDetail.status === 'cho_cham' && (
+                Điểm gốc đạt được:{" "}
+                <strong className="text-slate-200">
+                  {serverResultDetail.rawScore} /{" "}
+                  {serverResultDetail.rawMaxScore} điểm
+                </strong>
+                {serverResultDetail.status === "cho_cham" && (
                   <span className="ml-2 px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold">
                     Có câu tự luận chờ chấm
                   </span>
@@ -1418,60 +1683,83 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
             {/* Quick Metrics */}
             <div className="max-w-2xl mx-auto grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2">
               <div className="p-3 rounded-xl bg-[#0b0f24] border border-white/5">
-                <div className="text-lg font-bold text-emerald-400">{submissionResult.correctCount}</div>
+                <div className="text-lg font-bold text-emerald-400">
+                  {submissionResult.correctCount}
+                </div>
                 <div className="text-[11px] text-slate-400">Câu Đúng</div>
               </div>
               <div className="p-3 rounded-xl bg-[#0b0f24] border border-white/5">
-                <div className="text-lg font-bold text-rose-400">{submissionResult.wrongCount}</div>
-                <div className="text-[11px] text-slate-400">Câu Sai (Lưu sổ)</div>
+                <div className="text-lg font-bold text-rose-400">
+                  {submissionResult.wrongCount}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Câu Sai (Lưu sổ)
+                </div>
               </div>
               <div className="p-3 rounded-xl bg-[#0b0f24] border border-white/5">
-                <div className="text-lg font-bold text-slate-400">{submissionResult.unansweredCount}</div>
+                <div className="text-lg font-bold text-slate-400">
+                  {submissionResult.unansweredCount}
+                </div>
                 <div className="text-[11px] text-slate-400">Bỏ Trống</div>
               </div>
               <div className="p-3 rounded-xl bg-[#0b0f24] border border-white/5">
                 <div className="text-lg font-bold text-cyan-400">
                   {serverResultDetail?.accuracyPercent ??
                     (sessionQuestions.length > 0
-                      ? Math.round((submissionResult.correctCount / sessionQuestions.length) * 100)
-                      : 0)}%
+                      ? Math.round(
+                          (submissionResult.correctCount /
+                            sessionQuestions.length) *
+                            100,
+                        )
+                      : 0)}
+                  %
                 </div>
-                <div className="text-[11px] text-slate-400">Tỷ Lệ Chính Xác</div>
+                <div className="text-[11px] text-slate-400">
+                  Tỷ Lệ Chính Xác
+                </div>
               </div>
               <div className="p-3 rounded-xl bg-[#0b0f24] border border-white/5 col-span-2 sm:col-span-1">
                 <div className="text-lg font-bold text-indigo-300">
-                  {Math.floor(submissionResult.durationSeconds / 60)}p {submissionResult.durationSeconds % 60}s
+                  {Math.floor(submissionResult.durationSeconds / 60)}p{" "}
+                  {submissionResult.durationSeconds % 60}s
                 </div>
                 <div className="text-[11px] text-slate-400">Thời Gian Làm</div>
               </div>
             </div>
 
             {/* Topic Breakdown Table */}
-            {serverResultDetail?.topicBreakdown && Object.keys(serverResultDetail.topicBreakdown).length > 0 && (
-              <div className="max-w-2xl mx-auto pt-3 text-left">
-                <div className="text-xs font-bold text-slate-300 mb-2">Kết quả theo từng chủ đề:</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {Object.entries(serverResultDetail.topicBreakdown).map(([tId, tb]) => (
-                    <div
-                      key={tId}
-                      className="p-3 rounded-xl bg-[#090d20] border border-white/5 flex items-center justify-between text-xs"
-                    >
-                      <div>
-                        <div className="font-bold text-white">{tb.topicName || tId}</div>
-                        <div className="text-[11px] text-slate-400">
-                          Đúng {tb.correct}/{tb.total} câu
+            {serverResultDetail?.topicBreakdown &&
+              Object.keys(serverResultDetail.topicBreakdown).length > 0 && (
+                <div className="max-w-2xl mx-auto pt-3 text-left">
+                  <div className="text-xs font-bold text-slate-300 mb-2">
+                    Kết quả theo từng chủ đề:
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {Object.entries(serverResultDetail.topicBreakdown).map(
+                      ([tId, tb]) => (
+                        <div
+                          key={tId}
+                          className="p-3 rounded-xl bg-[#090d20] border border-white/5 flex items-center justify-between text-xs"
+                        >
+                          <div>
+                            <div className="font-bold text-white">
+                              {tb.topicName || tId}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              Đúng {tb.correct}/{tb.total} câu
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <span className="font-mono font-bold text-cyan-300">
+                              {tb.earned} / {tb.max}đ
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                      <div className="text-right">
-                        <span className="font-mono font-bold text-cyan-300">
-                          {tb.earned} / {tb.max}đ
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+                      ),
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
             <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
               <button
@@ -1479,7 +1767,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                   setIsSubmitted(false);
                   setIsSessionActive(false);
                   setActiveAttemptId(null);
-                  navigateTo('practice-setup');
+                  navigateTo("practice-setup");
                 }}
                 className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-2 transition"
               >
@@ -1487,13 +1775,17 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                 <span>Tạo Bài Luyện Tập Mới</span>
               </button>
               <button
-                onClick={() => navigateTo('practice-result')}
+                onClick={() => navigateTo("practice-result")}
                 className="px-5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/30 font-bold text-xs flex items-center gap-2 transition"
               >
-                <span>Mở Sổ Câu Sai ({submissionResult.wrongCount} câu sai mới)</span>
+                <span>
+                  Mở Sổ Câu Sai ({submissionResult.wrongCount} câu sai mới)
+                </span>
               </button>
               <button
-                onClick={() => navigateTo('review-progress', { tab: 'progress' })}
+                onClick={() =>
+                  navigateTo("review-progress", { tab: "progress" })
+                }
                 className="px-5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-cyan-300 border border-cyan-500/30 font-bold text-xs flex items-center gap-2 transition"
               >
                 <span>Xem Tiến Độ Học Tập</span>
@@ -1503,33 +1795,41 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
           {/* Detailed Question Review (Giai đoạn 4 - Mục 4) */}
           <div className="space-y-4">
-            <h4 className="text-base font-bold text-white">Xem Lại Đáp Án & Lời Giải Chi Tiết Từng Câu</h4>
+            <h4 className="text-base font-bold text-white">
+              Xem Lại Đáp Án & Lời Giải Chi Tiết Từng Câu
+            </h4>
             {sessionQuestions.map((q, idx) => {
               const ans = userAnswers[q.id];
-              const serverItem = serverResultDetail?.items?.find(it => it.questionId === q.id);
+              const serverItem = serverResultDetail?.items?.find(
+                (it) => it.questionId === q.id,
+              );
               const isCorrect = serverItem ? serverItem.isCorrect : false;
-              const isUnanswered = serverItem ? serverItem.isUnanswered : !isQuestionAnswered(q, ans);
+              const isUnanswered = serverItem
+                ? serverItem.isUnanswered
+                : !isQuestionAnswered(q, ans);
 
               return (
                 <div
                   key={q.id}
                   className={`p-5 rounded-2xl cosmic-card border space-y-3 ${
                     isCorrect
-                      ? 'border-emerald-500/30'
+                      ? "border-emerald-500/30"
                       : isUnanswered
-                      ? 'border-slate-500/30'
-                      : 'border-rose-500/30'
+                        ? "border-slate-500/30"
+                        : "border-rose-500/30"
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-cyan-300">Câu {idx + 1}: {q.topic}</span>
+                      <span className="font-bold text-cyan-300">
+                        Câu {idx + 1}: {q.topic}
+                      </span>
                       <span className="px-2 py-0.5 rounded bg-white/5 text-slate-300 text-[10px]">
-                        {q.type === 'choice'
-                          ? 'Nhiều lựa chọn'
-                          : q.type === 'true_false'
-                          ? 'Đúng/Sai 4 ý'
-                          : 'Trả lời ngắn'}
+                        {q.type === "choice"
+                          ? "Nhiều lựa chọn"
+                          : q.type === "true_false"
+                            ? "Đúng/Sai 4 ý"
+                            : "Trả lời ngắn"}
                       </span>
                     </div>
 
@@ -1541,43 +1841,56 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                       ) : isCorrect ? (
                         <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          Đúng (+{serverItem?.earnedScore ?? q.points} / {serverItem?.maxScore ?? q.points}đ)
+                          Đúng (+{serverItem?.earnedScore ?? q.points} /{" "}
+                          {serverItem?.maxScore ?? q.points}đ)
                         </span>
                       ) : (
                         <span className="px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-bold flex items-center gap-1">
                           <XCircle className="w-3.5 h-3.5" />
-                          Sai ({serverItem?.earnedScore ?? 0} / {serverItem?.maxScore ?? q.points}đ)
+                          Sai ({serverItem?.earnedScore ?? 0} /{" "}
+                          {serverItem?.maxScore ?? q.points}đ)
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <p className="text-sm text-slate-100 font-medium whitespace-pre-line">{q.content}</p>
+                  <RichLessonContent
+                    content={q.content}
+                    className="text-sm text-slate-100 font-medium whitespace-pre-line"
+                  />
 
                   {/* 1. Multiple Choice Review */}
-                  {q.type === 'choice' && q.options && (
+                  {q.type === "choice" && q.options && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                       {q.options.map((opt, oIdx) => {
                         const isCorrectOpt = oIdx === q.correctOptionIndex;
                         const isUserChoice = ans?.selectedOptionIndex === oIdx;
-                        const letter = ['A', 'B', 'C', 'D'][oIdx] ?? String(oIdx + 1);
+                        const letter =
+                          ["A", "B", "C", "D"][oIdx] ?? String(oIdx + 1);
                         return (
                           <div
                             key={oIdx}
                             className={`p-3 rounded-xl border flex items-center justify-between ${
                               isCorrectOpt
-                                ? 'bg-emerald-950/40 border-emerald-500 text-emerald-200 font-semibold'
+                                ? "bg-emerald-950/40 border-emerald-500 text-emerald-200 font-semibold"
                                 : isUserChoice
-                                ? 'bg-rose-950/40 border-rose-500 text-rose-200'
-                                : 'bg-[#0a0e22] border-white/5 text-slate-300'
+                                  ? "bg-rose-950/40 border-rose-500 text-rose-200"
+                                  : "bg-[#0a0e22] border-white/5 text-slate-300"
                             }`}
                           >
-                            <span>
-                              <strong>{letter}.</strong> {opt}
+                            <span className="min-w-0">
+                              <strong>{letter}.</strong>{" "}
+                              <RichLessonContent mode="inline" content={opt} />
                             </span>
-                            {isCorrectOpt && <span className="text-[10px] text-emerald-300 font-bold">Đáp án đúng</span>}
+                            {isCorrectOpt && (
+                              <span className="text-[10px] text-emerald-300 font-bold">
+                                Đáp án đúng
+                              </span>
+                            )}
                             {!isCorrectOpt && isUserChoice && (
-                              <span className="text-[10px] text-rose-300 font-bold">Bạn chọn</span>
+                              <span className="text-[10px] text-rose-300 font-bold">
+                                Bạn chọn
+                              </span>
                             )}
                           </div>
                         );
@@ -1586,38 +1899,48 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                   )}
 
                   {/* 2. True/False Proposition Breakdown Review */}
-                  {q.type === 'true_false' && q.propositions && (
+                  {q.type === "true_false" && q.propositions && (
                     <div className="space-y-2 text-xs">
                       <div className="text-[11px] text-slate-400 font-semibold">
                         Phân tích từng mệnh đề (QĐ 764):
                       </div>
-                      {q.propositions.map(prop => {
+                      {q.propositions.map((prop) => {
                         const userVal = ans?.selectedPropositions?.[prop.id];
                         const expectedVal = prop.isCorrect;
                         const propRight =
-                          serverItem?.propositionBreakdown?.[prop.id] ?? (userVal === expectedVal);
+                          serverItem?.propositionBreakdown?.[prop.id] ??
+                          userVal === expectedVal;
                         return (
                           <div
                             key={prop.id}
                             className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                               propRight
-                                ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-200'
-                                : 'bg-rose-950/30 border-rose-500/40 text-rose-200'
+                                ? "bg-emerald-950/30 border-emerald-500/40 text-emerald-200"
+                                : "bg-rose-950/30 border-rose-500/40 text-rose-200"
                             }`}
                           >
-                            <span className="font-medium">
-                              <strong>{prop.id})</strong> {prop.text}
+                            <span className="font-medium min-w-0">
+                              <strong>{prop.id})</strong>{" "}
+                              <RichLessonContent
+                                mode="inline"
+                                content={prop.text}
+                              />
                             </span>
                             <div className="flex items-center gap-3 text-[11px] shrink-0">
                               <span>
-                                Bạn chọn:{' '}
+                                Bạn chọn:{" "}
                                 <strong>
-                                  {userVal === undefined ? 'Bỏ trống' : userVal ? 'Đúng' : 'Sai'}
+                                  {userVal === undefined
+                                    ? "Bỏ trống"
+                                    : userVal
+                                      ? "Đúng"
+                                      : "Sai"}
                                 </strong>
                               </span>
                               <span>•</span>
                               <span className="text-cyan-300">
-                                Đáp án chuẩn: <strong>{expectedVal ? 'Đúng' : 'Sai'}</strong>
+                                Đáp án chuẩn:{" "}
+                                <strong>{expectedVal ? "Đúng" : "Sai"}</strong>
                               </span>
                             </div>
                           </div>
@@ -1627,17 +1950,33 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                   )}
 
                   {/* 3. Short Answer Review */}
-                  {q.type === 'short_answer' && (
+                  {q.type === "short_answer" && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                       <div className="p-3 rounded-xl bg-[#0a0e22] border border-white/10">
-                        <span className="text-slate-400">Câu trả lời của bạn: </span>
-                        <strong className={isCorrect ? 'text-emerald-300' : 'text-rose-300'}>
-                          {ans?.shortAnswerText?.trim() || '(Bỏ trống)'}
+                        <span className="text-slate-400">
+                          Câu trả lời của bạn:{" "}
+                        </span>
+                        <strong
+                          className={
+                            isCorrect ? "text-emerald-300" : "text-rose-300"
+                          }
+                        >
+                          <RichLessonContent
+                            mode="inline"
+                            content={
+                              ans?.shortAnswerText?.trim() || "(Bỏ trống)"
+                            }
+                          />
                         </strong>
                       </div>
                       <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30">
                         <span className="text-slate-300">Đáp án chuẩn: </span>
-                        <strong className="text-emerald-300">{q.shortAnswerKey ?? '—'}</strong>
+                        <strong className="text-emerald-300">
+                          <RichLessonContent
+                            mode="inline"
+                            content={String(q.shortAnswerKey ?? "—")}
+                          />
+                        </strong>
                       </div>
                     </div>
                   )}
@@ -1658,7 +1997,10 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                           <span>Hỏi thêm AI</span>
                         </button>
                       </div>
-                      <p className="text-slate-300 whitespace-pre-line leading-relaxed">{q.explanation}</p>
+                      <RichLessonContent
+                        content={q.explanation}
+                        className="text-slate-300 whitespace-pre-line leading-relaxed"
+                      />
                     </div>
                   )}
                 </div>
@@ -1675,10 +2017,19 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
             <div className="p-4 rounded-2xl cosmic-card border border-white/5 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-slate-300 font-semibold">
-                  Tiến độ hoàn thành: <strong className="text-cyan-300">{answeredCount} / {sessionQuestions.length}</strong> câu đã trả lời
+                  Tiến độ hoàn thành:{" "}
+                  <strong className="text-cyan-300">
+                    {answeredCount} / {sessionQuestions.length}
+                  </strong>{" "}
+                  câu đã trả lời
                 </span>
                 <span className="text-slate-400">
-                  {sessionQuestions.length > 0 ? Math.round((answeredCount / sessionQuestions.length) * 100) : 0}%
+                  {sessionQuestions.length > 0
+                    ? Math.round(
+                        (answeredCount / sessionQuestions.length) * 100,
+                      )
+                    : 0}
+                  %
                 </span>
               </div>
               <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
@@ -1686,8 +2037,12 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                   className="h-full bg-gradient-to-r from-cyan-400 to-indigo-500 transition-all duration-300"
                   style={{
                     width: `${
-                      sessionQuestions.length > 0 ? Math.round((answeredCount / sessionQuestions.length) * 100) : 0
-                    }%`
+                      sessionQuestions.length > 0
+                        ? Math.round(
+                            (answeredCount / sessionQuestions.length) * 100,
+                          )
+                        : 0
+                    }%`,
                   }}
                 />
               </div>
@@ -1705,11 +2060,11 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                       {currentQ.topic}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-white/5 text-[10px] text-slate-400">
-                      {currentQ.level === 'nhan_biet'
-                        ? 'Nhận biết'
-                        : currentQ.level === 'thong_hieu'
-                        ? 'Thông hiểu'
-                        : 'Vận dụng'}
+                      {currentQ.level === "nhan_biet"
+                        ? "Nhận biết"
+                        : currentQ.level === "thong_hieu"
+                          ? "Thông hiểu"
+                          : "Vận dụng"}
                     </span>
                   </div>
 
@@ -1738,47 +2093,57 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                       onClick={toggleFlagCurrent}
                       className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 border transition ${
                         userAnswers[currentQ.id]?.isFlagged
-                          ? 'text-amber-300 bg-amber-500/15 border-amber-500/40'
-                          : 'text-slate-400 border-white/10 hover:text-white hover:bg-white/5'
+                          ? "text-amber-300 bg-amber-500/15 border-amber-500/40"
+                          : "text-slate-400 border-white/10 hover:text-white hover:bg-white/5"
                       }`}
                       title="Đánh dấu hoặc bỏ đánh dấu xem lại"
                     >
                       <Flag className="w-3.5 h-3.5 fill-current" />
-                      <span>{userAnswers[currentQ.id]?.isFlagged ? 'Đã đánh dấu' : 'Đánh dấu xem lại'}</span>
+                      <span>
+                        {userAnswers[currentQ.id]?.isFlagged
+                          ? "Đã đánh dấu"
+                          : "Đánh dấu xem lại"}
+                      </span>
                     </button>
                   </div>
                 </div>
 
                 {/* Question Body */}
-                <div className="text-base text-slate-100 font-medium leading-relaxed whitespace-pre-line">
-                  {currentQ.content}
-                </div>
+                <RichLessonContent
+                  content={currentQ.content}
+                  className="text-base text-slate-100 font-medium leading-relaxed whitespace-pre-line"
+                />
 
                 {/* Question Type 1: 4 Options Choice */}
-                {currentQ.type === 'choice' && currentQ.options && (
+                {currentQ.type === "choice" && currentQ.options && (
                   <div className="space-y-2.5">
                     {currentQ.options.map((opt, idx) => {
-                      const isSelected = userAnswers[currentQ.id]?.selectedOptionIndex === idx;
+                      const isSelected =
+                        userAnswers[currentQ.id]?.selectedOptionIndex === idx;
                       return (
                         <div
                           key={idx}
                           onClick={() => handleSelectChoice(idx)}
                           className={`p-3.5 rounded-xl cursor-pointer border text-sm font-medium transition flex items-center gap-3 box-lift-subtle interactive-bounce ${
                             isSelected
-                              ? 'bg-indigo-600/30 border-cyan-400 text-white shadow-md shadow-indigo-600/20'
-                              : 'bg-[#0a0e22] border-white/5 text-slate-300 hover:border-indigo-500/40 hover:text-white'
+                              ? "bg-indigo-600/30 border-cyan-400 text-white shadow-md shadow-indigo-600/20"
+                              : "bg-[#0a0e22] border-white/5 text-slate-300 hover:border-indigo-500/40 hover:text-white"
                           }`}
                         >
                           <div
                             className={`w-6 h-6 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 ${
                               isSelected
-                                ? 'border-cyan-400 bg-cyan-400 text-slate-950'
-                                : 'border-slate-500 text-slate-400'
+                                ? "border-cyan-400 bg-cyan-400 text-slate-950"
+                                : "border-slate-500 text-slate-400"
                             }`}
                           >
-                            {['A', 'B', 'C', 'D'][idx]}
+                            {["A", "B", "C", "D"][idx]}
                           </div>
-                          <span className="flex-1">{opt}</span>
+                          <RichLessonContent
+                            mode="inline"
+                            content={opt}
+                            className="flex-1"
+                          />
                         </div>
                       );
                     })}
@@ -1786,41 +2151,53 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                 )}
 
                 {/* Question Type 2: True/False with 4 propositions per QĐ 764 */}
-                {currentQ.type === 'true_false' && currentQ.propositions && (
+                {currentQ.type === "true_false" && currentQ.propositions && (
                   <div className="space-y-3">
                     <p className="text-xs text-cyan-300 font-bold uppercase">
                       Chọn Đúng hoặc Sai cho từng mệnh đề sau:
                     </p>
                     <div className="space-y-2">
-                      {currentQ.propositions.map(prop => {
-                        const curPropVal = userAnswers[currentQ.id]?.selectedPropositions?.[prop.id];
+                      {currentQ.propositions.map((prop) => {
+                        const curPropVal =
+                          userAnswers[currentQ.id]?.selectedPropositions?.[
+                            prop.id
+                          ];
                         return (
                           <div
                             key={prop.id}
                             className="p-3.5 rounded-xl bg-[#0a0e22] border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                           >
-                            <span className="text-slate-200 font-medium flex-1">
-                              <strong className="text-cyan-300 mr-1.5">{prop.id})</strong>
-                              {prop.text}
+                            <span className="text-slate-200 font-medium flex-1 min-w-0">
+                              <strong className="text-cyan-300 mr-1.5">
+                                {prop.id})
+                              </strong>
+                              <RichLessonContent
+                                mode="inline"
+                                content={prop.text}
+                              />
                             </span>
                             <div className="flex items-center gap-2 self-end sm:self-auto">
                               <button
-                                onClick={() => handleSelectProposition(prop.id, true)}
+                                onClick={() =>
+                                  handleSelectProposition(prop.id, true)
+                                }
                                 className={`px-3.5 py-1.5 rounded-lg font-bold border transition flex items-center gap-1 ${
                                   curPropVal === true
-                                    ? 'bg-emerald-600 text-white border-emerald-400'
-                                    : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
+                                    ? "bg-emerald-600 text-white border-emerald-400"
+                                    : "bg-white/5 text-slate-400 border-white/10 hover:text-white"
                                 }`}
                               >
                                 <Check className="w-3.5 h-3.5" />
                                 <span>Đúng</span>
                               </button>
                               <button
-                                onClick={() => handleSelectProposition(prop.id, false)}
+                                onClick={() =>
+                                  handleSelectProposition(prop.id, false)
+                                }
                                 className={`px-3.5 py-1.5 rounded-lg font-bold border transition flex items-center gap-1 ${
                                   curPropVal === false
-                                    ? 'bg-rose-600 text-white border-rose-400'
-                                    : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
+                                    ? "bg-rose-600 text-white border-rose-400"
+                                    : "bg-white/5 text-slate-400 border-white/10 hover:text-white"
                                 }`}
                               >
                                 <X className="w-3.5 h-3.5" />
@@ -1835,21 +2212,20 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                 )}
 
                 {/* Question Type 3: Short Answer Input */}
-                {currentQ.type === 'short_answer' && (
+                {currentQ.type === "short_answer" && (
                   <div className="space-y-2">
                     <label className="text-xs font-semibold text-cyan-300 uppercase">
                       Nhập kết quả số (Chấp nhận cả dấu . và , thập phân):
                     </label>
                     <input
                       type="text"
-                      value={userAnswers[currentQ.id]?.shortAnswerText || ''}
-                      onChange={e => handleShortAnswerChange(e.target.value)}
+                      value={userAnswers[currentQ.id]?.shortAnswerText || ""}
+                      onChange={(e) => handleShortAnswerChange(e.target.value)}
                       placeholder="Ví dụ: 6 hoặc 1,33"
                       className="w-full sm:w-72 p-3 rounded-xl bg-[#0a0e22] border border-indigo-500/30 text-white font-mono text-base focus:border-cyan-400 focus:outline-none"
                     />
                   </div>
                 )}
-
 
                 {/* Navigation Buttons */}
                 <div className="flex items-center justify-between pt-4 border-t border-white/10">
@@ -1910,10 +2286,10 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                       onClick={() => handleNavigateQuestion(idx)}
                       className={`relative w-9 h-9 rounded-xl font-bold text-xs transition flex items-center justify-center border ${
                         isCurrent
-                          ? 'border-cyan-400 text-cyan-300 bg-cyan-950/60 ring-2 ring-cyan-500/30'
+                          ? "border-cyan-400 text-cyan-300 bg-cyan-950/60 ring-2 ring-cyan-500/30"
                           : hasAnswered
-                          ? 'bg-indigo-600/40 text-white border-indigo-500/40'
-                          : 'bg-[#0a0e22] text-slate-400 border-white/5 hover:border-white/20'
+                            ? "bg-indigo-600/40 text-white border-indigo-500/40"
+                            : "bg-[#0a0e22] text-slate-400 border-white/5 hover:border-white/20"
                       }`}
                     >
                       <span>{idx + 1}</span>
@@ -1932,21 +2308,27 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                     <div className="w-3 h-3 rounded bg-indigo-600/40 border border-indigo-500/40" />
                     <span>Đã trả lời</span>
                   </div>
-                  <span className="font-bold text-slate-200">{answeredCount}</span>
+                  <span className="font-bold text-slate-200">
+                    {answeredCount}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div className="w-3 h-3 rounded bg-[#0a0e22] border border-white/10" />
                     <span>Chưa trả lời</span>
                   </div>
-                  <span className="font-bold text-slate-200">{unansweredCountInRoom}</span>
+                  <span className="font-bold text-slate-200">
+                    {unansweredCountInRoom}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div className="w-2.5 h-2.5 rounded-full bg-amber-400" />
                     <span>Đánh dấu xem lại</span>
                   </div>
-                  <span className="font-bold text-amber-300">{flaggedCount}</span>
+                  <span className="font-bold text-amber-300">
+                    {flaggedCount}
+                  </span>
                 </div>
               </div>
 
@@ -1980,12 +2362,13 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               </button>
             </div>
             <p className="text-xs text-slate-300">
-              Nhập chi tiết về sai sót nội dung, đáp án hoặc hình ảnh để đội ngũ QTND kiểm tra:
+              Nhập chi tiết về sai sót nội dung, đáp án hoặc hình ảnh để đội ngũ
+              QTND kiểm tra:
             </p>
             <textarea
               rows={4}
               value={feedbackText}
-              onChange={e => setFeedbackText(e.target.value)}
+              onChange={(e) => setFeedbackText(e.target.value)}
               placeholder="Ví dụ: Đề bài câu này bị thiếu điều kiện mẫu số x khác 0..."
               className="w-full p-3 rounded-xl bg-[#090d20] border border-white/10 text-white text-xs focus:border-cyan-400 focus:outline-none"
             />

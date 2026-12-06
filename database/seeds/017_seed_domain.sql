@@ -93,47 +93,47 @@ INSERT INTO cau_hoi (
   ),
   (
     'CH_TOAN_03', 'NH_TOAN_2026', 'TOAN_NT',
-    'Tính tích phân I = ∫(từ 0 đến 2) của (2x + 1) dx.',
+    'Tính tích phân $I = \int_0^2 (2x + 1)\,dx$.',
     'tra_loi_ngan', 'van_dung',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "6"}'::jsonb,
-    'Nguyên hàm của (2x + 1) là x^2 + x. Thế cận từ 0 đến 2 ta được 2^2 + 2 - 0 = 6.',
+    'Nguyên hàm của $(2x + 1)$ là $x^2 + x$. Thế cận từ 0 đến 2 ta được $2^2 + 2 - 0 = 6$.',
     true, 0.01, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_04', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Giá trị cực tiểu của hàm số y = x^3 - 3x + 1 bằng bao nhiêu?',
+    'Giá trị cực tiểu của hàm số $y = x^3 - 3x + 1$ bằng bao nhiêu?',
     'nhieu_lua_chon', 'hieu',
     '{"phuong_an": ["-1", "3", "1", "-2"]}'::jsonb,
     '{"index": 0, "dap_an": "A"}'::jsonb,
-    'Ta có y'' = 3x^2 - 3 = 0 <=> x = ±1. Bảng biến thiên cho thấy x = 1 là điểm cực tiểu. Giá trị cực tiểu y(1) = 1^3 - 3(1) + 1 = -1.',
+    'Ta có $y'' = 3x^2 - 3 = 0 \Leftrightarrow x = \pm 1$. Bảng biến thiên cho thấy $x = 1$ là điểm cực tiểu. Giá trị cực tiểu $y(1) = 1^3 - 3(1) + 1 = -1$.',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_05', 'NH_TOAN_2026', 'TOAN_MULOG',
-    'Nghiệm của phương trình 2^(x - 1) = 8 là:',
+    'Nghiệm của phương trình $2^{(x - 1)} = 8$ là:',
     'nhieu_lua_chon', 'biet',
-    '{"phuong_an": ["x = 2", "x = 3", "x = 4", "x = 5"]}'::jsonb,
+    '{"phuong_an": ["$x = 2$", "$x = 3$", "$x = 4$", "$x = 5$"]}'::jsonb,
     '{"index": 2, "dap_an": "C"}'::jsonb,
-    '2^(x - 1) = 8 = 2^3 <=> x - 1 = 3 <=> x = 4.',
+    '$2^{(x - 1)} = 8 = 2^3 \Leftrightarrow x - 1 = 3 \Leftrightarrow x = 4$.',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_06', 'NH_TOAN_2026', 'TOAN_MULOG',
-    'Cho a > 0, a ≠ 1. Xét tính đúng sai của các mệnh đề sau về lôgarit:',
+    'Cho $a > 0$, $a \ne 1$. Xét tính đúng sai của các mệnh đề sau về lôgarit:',
     'dung_sai', 'biet',
-    '{"menh_de": [{"id": "a", "text": "log_a(1) = 0"}, {"id": "b", "text": "log_a(a) = 1"}, {"id": "c", "text": "log_a(a^3) = 1/3"}, {"id": "d", "text": "a^(log_a(5)) = 5"}]}'::jsonb,
+    '{"menh_de": [{"id": "a", "text": "$\\log_a(1) = 0$"}, {"id": "b", "text": "$\\log_a(a) = 1$"}, {"id": "c", "text": "$\\log_a(a^3) = 1/3$"}, {"id": "d", "text": "$a^{(\\log_a(5))} = 5$"}]}'::jsonb,
     '{"menh_de": {"a": true, "b": true, "c": false, "d": true}}'::jsonb,
-    'Theo tính chất lôgarit cơ bản: log_a(1) = 0 (Đúng), log_a(a) = 1 (Đúng), log_a(a^3) = 3 ≠ 1/3 (Sai), a^(log_a(5)) = 5 (Đúng).',
+    'Theo tính chất lôgarit cơ bản: $\log_a(1) = 0$ (Đúng), $\log_a(a) = 1$ (Đúng), $\log_a(a^3) = 3 \ne 1/3$ (Sai), $a^{(\log_a(5))} = 5$ (Đúng).',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_07', 'NH_TOAN_2026', 'TOAN_MULOG',
-    'Tìm tổng các nghiệm của phương trình log_2(x^2 - 3x + 4) = 1.',
+    'Tìm tổng các nghiệm của phương trình $\log_2(x^2 - 3x + 4) = 1$.',
     'tra_loi_ngan', 'hieu',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "3"}'::jsonb,
-    'log_2(x^2 - 3x + 4) = 1 <=> x^2 - 3x + 4 = 2 <=> x^2 - 3x + 2 = 0 <=> x = 1 hoặc x = 2. Tổng hai nghiệm là 1 + 2 = 3.',
+    '$\log_2(x^2 - 3x + 4) = 1 \Leftrightarrow x^2 - 3x + 4 = 2 \Leftrightarrow x^2 - 3x + 2 = 0 \Leftrightarrow x = 1$ hoặc $x = 2$. Tổng hai nghiệm là $1 + 2 = 3$.',
     true, 0.01, NULL, 'free', 'published'
   ),
   (

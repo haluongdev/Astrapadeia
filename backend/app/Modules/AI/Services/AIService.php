@@ -12,6 +12,7 @@ use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
 use Scholyx\Shared\Exceptions\BadRequestException;
 use Scholyx\Shared\Exceptions\ForbiddenException;
+use Scholyx\Shared\Validation\MathContent;
 
 /**
  * AIService — RAG Knowledge Base Retrieval, Guardrails, Quota Enforcement, and Optional Gemini API Integration.
@@ -191,13 +192,22 @@ final class AIService
             if ($geminiConfigured) {
                 $geminiReply = $this->callGeminiWithRagContext($prompt, $docs);
                 if ($geminiReply !== null) {
-                    $replyText = $geminiReply;
-                    $mode = 'live_gemini_rag';
+                    $candidate = MathContent::inspect($geminiReply, $subjectId === 'TOAN');
+                    if ($candidate['status'] !== MathContent::REVIEW) {
+                        $replyText = $candidate['after'];
+                        $mode = 'live_gemini_rag';
+                    }
                 }
             }
 
             if ($replyText === '') {
-                $replyText = $this->buildKnowledgeBaseResponse($prompt, $docs);
+                $fallback = MathContent::inspect($this->buildKnowledgeBaseResponse($prompt, $docs));
+                if ($fallback['status'] === MathContent::REVIEW) {
+                    $replyText = 'Cosmos chưa thể hiển thị phản hồi đáng tin cậy vì định dạng công thức cần kiểm tra. Bạn có thể thử hỏi lại.';
+                    $realSources = [];
+                } else {
+                    $replyText = $fallback['after'];
+                }
             }
 
             $latencyMs = (int)round((microtime(true) - $startTime) * 1000);
@@ -301,6 +311,7 @@ final class AIService
 
         $systemInstruction = "Bạn là Cosmos, trợ lý học tập ôn thi tốt nghiệp THPT của hệ thống Scholyx (Chương trình GDPT 2018). "
             . "Chỉ trả lời các câu hỏi học thuật THPT bằng tiếng Việt rõ ràng, chính xác, ưu tiên sử dụng thông tin từ Kho tri thức được cung cấp dưới đây và không tự bịa nguồn trích dẫn.\n\n"
+            . MathContent::AI_INSTRUCTIONS . "\n\n"
             . "KHO TRI THỨC ĐÃ DUYỆT:\n" . $contextText;
 
         $url = sprintf(

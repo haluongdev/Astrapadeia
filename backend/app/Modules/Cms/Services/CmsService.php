@@ -12,6 +12,7 @@ use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
 use Scholyx\Shared\Exceptions\BadRequestException;
 use Scholyx\Shared\Validation\Guards;
+use Scholyx\Shared\Validation\MathContent;
 
 /**
  * CmsService — Business logic for QTND Content Management System (`lessons`, `questions`, `exams`, `rag`).
@@ -54,11 +55,30 @@ final class CmsService
             throw new BadRequestException('CMS document invalid or too large');
         }
 
-        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $kind, $id, $document, $payloadJson): void {
+        $subject = $document['subjectId'] ?? $document['ma_mon'] ?? null;
+        $math = MathContent::document($kind, $document, in_array($subject, ['TOAN', 'toan'], true));
+        if ($math['issues']) {
+            $field = array_key_first($math['issues']);
+            throw new BadRequestException(
+                'Kiểm tra lại trường ' . $field . ': ' . $math['issues'][$field][0],
+                'MATH_CONTENT_REVIEW_REQUIRED',
+                ['fields' => $math['issues']]
+            );
+        }
+        $document = $math['after'];
+        $payloadJson = json_encode($document, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        if (strlen($payloadJson) > self::MAX_DOCUMENT_BYTES) {
+            throw new BadRequestException('CMS document too large after normalization');
+        }
+
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $kind, $id, $document, $payloadJson, $math): void {
             $repo = new CmsRepository($pdo);
             $repo->upsertDocument($kind, $id, $payloadJson, $actorId);
             $repo->syncToDomainTables($kind, $id, $document, $actorId);
-            (new AuditLogRepository($pdo))->record($actorId, 'CMS_UPSERT', "{$kind}:{$id}", ['kind' => $kind]);
+            (new AuditLogRepository($pdo))->record($actorId, 'CMS_UPSERT', "{$kind}:{$id}", [
+                'kind' => $kind,
+                'mathNormalizedPaths' => array_column($math['changes'], 'path'),
+            ]);
         });
 
         return ['ok' => true, 'id' => $id];

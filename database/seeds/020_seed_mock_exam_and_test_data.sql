@@ -225,20 +225,20 @@ INSERT INTO cau_hoi (
   -- Toán bổ sung (để có đề chuẩn 10 điểm và đề VIP)
   (
     'CH_TOAN_11', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Đồ thị hàm số y = (2x + 1)/(x - 1) có đường tiệm cận ngang là:',
+    'Đồ thị hàm số $y = (2x + 1)/(x - 1)$ có đường tiệm cận ngang là:',
     'nhieu_lua_chon', 'biet',
-    '{"phuong_an": ["x = 1", "y = 2", "y = -1", "x = 2"]}'::jsonb,
+    '{"phuong_an": ["$x = 1$", "$y = 2$", "$y = -1$", "$x = 2$"]}'::jsonb,
     '{"index": 1, "dap_an": "B"}'::jsonb,
-    'Ta có lim(x->±∞) (2x + 1)/(x - 1) = 2 nên đường thẳng y = 2 là tiệm cận ngang của đồ thị hàm số.',
+    'Ta có $\lim_{x\to\pm\infty} (2x + 1)/(x - 1) = 2$ nên đường thẳng $y = 2$ là tiệm cận ngang của đồ thị hàm số.',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_12', 'NH_TOAN_2026', 'TOAN_HHKG',
-    'Cho hình chóp S.ABC có đáy ABC là tam giác vuông tại B, AB = 3, BC = 4, SA vuông góc với đáy và SA = 5. Thể tích khối chóp S.ABC bằng bao nhiêu?',
+    'Cho hình chóp S.ABC có đáy ABC là tam giác vuông tại B, $AB = 3$, $BC = 4$, SA vuông góc với đáy và $SA = 5$. Thể tích khối chóp S.ABC bằng bao nhiêu?',
     'tra_loi_ngan', 'hieu',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "10"}'::jsonb,
-    'Diện tích đáy S_ABC = 1/2 × AB × BC = 1/2 × 3 × 4 = 6. Thể tích V = 1/3 × SA × S_ABC = 1/3 × 5 × 6 = 10.',
+    'Diện tích đáy $S_{ABC} = 1/2 \times AB \times BC = 1/2 \times 3 \times 4 = 6$. Thể tích $V = 1/3 \times SA \times S_{ABC} = 1/3 \times 5 \times 6 = 10$.',
     true, 0.01, NULL, 'free', 'published'
   ),
   (

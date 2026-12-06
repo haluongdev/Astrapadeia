@@ -769,11 +769,11 @@ INSERT INTO cau_hoi (
 ) VALUES
   (
     'CH_TOAN_KSHS_06', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Cho hàm số y = x³ - 3x + 2. Giá trị cực đại của hàm số đã cho bằng bao nhiêu?',
+    'Cho hàm số $y = x^3 - 3x + 2$. Giá trị cực đại của hàm số đã cho bằng bao nhiêu?',
     'nhieu_lua_chon', 'biet',
     '{"phuong_an": ["0", "4", "2", "-1"]}'::jsonb,
     '{"index": 1, "dap_an": "B"}'::jsonb,
-    'y'' = 3x² - 3 = 0 ⇔ x = ±1. Tại x = -1 hàm số đạt cực đại y(-1) = 4.',
+    '$y'' = 3x^2 - 3 = 0 \Leftrightarrow x = \pm 1$. Tại $x = -1$ hàm số đạt cực đại $y(-1) = 4$.',
     true, NULL, 'free', 'published'
   ),
   (
@@ -796,20 +796,20 @@ INSERT INTO cau_hoi (
   ),
   (
     'CH_TOAN_KSHS_09', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Hàm số y = x⁴ - 2x² + 1 có bao nhiêu điểm cực trị?',
+    'Hàm số $y = x^4 - 2x^2 + 1$ có bao nhiêu điểm cực trị?',
     'nhieu_lua_chon', 'biet',
     '{"phuong_an": ["1", "2", "3", "0"]}'::jsonb,
     '{"index": 2, "dap_an": "C"}'::jsonb,
-    'y'' = 4x³ - 4x = 4x(x² - 1) có 3 nghiệm phân biệt x = 0, x = ±1 nên hàm số có 3 điểm cực trị.',
+    '$y'' = 4x^3 - 4x = 4x(x^2 - 1)$ có 3 nghiệm phân biệt $x = 0$, $x = \pm 1$ nên hàm số có 3 điểm cực trị.',
     true, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_KSHS_10', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Giá trị lớn nhất của hàm số f(x) = -x² + 4x - 1 trên đoạn [0; 3] bằng:',
+    'Giá trị lớn nhất của hàm số $f(x) = -x^2 + 4x - 1$ trên đoạn $[0; 3]$ bằng:',
     'nhieu_lua_chon', 'biet',
     '{"phuong_an": ["2", "3", "-1", "4"]}'::jsonb,
     '{"index": 1, "dap_an": "B"}'::jsonb,
-    'Đỉnh parabol tại x = 2 ∈ [0; 3], f(2) = 3 là GTLN.',
+    'Đỉnh parabol tại $x = 2 \in [0; 3]$, $f(2) = 3$ là GTLN.',
     true, NULL, 'free', 'published'
   ),
   (
@@ -850,11 +850,11 @@ INSERT INTO cau_hoi (
   ),
   (
     'CH_TOAN_NT_05', 'NH_TOAN_2026', 'TOAN_NT',
-    'Tính tích phân I = ∫(từ 0 đến 1) (3x² + 1)dx.',
+    'Tính tích phân $I = \int_0^1 (3x^2 + 1)\,dx$.',
     'tra_loi_ngan', 'hieu',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "2"}'::jsonb,
-    'I = (x³ + x)|_0^1 = 1 + 1 = 2.',
+    '$I = (x^3 + x)|_0^1 = 1 + 1 = 2$.',
     true, 0, 'free', 'published'
   ),
   (

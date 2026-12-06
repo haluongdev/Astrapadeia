@@ -1305,47 +1305,47 @@ INSERT INTO cau_hoi (
   ),
   (
     'CH_TOAN_03', 'NH_TOAN_2026', 'TOAN_NT',
-    'Tính tích phân I = ∫(từ 0 đến 2) của (2x + 1) dx.',
+    'Tính tích phân $I = \int_0^2 (2x + 1)\,dx$.',
     'tra_loi_ngan', 'van_dung',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "6"}'::jsonb,
-    'Nguyên hàm của (2x + 1) là x^2 + x. Thế cận từ 0 đến 2 ta được 2^2 + 2 - 0 = 6.',
+    'Nguyên hàm của $(2x + 1)$ là $x^2 + x$. Thế cận từ 0 đến 2 ta được $2^2 + 2 - 0 = 6$.',
     true, 0.01, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_04', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Giá trị cực tiểu của hàm số y = x^3 - 3x + 1 bằng bao nhiêu?',
+    'Giá trị cực tiểu của hàm số $y = x^3 - 3x + 1$ bằng bao nhiêu?',
     'nhieu_lua_chon', 'hieu',
     '{"phuong_an": ["-1", "3", "1", "-2"]}'::jsonb,
     '{"index": 0, "dap_an": "A"}'::jsonb,
-    'Ta có y'' = 3x^2 - 3 = 0 <=> x = ±1. Bảng biến thiên cho thấy x = 1 là điểm cực tiểu. Giá trị cực tiểu y(1) = 1^3 - 3(1) + 1 = -1.',
+    'Ta có $y'' = 3x^2 - 3 = 0 \Leftrightarrow x = \pm 1$. Bảng biến thiên cho thấy $x = 1$ là điểm cực tiểu. Giá trị cực tiểu $y(1) = 1^3 - 3(1) + 1 = -1$.',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_05', 'NH_TOAN_2026', 'TOAN_MULOG',
-    'Nghiệm của phương trình 2^(x - 1) = 8 là:',
+    'Nghiệm của phương trình $2^{(x - 1)} = 8$ là:',
     'nhieu_lua_chon', 'biet',
-    '{"phuong_an": ["x = 2", "x = 3", "x = 4", "x = 5"]}'::jsonb,
+    '{"phuong_an": ["$x = 2$", "$x = 3$", "$x = 4$", "$x = 5$"]}'::jsonb,
     '{"index": 2, "dap_an": "C"}'::jsonb,
-    '2^(x - 1) = 8 = 2^3 <=> x - 1 = 3 <=> x = 4.',
+    '$2^{(x - 1)} = 8 = 2^3 \Leftrightarrow x - 1 = 3 \Leftrightarrow x = 4$.',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_06', 'NH_TOAN_2026', 'TOAN_MULOG',
-    'Cho a > 0, a ≠ 1. Xét tính đúng sai của các mệnh đề sau về lôgarit:',
+    'Cho $a > 0$, $a \ne 1$. Xét tính đúng sai của các mệnh đề sau về lôgarit:',
     'dung_sai', 'biet',
-    '{"menh_de": [{"id": "a", "text": "log_a(1) = 0"}, {"id": "b", "text": "log_a(a) = 1"}, {"id": "c", "text": "log_a(a^3) = 1/3"}, {"id": "d", "text": "a^(log_a(5)) = 5"}]}'::jsonb,
+    '{"menh_de": [{"id": "a", "text": "$\\log_a(1) = 0$"}, {"id": "b", "text": "$\\log_a(a) = 1$"}, {"id": "c", "text": "$\\log_a(a^3) = 1/3$"}, {"id": "d", "text": "$a^{(\\log_a(5))} = 5$"}]}'::jsonb,
     '{"menh_de": {"a": true, "b": true, "c": false, "d": true}}'::jsonb,
-    'Theo tính chất lôgarit cơ bản: log_a(1) = 0 (Đúng), log_a(a) = 1 (Đúng), log_a(a^3) = 3 ≠ 1/3 (Sai), a^(log_a(5)) = 5 (Đúng).',
+    'Theo tính chất lôgarit cơ bản: $\log_a(1) = 0$ (Đúng), $\log_a(a) = 1$ (Đúng), $\log_a(a^3) = 3 \ne 1/3$ (Sai), $a^{(\log_a(5))} = 5$ (Đúng).',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_07', 'NH_TOAN_2026', 'TOAN_MULOG',
-    'Tìm tổng các nghiệm của phương trình log_2(x^2 - 3x + 4) = 1.',
+    'Tìm tổng các nghiệm của phương trình $\log_2(x^2 - 3x + 4) = 1$.',
     'tra_loi_ngan', 'hieu',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "3"}'::jsonb,
-    'log_2(x^2 - 3x + 4) = 1 <=> x^2 - 3x + 4 = 2 <=> x^2 - 3x + 2 = 0 <=> x = 1 hoặc x = 2. Tổng hai nghiệm là 1 + 2 = 3.',
+    '$\log_2(x^2 - 3x + 4) = 1 \Leftrightarrow x^2 - 3x + 4 = 2 \Leftrightarrow x^2 - 3x + 2 = 0 \Leftrightarrow x = 1$ hoặc $x = 2$. Tổng hai nghiệm là $1 + 2 = 3$.',
     true, 0.01, NULL, 'free', 'published'
   ),
   (
@@ -1870,20 +1870,20 @@ INSERT INTO cau_hoi (
   -- Toán bổ sung (để có đề chuẩn 10 điểm và đề VIP)
   (
     'CH_TOAN_11', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Đồ thị hàm số y = (2x + 1)/(x - 1) có đường tiệm cận ngang là:',
+    'Đồ thị hàm số $y = (2x + 1)/(x - 1)$ có đường tiệm cận ngang là:',
     'nhieu_lua_chon', 'biet',
-    '{"phuong_an": ["x = 1", "y = 2", "y = -1", "x = 2"]}'::jsonb,
+    '{"phuong_an": ["$x = 1$", "$y = 2$", "$y = -1$", "$x = 2$"]}'::jsonb,
     '{"index": 1, "dap_an": "B"}'::jsonb,
-    'Ta có lim(x->±∞) (2x + 1)/(x - 1) = 2 nên đường thẳng y = 2 là tiệm cận ngang của đồ thị hàm số.',
+    'Ta có $\lim_{x\to\pm\infty} (2x + 1)/(x - 1) = 2$ nên đường thẳng $y = 2$ là tiệm cận ngang của đồ thị hàm số.',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_12', 'NH_TOAN_2026', 'TOAN_HHKG',
-    'Cho hình chóp S.ABC có đáy ABC là tam giác vuông tại B, AB = 3, BC = 4, SA vuông góc với đáy và SA = 5. Thể tích khối chóp S.ABC bằng bao nhiêu?',
+    'Cho hình chóp S.ABC có đáy ABC là tam giác vuông tại B, $AB = 3$, $BC = 4$, SA vuông góc với đáy và $SA = 5$. Thể tích khối chóp S.ABC bằng bao nhiêu?',
     'tra_loi_ngan', 'hieu',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "10"}'::jsonb,
-    'Diện tích đáy S_ABC = 1/2 × AB × BC = 1/2 × 3 × 4 = 6. Thể tích V = 1/3 × SA × S_ABC = 1/3 × 5 × 6 = 10.',
+    'Diện tích đáy $S_{ABC} = 1/2 \times AB \times BC = 1/2 \times 3 \times 4 = 6$. Thể tích $V = 1/3 \times SA \times S_{ABC} = 1/3 \times 5 \times 6 = 10$.',
     true, 0.01, NULL, 'free', 'published'
   ),
   (
@@ -2464,11 +2464,11 @@ INSERT INTO cau_hoi (
 ) VALUES
   (
     'CH_TOAN_KSHS_06', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Cho hàm số y = x³ - 3x + 2. Giá trị cực đại của hàm số đã cho bằng bao nhiêu?',
+    'Cho hàm số $y = x^3 - 3x + 2$. Giá trị cực đại của hàm số đã cho bằng bao nhiêu?',
     'nhieu_lua_chon', 'biet',
     '{"phuong_an": ["0", "4", "2", "-1"]}'::jsonb,
     '{"index": 1, "dap_an": "B"}'::jsonb,
-    'y'' = 3x² - 3 = 0 ⇔ x = ±1. Tại x = -1 hàm số đạt cực đại y(-1) = 4.',
+    '$y'' = 3x^2 - 3 = 0 \Leftrightarrow x = \pm 1$. Tại $x = -1$ hàm số đạt cực đại $y(-1) = 4$.',
     true, NULL, 'free', 'published'
   ),
   (
@@ -2491,20 +2491,20 @@ INSERT INTO cau_hoi (
   ),
   (
     'CH_TOAN_KSHS_09', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Hàm số y = x⁴ - 2x² + 1 có bao nhiêu điểm cực trị?',
+    'Hàm số $y = x^4 - 2x^2 + 1$ có bao nhiêu điểm cực trị?',
     'nhieu_lua_chon', 'biet',
     '{"phuong_an": ["1", "2", "3", "0"]}'::jsonb,
     '{"index": 2, "dap_an": "C"}'::jsonb,
-    'y'' = 4x³ - 4x = 4x(x² - 1) có 3 nghiệm phân biệt x = 0, x = ±1 nên hàm số có 3 điểm cực trị.',
+    '$y'' = 4x^3 - 4x = 4x(x^2 - 1)$ có 3 nghiệm phân biệt $x = 0$, $x = \pm 1$ nên hàm số có 3 điểm cực trị.',
     true, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_KSHS_10', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Giá trị lớn nhất của hàm số f(x) = -x² + 4x - 1 trên đoạn [0; 3] bằng:',
+    'Giá trị lớn nhất của hàm số $f(x) = -x^2 + 4x - 1$ trên đoạn $[0; 3]$ bằng:',
     'nhieu_lua_chon', 'biet',
     '{"phuong_an": ["2", "3", "-1", "4"]}'::jsonb,
     '{"index": 1, "dap_an": "B"}'::jsonb,
-    'Đỉnh parabol tại x = 2 ∈ [0; 3], f(2) = 3 là GTLN.',
+    'Đỉnh parabol tại $x = 2 \in [0; 3]$, $f(2) = 3$ là GTLN.',
     true, NULL, 'free', 'published'
   ),
   (
@@ -2545,11 +2545,11 @@ INSERT INTO cau_hoi (
   ),
   (
     'CH_TOAN_NT_05', 'NH_TOAN_2026', 'TOAN_NT',
-    'Tính tích phân I = ∫(từ 0 đến 1) (3x² + 1)dx.',
+    'Tính tích phân $I = \int_0^1 (3x^2 + 1)\,dx$.',
     'tra_loi_ngan', 'hieu',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "2"}'::jsonb,
-    'I = (x³ + x)|_0^1 = 1 + 1 = 2.',
+    '$I = (x^3 + x)|_0^1 = 1 + 1 = 2$.',
     true, 0, 'free', 'published'
   ),
   (

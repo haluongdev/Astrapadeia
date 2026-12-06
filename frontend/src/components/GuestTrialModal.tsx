@@ -1,6 +1,15 @@
-import React, { useState } from 'react';
-import { Play, Check, X, RotateCcw, Award, Sparkles, UserPlus } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import React, { useState } from "react";
+import { RichLessonContent } from "./common/RichLessonContent";
+import {
+  Play,
+  Check,
+  X,
+  RotateCcw,
+  Award,
+  Sparkles,
+  UserPlus,
+} from "lucide-react";
+import { useApp } from "../context/AppContext";
 
 interface GuestTrialModalProps {
   isOpen: boolean;
@@ -11,13 +20,15 @@ interface GuestTrialModalProps {
 export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
   isOpen,
   onClose,
-  onSignUpAsStudent
+  onSignUpAsStudent,
 }) => {
   const { questions } = useApp();
   const trialQuestions = questions.slice(0, 5); // 5 sample questions for guest trial
 
   const [currentIndex, setCurrentIndex] = useState<number>(0);
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
+  const [selectedAnswers, setSelectedAnswers] = useState<
+    Record<string, number>
+  >({});
   const [showResult, setShowResult] = useState<boolean>(false);
 
   if (!isOpen) return null;
@@ -26,7 +37,7 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
 
   const handleSelect = (idx: number) => {
     if (!currentQ || showResult) return;
-    setSelectedAnswers(prev => ({ ...prev, [currentQ.id]: idx }));
+    setSelectedAnswers((prev) => ({ ...prev, [currentQ.id]: idx }));
   };
 
   const handleFinishTrial = () => {
@@ -34,7 +45,7 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
   };
 
   const correctCount = trialQuestions.filter(
-    q => selectedAnswers[q.id] === q.correctOptionIndex
+    (q) => selectedAnswers[q.id] === q.correctOptionIndex,
   ).length;
 
   return (
@@ -57,20 +68,24 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
                 Trải Nghiệm Đề Thi Thử THPT Miễn Phí
               </h3>
               <p className="text-xs text-slate-400">
-                Dành cho khách tham quan. Kết quả làm thử sẽ không lưu vào hồ sơ cá nhân.
+                Dành cho khách tham quan. Kết quả làm thử sẽ không lưu vào hồ sơ
+                cá nhân.
               </p>
             </div>
 
             {currentQ && (
               <div className="p-5 rounded-2xl bg-[#090d20] border border-white/5 space-y-4">
                 <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span className="font-bold text-cyan-300">Câu {currentIndex + 1} / {trialQuestions.length}</span>
+                  <span className="font-bold text-cyan-300">
+                    Câu {currentIndex + 1} / {trialQuestions.length}
+                  </span>
                   <span>{currentQ.topic}</span>
                 </div>
 
-                <p className="text-sm text-slate-100 font-medium whitespace-pre-line leading-relaxed">
-                  {currentQ.content}
-                </p>
+                <RichLessonContent
+                  content={currentQ.content}
+                  className="text-sm text-slate-100 font-medium whitespace-pre-line leading-relaxed"
+                />
 
                 {currentQ.options && (
                   <div className="space-y-2">
@@ -82,20 +97,24 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
                           onClick={() => handleSelect(idx)}
                           className={`p-3 rounded-xl cursor-pointer border text-xs font-medium transition flex items-center gap-3 ${
                             isSelected
-                              ? 'bg-indigo-600/30 border-cyan-400 text-white'
-                              : 'bg-[#0c1126] border-white/5 text-slate-300 hover:border-white/20'
+                              ? "bg-indigo-600/30 border-cyan-400 text-white"
+                              : "bg-[#0c1126] border-white/5 text-slate-300 hover:border-white/20"
                           }`}
                         >
                           <div
                             className={`w-5 h-5 rounded-full border flex items-center justify-center text-xs font-bold ${
                               isSelected
-                                ? 'border-cyan-400 bg-cyan-400 text-slate-950'
-                                : 'border-slate-500 text-slate-400'
+                                ? "border-cyan-400 bg-cyan-400 text-slate-950"
+                                : "border-slate-500 text-slate-400"
                             }`}
                           >
-                            {['A', 'B', 'C', 'D'][idx]}
+                            {["A", "B", "C", "D"][idx]}
                           </div>
-                          <span>{opt}</span>
+                          <RichLessonContent
+                            mode="inline"
+                            content={opt}
+                            className="flex-1"
+                          />
                         </div>
                       );
                     })}
@@ -107,7 +126,7 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
             <div className="flex items-center justify-between pt-2">
               <button
                 disabled={currentIndex === 0}
-                onClick={() => setCurrentIndex(prev => prev - 1)}
+                onClick={() => setCurrentIndex((prev) => prev - 1)}
                 className="px-3 py-1.5 rounded-lg text-xs text-slate-300 disabled:opacity-30"
               >
                 Câu trước
@@ -115,7 +134,7 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
 
               {currentIndex < trialQuestions.length - 1 ? (
                 <button
-                  onClick={() => setCurrentIndex(prev => prev + 1)}
+                  onClick={() => setCurrentIndex((prev) => prev + 1)}
                   className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs"
                 >
                   Câu tiếp theo
@@ -139,10 +158,15 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
               Hoàn Thành Bài Làm Thử!
             </h3>
             <p className="text-sm text-slate-200">
-              Bạn đã trả lời đúng <strong className="text-cyan-400 text-base">{correctCount} / {trialQuestions.length}</strong> câu hỏi.
+              Bạn đã trả lời đúng{" "}
+              <strong className="text-cyan-400 text-base">
+                {correctCount} / {trialQuestions.length}
+              </strong>{" "}
+              câu hỏi.
             </p>
             <p className="text-xs text-slate-400 max-w-sm mx-auto">
-              Đăng ký tài khoản Học Sinh chính thức để lưu lịch sử, nhận phân tích chủ đề yếu và lộ trình luyện thi cá nhân hóa.
+              Đăng ký tài khoản Học Sinh chính thức để lưu lịch sử, nhận phân
+              tích chủ đề yếu và lộ trình luyện thi cá nhân hóa.
             </p>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-3">
