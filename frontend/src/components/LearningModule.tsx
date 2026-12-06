@@ -21,6 +21,8 @@ import {
 import { useApp } from '../context/AppContext';
 import { Lesson, Subject } from '../types';
 import { RichLessonContent } from './common/RichLessonContent';
+import { learningApi, type ApiCourse, type ApiCourseEnrollment, type ApiLesson } from '../services/learningApi';
+import { matchesVietnameseSearch } from '../utils/contentAccess';
 
 interface LearningModuleProps {
   onOpenVIPModal: () => void;
@@ -56,6 +58,42 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
   const [activeTab, setActiveTab] = useState<'content' | 'formulas' | 'video' | 'notes'>('content');
   const [currentNote, setCurrentNote] = useState<string>('');
   const [lightboxFormula, setLightboxFormula] = useState<string | null>(null);
+  const [serverCourses, setServerCourses] = useState<ApiCourse[]>([]);
+  const [courseEnrollments, setCourseEnrollments] = useState<ApiCourseEnrollment[]>([]);
+  const [courseNotice, setCourseNotice] = useState<string | null>(null);
+  const [continueLesson, setContinueLesson] = useState<ApiLesson | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    if (currentUser.id === 'guest') return () => { active = false; };
+    void Promise.all([
+      learningApi.getCatalog({ grade: currentUser.grade }),
+      learningApi.getContinueLearning(),
+    ])
+      .then(([catalog, continued]) => {
+        if (!active) return;
+        setServerCourses(catalog.courses);
+        setCourseEnrollments(catalog.enrollments);
+        setContinueLesson(continued.lesson);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [currentUser.id, currentUser.grade]);
+
+  const handleEnrollCourse = async (courseId: string) => {
+    if (currentUser.id === 'guest') {
+      setCourseNotice('Vui lòng đăng nhập để đăng ký khóa học.');
+      return;
+    }
+    try {
+      await learningApi.enrollCourse(courseId);
+      const catalog = await learningApi.getCatalog({ grade: currentUser.grade });
+      setCourseEnrollments(catalog.enrollments);
+      setCourseNotice('Đã đăng ký khóa học thành công.');
+    } catch (error) {
+      setCourseNotice(error instanceof Error ? error.message : 'Không thể đăng ký khóa học.');
+    }
+  };
 
   // Sync selectedSubjectId if screenParams.subjectId changes
   React.useEffect(() => {
@@ -63,6 +101,11 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
       setSelectedSubjectId(screenParams.subjectId);
     }
   }, [screenParams?.subjectId]);
+
+  React.useEffect(() => {
+    if (!activeLesson || currentUser.id === 'guest') return;
+    void learningApi.saveLessonProgress(activeLesson.id, { progressPercent: 10 }).catch(() => {});
+  }, [activeLesson?.id, currentUser.id]);
 
   // Auto-load exact lesson if specified or direct navigation to lesson-detail
   React.useEffect(() => {
@@ -92,7 +135,14 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
 
   // Handle note loading when selecting lesson
   const handleSelectLesson = (lesson: Lesson) => {
-    // Check VIP permission (FR-CONT-03, FR-PAY-10)
+    if (currentUser.id === 'guest' && lesson.accessTier !== 'public') {
+      navigateTo('auth-login');
+      return;
+    }
+    if (lesson.accessTier === 'free' && currentUser.id === 'guest') {
+      navigateTo('auth-login');
+      return;
+    }
     if (lesson.accessTier === 'vip' && currentUser.vipTier !== 'vip') {
       onOpenVIPModal();
       return;
@@ -122,16 +172,8 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
       const query = searchQuery.trim().toLowerCase();
       if (!query) return matchSubject && matchGrade;
 
-      // Vietnamese normalization search (FR-CONT-05)
-      const normalize = (str: string) =>
-        str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-
-      const titleMatch =
-        l.title.toLowerCase().includes(query) || normalize(l.title).includes(normalize(query));
-      const summaryMatch =
-        l.summary.toLowerCase().includes(query) || normalize(l.summary).includes(normalize(query));
-
-      return matchSubject && matchGrade && (titleMatch || summaryMatch);
+      return matchSubject && matchGrade &&
+        matchesVietnameseSearch(l.title, `${l.summary} ${l.content}`, query);
     });
   }, [lessons, selectedSubjectId, selectedGrade, searchQuery]);
 
@@ -173,6 +215,68 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
         </div>
       </div>
 
+      {courseNotice && (
+        <div className="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-xs text-cyan-200">
+          {courseNotice}
+        </div>
+      )}
+
+      {continueLesson && (
+        <button
+          onClick={() => {
+            setSelectedSubjectId(
+              continueLesson.ma_mon === 'VAT_LI' ? 'ly'
+                : continueLesson.ma_mon === 'HOA_HOC' ? 'hoa'
+                : continueLesson.ma_mon === 'SINH_HOC' ? 'sinh'
+                : continueLesson.ma_mon === 'LICH_SU' ? 'su'
+                : continueLesson.ma_mon === 'DIA_LI' ? 'dia'
+                : continueLesson.ma_mon === 'TIENG_ANH' ? 'anh'
+                : 'toan'
+            );
+            navigateTo('lesson-detail', { lessonId: continueLesson.ma_bai_giang });
+          }}
+          className="w-full p-4 rounded-2xl cosmic-card border border-cyan-500/30 flex items-center justify-between text-left"
+        >
+          <div>
+            <div className="text-[10px] uppercase font-bold text-cyan-300">Tiếp tục học</div>
+            <div className="text-sm font-bold text-white mt-1">{continueLesson.tieu_de}</div>
+            <div className="text-xs text-slate-400 mt-1">
+              Đang học dở • {continueLesson.ten_chu_de || continueLesson.ma_chu_de}
+            </div>
+          </div>
+          <ChevronRight className="w-5 h-5 text-cyan-300" />
+        </button>
+      )}
+
+      {serverCourses.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {serverCourses.map((course) => {
+            const enrolled = courseEnrollments.some((item) => item.ma_khoa === course.ma_khoa);
+            return (
+              <div key={course.ma_khoa} className="p-4 rounded-2xl cosmic-card border border-indigo-500/20">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-white">{course.ten_khoa}</h3>
+                    <p className="text-xs text-slate-400 mt-1">{course.mo_ta || 'Khóa ôn luyện THPT'}</p>
+                  </div>
+                  <button
+                    onClick={() => void handleEnrollCourse(course.ma_khoa)}
+                    disabled={enrolled}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold border ${
+                      enrolled
+                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                        : 'bg-indigo-600/30 border-indigo-500/40 text-indigo-200'
+                    }`}
+                  >
+                    {enrolled ? 'Đã đăng ký' : 'Đăng ký khóa'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Subject Carousel Bar */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
         {subjects.map(s => {
@@ -191,11 +295,6 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
               }`}
             >
               <span>{s.name}</span>
-              {s.isCompulsory && (
-                <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded font-semibold">
-                  Bắt buộc
-                </span>
-              )}
             </button>
           );
         })}
@@ -231,7 +330,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
                     ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                     : 'bg-white/5 text-slate-400 hover:text-white border-white/10'
                 }`}
-                title="Lưu vào danh sách yêu thích (FR-CONT-07)"
+                title="Lưu vào danh sách yêu thích"
               >
                 <Bookmark className="w-4 h-4 fill-current" />
               </button>
@@ -374,7 +473,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-400">
-                      Ghi chú được tự động lưu vào bộ nhớ cá nhân của bạn (FR-CONT-08)
+                      Ghi chú được tự động lưu vào bộ nhớ cá nhân của bạn
                     </span>
                     <button
                       onClick={handleSaveNote}

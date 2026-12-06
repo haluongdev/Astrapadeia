@@ -1,15 +1,15 @@
 /**
- * SCHOLYX Centralized Examination & Academic Configuration
+ * ASTRAPEIDIA Centralized Examination & Academic Configuration
  * Standardized according to MoET 2018 General Education Program (GDPT 2018)
  * and Decision 764/QD-BGDDT format specification.
  */
 
 export const BRAND_CONFIG = {
-  name: 'SCHOLYX',
+  name: 'ASTRAPEIDIA',
   tagline: 'Vũ Trụ Tri Thức & Ôn Thi Tốt Nghiệp THPT Chuẩn GDPT 2018',
   appVersion: '2.5.0-sandbox',
   isDemoEnvironment: true,
-  environmentNotice: 'Hệ thống đang hoạt động ở chế độ Mô phỏng Kiểm thử (Demo Sandbox). Mọi dữ liệu xác thực, câu hỏi, điểm thi và thanh toán đều là dữ liệu thử nghiệm cục bộ.'
+  environmentNotice: 'Hệ thống hỗ trợ môi trường thử nghiệm; dữ liệu hiển thị là dữ liệu nội bộ.'
 };
 
 export const ACADEMIC_CONFIG = {
@@ -44,7 +44,7 @@ export const ACADEMIC_CONFIG = {
       dateStr: '2027-05-10',
       displayDate: '10/05/2027',
       title: 'Kỳ Khảo Sát Năng Lực Toàn Diện - Đợt 1',
-      desc: 'Thi thử trực tuyến chuẩn định dạng đề thi mới trên nền tảng SCHOLYX',
+      desc: 'Thi thử trực tuyến chuẩn định dạng đề thi mới trên nền tảng ASTRAPEIDIA',
       badge: 'Thi thử thử thách',
       isGoal: false
     },
@@ -62,7 +62,7 @@ export const ACADEMIC_CONFIG = {
       dateStr: '2027-06-25',
       displayDate: '25/06/2027',
       title: 'Kỳ Thi Tốt Nghiệp THPT 2027 Chính Thức',
-      desc: 'Ngày thi tốt nghiệp THPT toàn quốc (Toán, Ngữ văn và 2 môn tự chọn)',
+      desc: 'Ngày thi tốt nghiệp THPT toàn quốc (Toán và 2 môn tự chọn)',
       badge: 'Kỳ thi quốc gia',
       isGoal: true
     }

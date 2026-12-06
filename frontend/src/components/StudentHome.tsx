@@ -192,7 +192,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-black font-space tracking-tight text-white leading-tight">
-            SCHOLYX – VŨ TRỤ TRI THỨC
+            ASTRAPEIDIA – VŨ TRỤ TRI THỨC
           </h1>
 
           <div className="text-base sm:text-xl font-bold font-space bg-gradient-to-r from-cyan-300 via-indigo-300 to-purple-300 bg-clip-text text-transparent">
@@ -395,11 +395,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-xs text-white">{course.name}</span>
-                        {course.isCompulsory ? (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-semibold">
-                            Bắt buộc
-                          </span>
-                        ) : (
+                        {!course.isCompulsory && (
                           <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300">
                             Tự chọn
                           </span>
@@ -612,7 +608,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
             </h2>
           </div>
           <p className="text-xs text-slate-400 max-w-sm">
-            Thuật toán BR-PERS đề xuất dựa trên mục tiêu điểm số và chẩn đoán năng lực thực tế
+            Hệ thống đề xuất dựa trên mục tiêu điểm số và chẩn đoán năng lực thực tế
           </p>
         </div>
 
@@ -643,11 +639,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                   <span className="text-xs font-bold text-white group-hover:text-cyan-300 transition">
                     {s.name} 12
                   </span>
-                  {s.isCompulsory ? (
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">
-                      Bắt buộc
-                    </span>
-                  ) : (
+                  {!s.isCompulsory && (
                     <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300">
                       Tự chọn
                     </span>

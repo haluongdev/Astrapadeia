@@ -109,13 +109,13 @@ export const SystemFlowMapScreen: React.FC<SystemFlowMapScreenProps> = ({ onNavi
         <div className="relative z-10">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400 mb-2">
             <Network className="w-4 h-4" />
-            <span>Màn hình 30 • 00 · Tổng quan hệ thống & Bản đồ luồng</span>
+            <span>Tổng quan hệ thống & Bản đồ luồng</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-space">
             Bản Đồ Kiến Trúc & Điều Hướng 30 Màn Hình Figma
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl leading-relaxed">
-            Hệ thống hóa toàn bộ các màn hình chức năng của dự án Scholyx theo quy chuẩn ISO/IEC/IEEE 29148. Bạn có thể bấm vào bất kỳ màn hình nào để điều hướng ngay lập tức.
+            Hệ thống hóa toàn bộ các màn hình chức năng của dự án Astrapeidia theo quy chuẩn ISO/IEC/IEEE 29148. Bạn có thể bấm vào bất kỳ màn hình nào để điều hướng ngay lập tức.
           </p>
         </div>
 

@@ -1,4 +1,10 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { authApi, type ApiUser } from '../services/authApi';
+import { preApi } from '../services/preApi';
+import { learningApi } from '../services/learningApi';
+import { aiApi } from '../services/aiApi';
+import { useServerSession } from './session/useServerSession';
+import { loadJson, loadUserScopedData, saveJson, saveUserScopedData, STORAGE_KEYS } from './persistence/localStore';
 import {
   UserProfile,
   UserRole,
@@ -50,7 +56,6 @@ import {
 interface SystemConfig {
   minPasswordLength: number;
   sessionTimeoutMinutes: number;
-  failedLoginThreshold: number;
   allowRegistration: boolean;
   enableAI: boolean;
   enableVIPSale: boolean;
@@ -126,7 +131,7 @@ interface AppContextType {
   } | null;
   setPendingRegistration: (data: any) => void;
   completeRegistrationWithOtp: (otp: string) => { success: boolean; message: string; user?: UserProfile };
-  loginWithCredentials: (identifier: string, password: string) => { success: boolean; message: string; targetScreen?: ScreenId; user?: UserProfile };
+  loginWithCredentials: (identifier: string, password: string) => Promise<{ success: boolean; message: string; targetScreen?: ScreenId; user?: UserProfile }>;
 
   // Active Session Persistence (Requirement 5)
   activeExamSession: any;
@@ -142,16 +147,16 @@ interface AppContextType {
   saveLessonNote: (lessonId: string, note: string) => void;
   submitExamOrPractice: (submission: ExamSubmission) => void;
   resolveMistake: (mistakeId: string) => void;
+  refreshLearningState: () => Promise<void>;
   sendAIMessage: (text: string, contextQuestion?: Question) => Promise<void>;
   rateAIMessage: (messageId: string, feedback: 'helpful' | 'not_helpful') => void;
   reportAIMessage: (messageId: string) => void;
   clearAIChat: () => void;
   purchaseVIP: (planId: string, method: 'vnpay' | 'momo' | 'zalopay' | 'vietqr', coupon?: string) => Promise<boolean>;
-  requestRefund: (transactionId: string, reason: string) => void;
   updateProfile: (updates: Partial<UserProfile>) => void;
   toggleTaskCompletion: (taskId: string) => void;
   updateStudyHours: (hours: number) => void;
-  
+
   // QTND actions
   addOrUpdateLesson: (lesson: Lesson) => void;
   addOrUpdateQuestion: (question: Question) => void;
@@ -159,7 +164,6 @@ interface AppContextType {
   addOrUpdateExam: (exam: Exam) => void;
   uploadRAGDoc: (doc: Partial<RAGDocument>) => void;
   toggleRAGDocStatus: (id: string, status: 'approved' | 'revoked') => void;
-  gradeEssay: (submissionId: string, score: number, feedback: string) => void;
   regradeExam: (submissionId: string, newScore: number, reason: string) => void;
   replyFeedback: (id: string, response: string) => void;
 
@@ -168,9 +172,6 @@ interface AppContextType {
   resetUserPassword: (userId: string) => void;
   deleteUser: (userId: string) => void;
   updateSystemConfig: (updates: Partial<SystemConfig>) => void;
-  manualGrantVIP: (userId: string, days: number, reason: string) => void;
-  approveRefund: (transactionId: string) => void;
-  rejectRefund: (transactionId: string) => void;
   addAuditLog: (action: string, target: string, details: string) => void;
   submitFeedback: (type: 'question_error' | 'lesson_error' | 'general', content: string, relatedId?: string) => void;
 }
@@ -251,56 +252,31 @@ const VIP_USER_SEEDS = {
   ]
 };
 
-function getUserScopedKey(userId: string, key: string): string {
-  return `scholyx_u_${userId}_${key}`;
-}
-
-function loadUserScopedData<T>(userId: string, key: string, fallback: T): T {
-  if (typeof window === 'undefined') return fallback;
-  const raw = localStorage.getItem(getUserScopedKey(userId, key));
-  if (!raw) return fallback;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return fallback;
-  }
-}
-
-function saveUserScopedData<T>(userId: string, key: string, value: T): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(getUserScopedKey(userId, key), JSON.stringify(value));
-}
-
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Current user & role
-  const [currentUser, setCurrentUser] = useState<UserProfile>(() => {
-    const saved = localStorage.getItem('scholyx_user');
-    return saved ? JSON.parse(saved) : INITIAL_USERS[0];
+  const makeGuest = (): UserProfile => ({
+    ...INITIAL_USERS[0], id: 'guest', role: 'guest', name: 'Khách Tham Quan',
+    email: 'guest@scholyx.vn', vipTier: 'free', status: 'active'
   });
+  const fromApiUser = (u: ApiUser): UserProfile => ({
+    ...INITIAL_USERS[0],
+    id: u.id, name: u.fullName || 'Học sinh Astrapeidia', email: u.email || '',
+    phone: u.phone || undefined, grade: u.grade || 12, role: u.role,
+    vipTier: 'free', status: u.status || 'active'
+  });
+  // SCHOLYX_REAL_LOGIN_V1: never trust saved localStorage as authentication.
+  const [currentUser, setCurrentUser] = useState<UserProfile>(makeGuest);
+  // Server-authoritative session: identity resolution, revocation polling, profile & PRE demo hydration.
+  useServerSession(currentUser, setCurrentUser, { makeGuest, fromApiUser });
 
-  const [users, setUsers] = useState<UserProfile[]>(() => {
-    const saved = localStorage.getItem('scholyx_all_users');
-    return saved ? JSON.parse(saved) : INITIAL_USERS;
-  });
+  const [users, setUsers] = useState<UserProfile[]>(() => loadJson(STORAGE_KEYS.allUsers, INITIAL_USERS));
 
-  const [subjects] = useState<Subject[]>(INITIAL_SUBJECTS);
-  const [chapters] = useState<Chapter[]>(INITIAL_CHAPTERS);
-  const [lessons, setLessons] = useState<Lesson[]>(() => {
-    const saved = localStorage.getItem('scholyx_lessons');
-    return saved ? JSON.parse(saved) : INITIAL_LESSONS;
-  });
-  const [questions, setQuestions] = useState<Question[]>(() => {
-    const saved = localStorage.getItem('scholyx_questions');
-    return saved ? JSON.parse(saved) : INITIAL_QUESTIONS;
-  });
-  const [exams, setExams] = useState<Exam[]>(() => {
-    const saved = localStorage.getItem('scholyx_exams');
-    return saved ? JSON.parse(saved) : INITIAL_EXAMS;
-  });
-  const [ragDocs, setRagDocs] = useState<RAGDocument[]>(() => {
-    const saved = localStorage.getItem('scholyx_rag');
-    return saved ? JSON.parse(saved) : INITIAL_RAG_DOCS;
-  });
+  const [subjects, setSubjects] = useState<Subject[]>(INITIAL_SUBJECTS);
+  const [chapters, setChapters] = useState<Chapter[]>(INITIAL_CHAPTERS);
+  const [lessons, setLessons] = useState<Lesson[]>(() => loadJson(STORAGE_KEYS.lessons, INITIAL_LESSONS));
+  const [questions, setQuestions] = useState<Question[]>(() => loadJson(STORAGE_KEYS.questions, INITIAL_QUESTIONS));
+  const [exams, setExams] = useState<Exam[]>(() => loadJson(STORAGE_KEYS.exams, INITIAL_EXAMS));
+  const [ragDocs, setRagDocs] = useState<RAGDocument[]>(() => loadJson(STORAGE_KEYS.rag, INITIAL_RAG_DOCS));
 
   // User learning state (strictly partitioned by userId)
   const initialUid = currentUser.id;
@@ -333,8 +309,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Pending Registration & Auth (Requirement 4)
   const [pendingRegistration, setPendingRegistration] = useState<any>(() => {
-    const saved = localStorage.getItem('scholyx_pending_registration');
-    return saved ? JSON.parse(saved) : null;
+    const saved = sessionStorage.getItem('scholyx_pending_registration');
+    if (!saved) return null;
+    try { const record = JSON.parse(saved); delete record.password; return record; } catch { return null; }
   });
 
   // In-Progress Session persistence (Requirement 5)
@@ -445,7 +422,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: 'task-4',
         dayOfWeek: 'Thứ Năm',
         dateStr: '19/03',
-        title: 'Tra cứu Trợ lý AI Scholyx Cosmos các công thức xác suất toàn phần',
+        title: 'Tra cứu Trợ lý AI Astrapeidia Cosmos các công thức xác suất toàn phần',
         subjectId: 'toan',
         type: 'review',
         durationMinutes: 30,
@@ -471,9 +448,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     {
       id: 'ai-init',
       role: 'assistant',
-      content: 'Xin chào bạn! Mình là **Cosmos** - Trợ lý AI học tập & ôn thi THPT của Scholyx. Mình được trang bị kho tri thức chuẩn GDPT 2018 (SGK Kết nối tri thức, Cánh diều, QĐ 764 Bộ GD&ĐT). Bạn có câu hỏi nào về Toán, Lí, Hóa, Văn hay cấu trúc đề thi mới không?',
+      content: 'Xin chào bạn! Mình là **Cosmos** - Trợ lý AI học tập & ôn thi THPT của Astrapeidia. Mình được trang bị kho tri thức chuẩn GDPT 2018 (SGK Kết nối tri thức, Cánh diều, QĐ 764 Bộ GD&ĐT). Bạn có câu hỏi nào về Toán, Lí, Hóa, Văn hay cấu trúc đề thi mới không?',
       timestamp: '08:00',
-      sources: ['Hệ tri thức Scholyx THPT 2018']
+      sources: ['Hệ tri thức Astrapeidia THPT 2018']
     }
   ]);
   const [aiDailyUsage, setAiDailyUsage] = useState<number>(3);
@@ -487,7 +464,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [systemConfig, setSystemConfig] = useState<SystemConfig>({
     minPasswordLength: 8,
     sessionTimeoutMinutes: 30,
-    failedLoginThreshold: 5,
     allowRegistration: true,
     enableAI: true,
     enableVIPSale: true,
@@ -544,50 +520,232 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [activeScreenId]);
 
   // Gamification & Ranked Arena state
-  const [userGameStats, setUserGameStats] = useState<UserGameStats>(() => {
-    const saved = localStorage.getItem('scholyx_game_stats');
-    return saved ? JSON.parse(saved) : INITIAL_GAME_STATS;
-  });
+  const [userGameStats, setUserGameStats] = useState<UserGameStats>(() => loadJson(STORAGE_KEYS.gameStats, INITIAL_GAME_STATS));
 
-  const [gameQuests, setGameQuests] = useState<GameQuest[]>(() => {
-    const saved = localStorage.getItem('scholyx_game_quests');
-    return saved ? JSON.parse(saved) : INITIAL_GAME_QUESTS;
-  });
+  const [gameQuests, setGameQuests] = useState<GameQuest[]>(() => loadJson(STORAGE_KEYS.gameQuests, INITIAL_GAME_QUESTS));
 
-  const [planetStages, setPlanetStages] = useState<PlanetStage[]>(() => {
-    const saved = localStorage.getItem('scholyx_planet_stages');
-    return saved ? JSON.parse(saved) : INITIAL_PLANET_STAGES;
-  });
+  const [planetStages, setPlanetStages] = useState<PlanetStage[]>(() => loadJson(STORAGE_KEYS.planetStages, INITIAL_PLANET_STAGES));
 
-  const [celestialPassRewards, setCelestialPassRewards] = useState<CelestialPassReward[]>(() => {
-    const saved = localStorage.getItem('scholyx_celestial_pass');
-    return saved ? JSON.parse(saved) : INITIAL_CELESTIAL_PASS_REWARDS;
-  });
+  const [celestialPassRewards, setCelestialPassRewards] = useState<CelestialPassReward[]>(() => loadJson(STORAGE_KEYS.celestialPass, INITIAL_CELESTIAL_PASS_REWARDS));
 
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(INITIAL_LEADERBOARD);
 
   // Sync to local storage
   useEffect(() => {
-    localStorage.setItem('scholyx_user', JSON.stringify(currentUser));
+    saveJson(STORAGE_KEYS.user, currentUser);
   }, [currentUser]);
 
   useEffect(() => {
-    localStorage.setItem('scholyx_game_stats', JSON.stringify(userGameStats));
+    saveJson(STORAGE_KEYS.gameStats, userGameStats);
   }, [userGameStats]);
 
   useEffect(() => {
-    localStorage.setItem('scholyx_game_quests', JSON.stringify(gameQuests));
+    saveJson(STORAGE_KEYS.gameQuests, gameQuests);
   }, [gameQuests]);
 
   useEffect(() => {
-    localStorage.setItem('scholyx_planet_stages', JSON.stringify(planetStages));
+    saveJson(STORAGE_KEYS.planetStages, planetStages);
   }, [planetStages]);
 
   useEffect(() => {
-    localStorage.setItem('scholyx_celestial_pass', JSON.stringify(celestialPassRewards));
+    saveJson(STORAGE_KEYS.celestialPass, celestialPassRewards);
   }, [celestialPassRewards]);
 
   // Synchronize user learning states whenever currentUser changes
+  const refreshLearningState = async () => {
+    const uid = currentUser.id;
+    if (!uid || uid === 'guest' || currentUser.role !== 'student') return;
+
+    const subMap: Record<string, string> = {
+      TOAN: 'toan',
+      VAT_LI: 'ly',
+      HOA_HOC: 'hoa',
+      SINH_HOC: 'sinh',
+      LICH_SU: 'su',
+      DIA_LI: 'dia',
+    };
+
+    try {
+      const [mistakesRes, attemptsRes, progressRes, catalogRes, lessonsRes] = await Promise.all([
+        learningApi.listMistakes(true),
+        learningApi.listMyAttempts(),
+        learningApi.getProgressDashboard(),
+        learningApi.getCatalog({ grade: currentUser.grade }),
+        learningApi.listLessons({ grade: currentUser.grade }),
+      ]);
+
+      if (Array.isArray(catalogRes.subjects) && catalogRes.subjects.length > 0) {
+        const serverSubjectMap: Record<string, string> = {
+          TOAN: 'toan',
+          VAT_LI: 'ly',
+          HOA_HOC: 'hoa',
+          SINH_HOC: 'sinh',
+          LICH_SU: 'su',
+          DIA_LI: 'dia',
+          TIENG_ANH: 'anh',
+        };
+        const subjectStyles: Record<string, Pick<Subject, 'icon' | 'color'>> = {
+          toan: { icon: 'Calculator', color: 'from-blue-500 to-indigo-600' },
+          ly: { icon: 'Atom', color: 'from-cyan-400 to-blue-600' },
+          hoa: { icon: 'FlaskConical', color: 'from-emerald-400 to-teal-600' },
+          sinh: { icon: 'Dna', color: 'from-green-500 to-emerald-700' },
+          su: { icon: 'Scroll', color: 'from-orange-500 to-red-600' },
+          dia: { icon: 'Compass', color: 'from-teal-500 to-cyan-700' },
+          anh: { icon: 'Languages', color: 'from-purple-400 to-indigo-600' },
+        };
+        setSubjects(catalogRes.subjects.map((subject: any) => {
+          const id = serverSubjectMap[subject.ma_mon] ?? String(subject.ma_mon).toLowerCase();
+          return {
+            id,
+            name: subject.ten_mon,
+            code: subject.ma_mon,
+            icon: subjectStyles[id]?.icon ?? 'BookOpen',
+            color: subjectStyles[id]?.color ?? 'from-slate-500 to-slate-700',
+            isCompulsory: subject.la_mon_bat_buoc,
+            description: subject.ten_mon,
+          };
+        }));
+        if (Array.isArray(catalogRes.topics)) {
+          setChapters(catalogRes.topics.map((topic: any) => ({
+            id: topic.ma_chu_de,
+            subjectId: serverSubjectMap[topic.ma_mon] ?? String(topic.ma_mon).toLowerCase(),
+            grade: currentUser.grade,
+            title: topic.ten_chu_de,
+            order: Number(topic.thu_tu ?? 0),
+            description: topic.ten_chu_de,
+          })));
+        }
+      }
+
+      if (Array.isArray(lessonsRes.items)) {
+        const serverSubjectMap: Record<string, string> = {
+          TOAN: 'toan',
+          VAT_LI: 'ly',
+          HOA_HOC: 'hoa',
+          SINH_HOC: 'sinh',
+          LICH_SU: 'su',
+          DIA_LI: 'dia',
+          TIENG_ANH: 'anh',
+        };
+        setLessons(lessonsRes.items.map((lesson: any) => {
+          const subjectId = serverSubjectMap[lesson.ma_mon] ?? String(lesson.ma_mon || 'toan').toLowerCase();
+          const content = String(lesson.noi_dung ?? '');
+          return {
+            id: lesson.ma_bai_giang,
+            chapterId: lesson.ma_chu_de,
+            subjectId,
+            grade: (lesson.khoi_lop as 10 | 11 | 12) || currentUser.grade,
+            title: lesson.tieu_de,
+            content,
+            accessTier: lesson.muc_truy_cap === 'vip' ? 'vip' : lesson.muc_truy_cap === 'public' ? 'public' : 'free',
+            status: 'published',
+            order: Number(lesson.thu_tu ?? 0),
+            summary: content.replace(/[#*`]/g, '').trim().slice(0, 180),
+            createdAt: String(lesson.created_at ?? ''),
+          };
+        }));
+      }
+
+      if (Array.isArray(lessonsRes.progress)) {
+        const completed = lessonsRes.progress
+          .filter((item: any) => item.da_hoan_thanh)
+          .map((item: any) => item.ma_bai_giang);
+        const favorites = lessonsRes.progress
+          .filter((item: any) => item.la_yeu_thich)
+          .map((item: any) => item.ma_bai_giang);
+        setCompletedLessonIds(completed);
+        setFavoriteLessonIds(favorites);
+        setLessonNotes(Object.fromEntries(
+          lessonsRes.progress
+            .filter((item: any) => typeof item.ghi_chu === 'string')
+            .map((item: any) => [item.ma_bai_giang, item.ghi_chu])
+        ));
+      }
+
+      if (Array.isArray(mistakesRes.items)) {
+        const mappedMistakes: MistakeItem[] = mistakesRes.items.map((r: any) => ({
+          id: `mistake-${r.id}`,
+          questionId: r.ma_cau_hoi,
+          subjectId: subMap[r.ma_mon] ?? String(r.ma_mon || 'toan').toLowerCase(),
+          subjectName: r.ten_mon || r.ma_mon,
+          topicId: r.ma_chu_de,
+          topic: r.ten_chu_de || r.ma_chu_de,
+          failedCount: Number(r.so_lan_sai ?? 1),
+          lastFailedAt: r.lan_sai_cuoi
+            ? new Date(r.lan_sai_cuoi).toLocaleString('vi-VN', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })
+            : 'Vừa xong',
+          resolved: Boolean(r.da_khac_phuc),
+          userLastAnswer: r.userLastAnswerSummary || 'Đã chọn đáp án sai',
+          questionContent: r.noi_dung,
+          explanation: r.loi_giai ?? undefined,
+          questionFormat: r.dinh_dang_cau,
+          questionLevel: r.muc_do,
+          questionData: r.du_lieu_cau_hoi,
+          correctAnswer: r.dap_an_dung,
+        }));
+        setMistakeItems(mappedMistakes);
+      }
+
+      if (Array.isArray(attemptsRes.items)) {
+        const completedAttempts = attemptsRes.items.filter(
+          (a: any) => a.trang_thai && a.trang_thai !== 'dang_lam'
+        );
+        const mappedSubs: ExamSubmission[] = completedAttempts.map((a: any) => {
+          const uiSub = subMap[a.ma_mon] ?? String(a.ma_mon || 'toan').toLowerCase();
+          return {
+            id: a.ma_bai_lam,
+            examId: a.ma_de || a.ma_bai_luyen_tap || 'practice',
+            examTitle: a.tieu_de_de || a.ten_bai_luyen_tap || 'Bài luyện tập',
+            subjectId: uiSub,
+            userId: a.ma_tai_khoan,
+            startedAt: a.thoi_gian_bat_dau,
+            submittedAt: a.thoi_gian_nop || a.thoi_gian_bat_dau,
+            durationSeconds: Number(a.thoi_gian_lam_giay ?? 0),
+            answers: {},
+            score: Number(a.tong_diem ?? 0),
+            maxScore: 10,
+            correctCount: Number(a.so_cau_dung ?? 0),
+            wrongCount: Number(a.so_cau_sai ?? 0),
+            unansweredCount: Number(a.so_cau_bo_trong ?? 0),
+            partScores: { main: Number(a.tong_diem ?? 0) },
+            topicBreakdown: a.diem_theo_chu_de ?? {},
+          };
+        });
+        setExamSubmissions(mappedSubs);
+      }
+
+      if (Array.isArray(progressRes.topics)) {
+        const activeTopics = progressRes.topics.filter((t: any) => t.total_questions_answered > 0);
+        if (activeTopics.length > 0) {
+          const statusMap: Record<string, 'Yếu' | 'Trung bình' | 'Khá' | 'Tốt'> = {
+            yeu: 'Yếu',
+            trung_binh: 'Trung bình',
+            kha: 'Khá',
+            tot: 'Tốt',
+            chua_du_du_lieu: 'Trung bình',
+          };
+          setWeakTopics(
+            activeTopics.map((t: any) => ({
+              topic: t.ten_chu_de,
+              subjectId: subMap[t.ma_mon] ?? String(t.ma_mon || 'toan').toLowerCase(),
+              masteryPercentage: Math.round((t.mastery_ratio ?? 0) * 100),
+              status: statusMap[t.cap_do] ?? 'Trung bình',
+              sampleCount: Number(t.total_questions_answered ?? 0),
+            }))
+          );
+        }
+      }
+    } catch (err) {
+      console.warn('refreshLearningState error:', err);
+    }
+  };
+
   useEffect(() => {
     const uid = currentUser.id;
     let fallbackSeeds: {
@@ -610,7 +768,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setExamSubmissions(loadUserScopedData(uid, 'submissions', fallbackSeeds.submissions));
     setActiveExamSessionState(loadUserScopedData(uid, 'active_exam', null));
     setActivePracticeSessionState(loadUserScopedData(uid, 'active_practice', null));
-  }, [currentUser.id]);
+
+    if (uid !== 'guest' && currentUser.role === 'student') {
+      void refreshLearningState();
+    }
+  }, [currentUser.id, currentUser.role]);
 
   // Persist user-scoped data
   useEffect(() => {
@@ -634,10 +796,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [examSubmissions, currentUser.id]);
 
   useEffect(() => {
+    localStorage.removeItem(STORAGE_KEYS.pendingRegistration);
     if (pendingRegistration) {
-      localStorage.setItem('scholyx_pending_registration', JSON.stringify(pendingRegistration));
+      const { password: _discard, ...safe } = pendingRegistration;
+      sessionStorage.setItem('scholyx_pending_registration', JSON.stringify(safe));
     } else {
-      localStorage.removeItem('scholyx_pending_registration');
+      sessionStorage.removeItem('scholyx_pending_registration');
     }
   }, [pendingRegistration]);
 
@@ -670,8 +834,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       province: regData.province || 'Việt Nam',
       role: 'student',
       vipTier: 'free',
-      targetSubjects: ['toan', 'van'],
-      targetScores: { toan: 8.5, van: 8.0 },
+      targetSubjects: ['toan', 'ly'],
+      targetScores: { toan: 8.5, ly: 8.0 },
       examDate: '2027-06-25',
       allowAIPersonalization: true,
       studyHoursPerDay: 3,
@@ -698,119 +862,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
-  // Demo Login with credentials validation and proper role dashboard routing (Requirement 4)
-  const loginWithCredentials = (identifier: string, password: string): { success: boolean; message: string; targetScreen?: ScreenId; user?: UserProfile } => {
-    const trimmedId = identifier.trim().toLowerCase();
-    const trimmedPass = password.trim();
-
-    if (!trimmedId || !trimmedPass) {
-      return { success: false, message: 'Vui lòng nhập đầy đủ Email/Số điện thoại và Mật khẩu.' };
+  // Authentication is verified by backend; never choose identity by mock users.
+  const loginWithCredentials = async (identifier: string, password: string): Promise<{ success: boolean; message: string; targetScreen?: ScreenId; user?: UserProfile }> => {
+    if (!identifier.trim() || !password) {
+      return { success: false, message: 'Vui lòng nhập email/số điện thoại và mật khẩu.' };
     }
-
-    if (trimmedPass.length < 8) {
-      return { success: false, message: 'Mật khẩu phải có tối thiểu 8 ký tự theo quy định bảo mật BR-ACC-02.' };
-    }
-
-    // Match with existing users
-    let matchedUser = users.find(u =>
-      u.email.toLowerCase() === trimmedId || (u.phone && u.phone === trimmedId) || u.id === trimmedId
-    );
-
-    // Support demo aliases
-    if (!matchedUser) {
-      if (trimmedId.includes('haidang') || trimmedId.includes('vip')) {
-        matchedUser = users.find(u => u.id === 'user-student-vip') || INITIAL_USERS[1];
-      } else if (trimmedId.includes('admin') || trimmedId.includes('qtv')) {
-        matchedUser = users.find(u => u.id === 'user-qtv') || INITIAL_USERS[3];
-      } else if (trimmedId.includes('an.le') || trimmedId.includes('qtnd') || trimmedId.includes('teacher')) {
-        matchedUser = users.find(u => u.id === 'user-qtnd') || INITIAL_USERS[2];
-      } else if (trimmedId.includes('quan') || trimmedId.includes('free') || trimmedId.includes('student')) {
-        matchedUser = users.find(u => u.id === 'user-student-free') || INITIAL_USERS[0];
+    try {
+      const result = await authApi.login(identifier.trim(), password);
+      if (result.user.status !== 'active') {
+        return { success: false, message: 'Tài khoản chưa được kích hoạt.' };
       }
+      const profile = fromApiUser(result.user);
+      setCurrentUser(profile);
+      return { success: true, message: 'Đăng nhập thành công.', targetScreen: 'home', user: profile };
+    } catch (error) {
+      return { success: false, message: error instanceof Error ? error.message : 'Đăng nhập thất bại.' };
     }
-
-    if (!matchedUser) {
-      return {
-        success: false,
-        message: 'Tài khoản không tồn tại trong hệ thống Demo. Vui lòng sử dụng tài khoản mẫu gợi ý hoặc tạo tài khoản mới.'
-      };
-    }
-
-    setCurrentUser(matchedUser);
-
-    // Navigate to role-specific dashboard (Requirement 4)
-    let targetScreen: ScreenId = 'home';
-    if (matchedUser.role === 'student') {
-      targetScreen = 'home';
-    } else if (matchedUser.role === 'qtnd') {
-      targetScreen = 'cms-lessons';
-    } else if (matchedUser.role === 'qtv') {
-      targetScreen = 'admin-overview';
-    }
-
-    return {
-      success: true,
-      message: 'Đăng nhập thành công trong môi trường Demo Sandbox!',
-      targetScreen,
-      user: matchedUser
-    };
   };
 
-  // Role Switcher helper
-  const switchRole = (role: UserRole, vip?: VIPTier) => {
-    if (role === 'guest') {
-      const guestUser: UserProfile = {
-        id: 'guest',
-        name: 'Khách Tham Quan',
-        email: 'guest@scholyx.vn',
-        avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
-        grade: 12,
-        school: 'Khách Vãng Lai',
-        province: 'Việt Nam',
-        role: 'guest',
-        vipTier: 'free',
-        targetSubjects: ['toan'],
-        targetScores: {},
-        examDate: '2027-06-25',
-        allowAIPersonalization: false,
-        studyHoursPerDay: 0,
-        streakDays: 0,
-        lastActive: 'Hiện tại',
-        status: 'active'
-      };
-      setCurrentUser(guestUser);
-      navigateTo('home');
+  // Legacy role switching cannot grant authentication or privileges.
+  const switchRole = (role: UserRole, _vip?: VIPTier) => {
+    if (role !== 'guest') {
+      console.warn('Demo role switching is disabled.');
       return;
     }
 
-    if (role === 'qtnd') {
-      const teacher = users.find(u => u.role === 'qtnd') || INITIAL_USERS[2];
-      setCurrentUser(teacher);
-      navigateTo('cms-lessons');
-      return;
-    }
-
-    if (role === 'qtv') {
-      const admin = users.find(u => u.role === 'qtv') || INITIAL_USERS[3];
-      setCurrentUser(admin);
-      navigateTo('admin-overview');
-      return;
-    }
-
-    // student
-    if (vip === 'vip') {
-      const vipUser = users.find(u => u.id === 'user-student-vip') || INITIAL_USERS[1];
-      setCurrentUser(vipUser);
-    } else {
-      const freeUser = users.find(u => u.id === 'user-student-free') || INITIAL_USERS[0];
-      setCurrentUser(freeUser);
-    }
-    navigateTo('overview-free');
+    authApi.logout()
+      .then(() => {
+        setCurrentUser(makeGuest());
+        localStorage.removeItem(STORAGE_KEYS.user);
+        navigateTo('home');
+      })
+      .catch((error) => {
+        console.error('Logout failed:', error);
+        window.alert('Logout failed. Please try again.');
+      });
   };
 
   const toggleLessonCompleted = (lessonId: string) => {
     setCompletedLessonIds(prev => {
       const isCompleting = !prev.includes(lessonId);
+      if (currentUser.id !== 'guest' && currentUser.role === 'student') {
+        void learningApi
+          .saveLessonProgress(lessonId, { completed: isCompleting, progressPercent: isCompleting ? 100 : 0 })
+          .catch(() => {});
+      }
       if (isCompleting) {
         // Advance Daily Quest for new lesson
         setGameQuests(quests => quests.map(q => {
@@ -837,13 +933,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleLessonFavorite = (lessonId: string) => {
-    setFavoriteLessonIds(prev =>
-      prev.includes(lessonId) ? prev.filter(id => id !== lessonId) : [...prev, lessonId]
-    );
+    setFavoriteLessonIds(prev => {
+      const isFav = !prev.includes(lessonId);
+      if (currentUser.id !== 'guest' && currentUser.role === 'student') {
+        void learningApi.saveLessonProgress(lessonId, { favorite: isFav }).catch(() => {});
+      }
+      return isFav ? [...prev, lessonId] : prev.filter(id => id !== lessonId);
+    });
   };
 
   const saveLessonNote = (lessonId: string, note: string) => {
     setLessonNotes(prev => ({ ...prev, [lessonId]: note }));
+    if (currentUser.id !== 'guest' && currentUser.role === 'student') {
+      void learningApi.saveLessonProgress(lessonId, { note }).catch(() => {});
+    }
   };
 
   const submitExamOrPractice = (submission: ExamSubmission) => {
@@ -946,6 +1049,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const resolveMistake = (mistakeId: string) => {
+    const target = mistakeItems.find(item => item.id === mistakeId);
+    if (target && currentUser.id !== 'guest' && currentUser.role === 'student') {
+      void learningApi.resolveMistake(target.questionId).catch(() => {});
+    }
     setMistakeItems(prev =>
       prev.map(item => item.id === mistakeId ? { ...item, resolved: true } : item)
     );
@@ -965,6 +1072,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const sendAIMessage = async (text: string, contextQuestion?: Question) => {
+    // SCHOLYX_PROFILE_V231_AI_GUARD: verify the stored choice before simulated response.
+    if (currentUser.role === 'student') {
+      const serverProfile: any = await authApi.profile();
+      if (serverProfile.user?.id !== currentUser.id || !serverProfile.profile?.ai_personalization) {
+        setCurrentUser(prev => prev.id === currentUser.id ? { ...prev, allowAIPersonalization: false } : prev);
+        throw new Error('Trợ lý AI đang tắt trong Cài đặt & Quyền riêng tư. Bật lại để đặt câu hỏi.');
+      }
+      setCurrentUser(prev => prev.id === currentUser.id ? { ...prev, allowAIPersonalization: true } : prev);
+    }
     const userMsg: AIChatMessage = {
       id: `usr-${Date.now()}`,
       role: 'user',
@@ -974,15 +1090,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAiMessages(prev => [...prev, userMsg]);
     setAiDailyUsage(prev => prev + 1);
 
+    if (currentUser.id !== 'guest' && currentUser.role === 'student') {
+      try {
+        const res = await aiApi.chat({
+          message: text,
+          questionId: contextQuestion?.id,
+          subjectId: contextQuestion?.subjectId,
+        });
+        if (res.quota && typeof res.quota.usedToday === 'number') {
+          setAiDailyUsage(res.quota.usedToday);
+        }
+        const botMsg: AIChatMessage = {
+          id: `ai-${res.aiMessageId || Date.now()}`,
+          role: 'assistant',
+          content: res.reply,
+          timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+          sources: Array.isArray(res.sources) && res.sources.length > 0
+            ? res.sources
+            : [res.providerConfigured ? 'Gemini API & Kho tri thức RAG' : 'Kho tri thức RAG nội bộ (Chế độ Demo)'],
+        };
+        setAiMessages(prev => [...prev, botMsg]);
+        return;
+      } catch (err) {
+        if (err instanceof Error && (err.message.includes('hạn mức') || err.message.includes('tạm dừng') || err.message.includes('Quyền riêng tư'))) {
+          throw err;
+        }
+      }
+    }
+
+    if (currentUser.role === 'student') {
+      void learningApi.recordProgressActivity('hoi_ai', 0).catch((error) => {
+        console.warn('Could not record AI learning activity:', error);
+      });
+    }
+
     // AI Guardrail check: Self-harm or safety (BR-AI-07)
     const lower = text.toLowerCase();
     if (lower.includes('tự tử') || lower.includes('chết') || lower.includes('làm hại bản thân') || lower.includes('tổn thương')) {
       const safetyResponse: AIChatMessage = {
         id: `ai-${Date.now()}`,
         role: 'assistant',
-        content: `❤️ **Scholyx luôn bên bạn và lắng nghe bạn!**\n\nMình nhận thấy bạn có thể đang trải qua cảm xúc căng thẳng hoặc khó khăn. Bạn không hề đơn độc! Hãy chia sẻ ngay với người thân, thầy cô hoặc liên hệ:\n\n- 📞 **Tổng đài Quốc gia Bảo vệ Trẻ em & Học sinh: 111** (Miễn phí 24/7)\n- 📞 **Đường dây nóng hỗ trợ tâm lý Ngày Mai: 096 306 1414**\n\nCuộc sống này còn rất nhiều điều tươi đẹp đang chờ đón bạn. Hãy chăm sóc sức khỏe của mình bạn nhé!`,
+        content: `❤️ **Astrapeidia luôn bên bạn và lắng nghe bạn!**\n\nMình nhận thấy bạn có thể đang trải qua cảm xúc căng thẳng hoặc khó khăn. Bạn không hề đơn độc! Hãy chia sẻ ngay với người thân, thầy cô hoặc liên hệ:\n\n- 📞 **Tổng đài Quốc gia Bảo vệ Trẻ em & Học sinh: 111** (Miễn phí 24/7)\n- 📞 **Đường dây nóng hỗ trợ tâm lý Ngày Mai: 096 306 1414**\n\nCuộc sống này còn rất nhiều điều tươi đẹp đang chờ đón bạn. Hãy chăm sóc sức khỏe của mình bạn nhé!`,
         timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-        sources: ['Quy chuẩn an toàn sức khỏe tâm thần Scholyx (BR-AI-07)']
+        sources: ['Quy chuẩn an toàn sức khỏe tâm thần Astrapeidia']
       };
       setAiMessages(prev => [...prev, safetyResponse]);
       return;
@@ -995,7 +1145,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         role: 'assistant',
         content: `Trợ lý Cosmos được thiết kế chuyên biệt để hỗ trợ học tập và ôn thi tốt nghiệp THPT theo Chương trình GDPT 2018 (Toán, Lí, Hóa, Văn, Anh, Sinh, Sử, Địa). Yêu cầu này nằm ngoài phạm vi học tập THPT, bạn hãy đặt câu hỏi liên quan đến kiến thức môn học nhé!`,
         timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-        sources: ['Quy chế hỗ trợ học tập THPT (BR-AI-07)']
+        sources: ['Quy chế hỗ trợ học tập THPT']
       };
       setAiMessages(prev => [...prev, outOfScopeResponse]);
       return;
@@ -1011,7 +1161,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else if (text.toLowerCase().includes('cấu trúc') || text.toLowerCase().includes('đề thi') || text.toLowerCase().includes('2025')) {
       answerText = `### Cấu trúc đề thi tốt nghiệp THPT từ năm 2025 theo Quyết định 764/QĐ-BGDĐT:\n\n1. **Phần I (Trắc nghiệm nhiều lựa chọn):**\n   - Môn Toán: 12 câu (0.25đ/câu = 3.0 điểm).\n   - Chọn 1 trong 4 phương án A, B, C, D.\n\n2. **Phần II (Trắc nghiệm Đúng/Sai):**\n   - Gồm 4 câu hỏi (4.0 điểm). Mỗi câu có 4 lệnh hỏi a, b, c, d.\n   - Đúng 1 ý: 0.1 điểm\n   - Đúng 2 ý: 0.25 điểm\n   - Đúng 3 ý: 0.50 điểm\n   - Đúng 4 ý: 1.00 điểm (Quy tắc lũy tiến).\n\n3. **Phần III (Trắc nghiệm trả lời ngắn):**\n   - Gồm 6 câu hỏi (3.0 điểm, mỗi câu 0.5 điểm). Thí sinh điền kết quả dạng số thập phân hoặc số nguyên.`;
     } else if (text.toLowerCase().includes('đạo hàm') || text.toLowerCase().includes('đồng biến')) {
-      answerText = `### Quy tắc xét tính đồng biến, nghịch biến bằng đạo hàm:\n\nCho hàm số $y = f(x)$ xác định và có đạo hàm trên khoảng $K$:\n- Nếu $f'(x) \\ge 0, \\forall x \\in K$ và đẳng thức $f'(x) = 0$ chỉ xảy ra tại một số hữu hạn điểm thì hàm số **đồng biến** trên $K$.\n- Nếu $f'(x) \\le 0, \\forall x \\in K$ và đẳng thức chỉ xảy ra tại hữu hạn điểm thì hàm số **nghịch biến** trên $K$.\n\n**Mẹo Scholyx:** Đối với hàm phân thức bậc nhất trên bậc nhất $y = \\frac{ax+b}{cx+d}$, đạo hàm $y' = \\frac{ad - bc}{(cx+d)^2}$ không bao giờ bằng 0, do đó hàm số luôn đồng biến hoặc nghịch biến trên **từng khoảng xác định**, KHÔNG đồng biến trên $\\mathbb{R}$.`;
+      answerText = `### Quy tắc xét tính đồng biến, nghịch biến bằng đạo hàm:\n\nCho hàm số $y = f(x)$ xác định và có đạo hàm trên khoảng $K$:\n- Nếu $f'(x) \\ge 0, \\forall x \\in K$ và đẳng thức $f'(x) = 0$ chỉ xảy ra tại một số hữu hạn điểm thì hàm số **đồng biến** trên $K$.\n- Nếu $f'(x) \\le 0, \\forall x \\in K$ và đẳng thức chỉ xảy ra tại hữu hạn điểm thì hàm số **nghịch biến** trên $K$.\n\n**Mẹo Astrapeidia:** Đối với hàm phân thức bậc nhất trên bậc nhất $y = \\frac{ax+b}{cx+d}$, đạo hàm $y' = \\frac{ad - bc}{(cx+d)^2}$ không bao giờ bằng 0, do đó hàm số luôn đồng biến hoặc nghịch biến trên **từng khoảng xác định**, KHÔNG đồng biến trên $\\mathbb{R}$.`;
     } else {
       answerText = `Chào bạn, dựa trên kho tri thức chuẩn GDPT 2018:\n\nVấn đề bạn hỏi "${text}" liên quan trực tiếp đến trọng tâm ôn thi tốt nghiệp THPT. Để giải quyết dạng bài này hiệu quả:\n1. Nắm chắc định nghĩa và tập xác định cơ bản.\n2. Vận dụng công thức chuyển đổi hoặc biểu diễn đại số.\n3. Rèn luyện kỹ năng phân loại phương án nhiễu.\n\nBạn có muốn mình giải một ví dụ mẫu hay gợi ý bài luyện tập chủ đề này không?`;
     }
@@ -1024,7 +1174,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         content: answerText,
         timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
         sources: [
-          'Gợi ý tham khảo từ mô hình tri thức SCHOLYX AI (Chế độ mô phỏng Sandbox)',
+          'Gợi ý tham khảo từ mô hình tri thức ASTRAPEIDIA AI (Chế độ mô phỏng Sandbox)',
           'Tham khảo định hướng GDPT 2018 (Mô phỏng)'
         ]
       };
@@ -1090,7 +1240,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       bankName: method === 'momo' ? MOCK_PAYMENT_CONFIG.momo.accountName : method === 'zalopay' ? MOCK_PAYMENT_CONFIG.zalopay.accountName : MOCK_PAYMENT_CONFIG.vietqr.bankName,
       accountNumber: method === 'vietqr' ? MOCK_PAYMENT_CONFIG.vietqr.accountNumber : MOCK_PAYMENT_CONFIG.momo.walletPhone,
       vatAmount: Math.round(finalAmount * 0.1 / 1.1),
-      approvedBy: 'Cổng thanh toán tự động Scholyx Pay'
+      approvedBy: 'Cổng thanh toán tự động Astrapeidia Pay'
     };
 
     setTransactions(prev => [newTxn, ...prev]);
@@ -1135,7 +1285,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const finalAmount = Math.max(0, targetPlan.price - discount);
     const txnCode = Math.floor(100000 + Math.random() * 900000);
-    const transferSyntax = `SCHOLYX VIP ${txnCode}`;
+    const transferSyntax = `ASTRAPEIDIA VIP ${txnCode}`;
     const invoiceNum = `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const bankDetails = method === 'momo'
@@ -1164,49 +1314,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       customerNote: 'Đang chờ quét mã QR từ ví điện tử/ngân hàng hoặc QTV duyệt'
     };
 
+    // Sync only the demo transaction. Never mark it as a real paid purchase.
+    try {
+      await preApi.createDemo({ clientReference: newTxn.id, planCode: planId, method });
+    } catch (error) {
+      const status = error && typeof error === 'object' && 'status' in error ? (error as { status?: number }).status : undefined;
+      const message = error instanceof Error && error.message && !/^HTTP \d+$/.test(error.message) ? error.message : null;
+      throw new Error(message || 'Không lưu được giao dịch mô phỏng ở PostgreSQL (' + status + ')');
+    }
+
     setTransactions(prev => [newTxn, ...prev]);
     addAuditLog('TẠO_GIAO_DỊCH_QR_PENDING', `Mã ${newTxn.id}`, `Số tiền: ${finalAmount.toLocaleString('vi-VN')}đ qua ${method.toUpperCase()}`);
     return newTxn;
   };
 
   const simulateScanAndPay = async (transactionId: string): Promise<boolean> => {
+    // Server owns the simulation status; local animation updates only after server confirmation.
+    try {
+      await preApi.completeDemo(transactionId);
+    } catch (error) {
+      const status = error && typeof error === 'object' && 'status' in error ? (error as { status?: number }).status : undefined;
+      const message = error instanceof Error && error.message && !/^HTTP \d+$/.test(error.message) ? error.message : null;
+      throw new Error(message || 'Không đồng bộ được trạng thái mô phỏng (' + status + ')');
+    }
     return new Promise(resolve => {
       setTimeout(() => {
         setTransactions(prev =>
-          prev.map(t => {
-            if (t.id === transactionId) {
-              return {
-                ...t,
-                status: 'success',
-                completedAt: new Date().toLocaleString('vi-VN'),
-                approvedBy: 'Ví điện tử Push Notification (Tự động)'
-              };
-            }
-            return t;
-          })
+          prev.map(t => t.id===transactionId
+            ? {...t,status:'success',completedAt:new Date().toLocaleString('vi-VN'),
+                approvedBy:'Mô phỏng ví điện tử (không thu tiền thật)'}
+            : t)
         );
-
-        // Find the transaction to activate VIP
-        const txn = transactions.find(t => t.id === transactionId);
-        const days = txn?.planId === 'plan-cosmos' ? 365 : txn?.planId === 'plan-comet' ? 30 : 90;
-        const currentExpire = currentUser.vipExpiresAt ? new Date(currentUser.vipExpiresAt) : new Date();
-        const newExpire = new Date(Math.max(Date.now(), currentExpire.getTime()) + days * 24 * 60 * 60 * 1000);
-
-        setCurrentUser(prev => ({
-          ...prev,
-          vipTier: 'vip',
-          vipExpiresAt: newExpire.toISOString()
-        }));
-
-        setUserGameStats(gs => ({
-          ...gs,
-          combatPower: gs.combatPower + 1500,
-          crystals: gs.crystals + 250
-        }));
-
-        addAuditLog('QUÉT_QR_THÀNH_CÔNG', `Giao dịch ${transactionId}`, 'Thanh toán thành công từ App ví điện tử');
+        // Preserve the original Student demo reward/UI only. This is not real PRE entitlement.
+        const txn=transactions.find(t=>t.id===transactionId);
+        if(txn){
+          const days=txn.planId==='plan-cosmos'?365:txn.planId==='plan-comet'?30:90;
+          const previous=currentUser.vipExpiresAt?new Date(currentUser.vipExpiresAt):new Date();
+          const next=new Date(Math.max(Date.now(),previous.getTime())+days*86400000);
+          setCurrentUser(prev=>({...prev,vipTier:'vip',vipExpiresAt:next.toISOString()}));
+          setUserGameStats(gs=>({...gs,combatPower:gs.combatPower+1500,crystals:gs.crystals+250}));
+        }
+        addAuditLog('MÔ_PHỎNG_QR_HOÀN_TẤT',`Giao dịch ${transactionId}`,'Thanh toán mô phỏng; không phải doanh thu thật');
         resolve(true);
-      }, 1500);
+      },1500);
     });
   };
 
@@ -1391,13 +1541,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
-  const requestRefund = (transactionId: string, reason: string) => {
-    setTransactions(prev =>
-      prev.map(t => t.id === transactionId ? { ...t, refundReason: reason } : t)
-    );
-    addAuditLog('YÊU_CẦU_HOÀN_TIỀN', `Giao dịch ${transactionId}`, `Lý do: ${reason}`);
-  };
-
   const updateProfile = (updates: Partial<UserProfile>) => {
     setCurrentUser(prev => ({ ...prev, ...updates }));
   };
@@ -1464,7 +1607,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       title: doc.title || 'Tài liệu giáo dục mới',
       subjectId: doc.subjectId || 'toan',
       grade: doc.grade || 12,
-      source: doc.source || 'Ban biên tập Scholyx',
+      source: doc.source || 'Ban biên tập Astrapeidia',
       license: doc.license || 'Nội bộ',
       status: 'pending',
       uploadedAt: new Date().toLocaleDateString('vi-VN'),
@@ -1480,18 +1623,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addAuditLog('ĐỔI_TRẠNG_THÁI_RAG', `Tài liệu ${id}`, `Chuyển sang: ${status}`);
   };
 
-  const gradeEssay = (submissionId: string, score: number, feedback: string) => {
-    setExamSubmissions(prev =>
-      prev.map(s => s.id === submissionId ? {
-        ...s,
-        essayStatus: 'graded',
-        essayGrade: score,
-        essayFeedback: feedback,
-        score: Math.min(10, s.score + score)
-      } : s)
-    );
-    addAuditLog('CHẤM_BÀI_TỰ_LUẬN', `Bài làm ${submissionId}`, `Điểm: ${score}, Nhận xét: ${feedback}`);
-  };
 
   const regradeExam = (submissionId: string, newScore: number, reason: string) => {
     setExamSubmissions(prev =>
@@ -1532,39 +1663,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateSystemConfig = (updates: Partial<SystemConfig>) => {
     setSystemConfig(prev => ({ ...prev, ...updates }));
     addAuditLog('CẬP_NHẬT_CẤU_HÌNH_HỆ_THỐNG', 'SystemConfig', JSON.stringify(updates));
-  };
-
-  const manualGrantVIP = (userId: string, days: number, reason: string) => {
-    setUsers(prev =>
-      prev.map(u => {
-        if (u.id === userId) {
-          const currentExpire = u.vipExpiresAt ? new Date(u.vipExpiresAt) : new Date();
-          const newExpire = new Date(Math.max(Date.now(), currentExpire.getTime()) + days * 24 * 60 * 60 * 1000);
-          return { ...u, vipTier: 'vip', vipExpiresAt: newExpire.toISOString() };
-        }
-        return u;
-      })
-    );
-    if (currentUser.id === userId) {
-      const currentExpire = currentUser.vipExpiresAt ? new Date(currentUser.vipExpiresAt) : new Date();
-      const newExpire = new Date(Math.max(Date.now(), currentExpire.getTime()) + days * 24 * 60 * 60 * 1000);
-      setCurrentUser(prev => ({ ...prev, vipTier: 'vip', vipExpiresAt: newExpire.toISOString() }));
-    }
-    addAuditLog('CẤP_VIP_THỦ_CÔNG', `Tài khoản: ${userId}`, `Cấp ${days} ngày. Lý do: ${reason}`);
-  };
-
-  const approveRefund = (transactionId: string) => {
-    setTransactions(prev =>
-      prev.map(t => t.id === transactionId ? { ...t, status: 'refunded' } : t)
-    );
-    addAuditLog('DUYỆT_HOÀN_TIỀN', `Giao dịch: ${transactionId}`, 'Thu hồi VIP tương ứng');
-  };
-
-  const rejectRefund = (transactionId: string) => {
-    setTransactions(prev =>
-      prev.map(t => t.id === transactionId ? { ...t, refundReason: undefined } : t)
-    );
-    addAuditLog('TỪ_CHỐI_HOÀN_TIỀN', `Giao dịch: ${transactionId}`, 'Yêu cầu không đủ điều kiện');
   };
 
   const addAuditLog = (action: string, target: string, details: string) => {
@@ -1670,12 +1768,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveLessonNote,
         submitExamOrPractice,
         resolveMistake,
+        refreshLearningState,
         sendAIMessage,
         rateAIMessage,
         reportAIMessage,
         clearAIChat,
         purchaseVIP,
-        requestRefund,
         updateProfile,
         toggleTaskCompletion,
         updateStudyHours,
@@ -1685,16 +1783,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addOrUpdateExam,
         uploadRAGDoc,
         toggleRAGDocStatus,
-        gradeEssay,
         regradeExam,
         replyFeedback,
         lockUnlockUser,
         resetUserPassword,
         deleteUser,
         updateSystemConfig,
-        manualGrantVIP,
-        approveRefund,
-        rejectRefund,
         addAuditLog,
         submitFeedback
       }}

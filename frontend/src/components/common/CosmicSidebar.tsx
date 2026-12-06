@@ -135,7 +135,7 @@ export const CosmicSidebar: React.FC<CosmicSidebarProps> = ({
             </div>
             <div>
               <div className="font-extrabold text-sm font-space text-white tracking-wide flex items-center gap-1.5">
-                <span>SCHOLYX SITEMAP</span>
+                <span>ASTRAPEIDIA SITEMAP</span>
                 <span className="text-[9px] uppercase px-1.5 py-0.2 rounded font-bold bg-indigo-500/20 text-cyan-300">
                   {currentUser.role}
                 </span>

@@ -5,7 +5,7 @@
 export type UserRole = 'guest' | 'student' | 'qtnd' | 'qtv';
 export type VIPTier = 'free' | 'vip';
 export type CognitiveLevel = 'nhan_biet' | 'thong_hieu' | 'van_dung';
-export type QuestionType = 'choice' | 'true_false' | 'short_answer' | 'essay';
+export type QuestionType = 'choice' | 'true_false' | 'short_answer';
 export type ContentAccessTier = 'public' | 'free' | 'vip';
 export type ContentStatus = 'draft' | 'published' | 'archived';
 export type AccountStatus = 'pending' | 'active' | 'locked' | 'disabled';
@@ -134,7 +134,6 @@ export interface Question {
   correctOptionIndex?: number; // 0, 1, 2, 3
   propositions?: TrueFalseProposition[]; // Cho true_false (4 ý a, b, c, d)
   shortAnswerKey?: string; // Cho short_answer (chấp nhận cả . và ,)
-  essayGuide?: string; // Hướng dẫn chấm tự luận
   explanation: string; // Lời giải chi tiết
   accessTier: ContentAccessTier;
   status: ContentStatus;
@@ -175,7 +174,6 @@ export interface UserExamAnswer {
   selectedOptionIndex?: number; // choice
   selectedPropositions?: Record<string, boolean>; // propositionId -> true/false
   shortAnswerText?: string;
-  essayText?: string;
   isFlagged?: boolean;
 }
 
@@ -195,9 +193,6 @@ export interface ExamSubmission {
   wrongCount: number;
   unansweredCount: number;
   partScores: Record<string, number>;
-  essayStatus?: 'pending' | 'graded';
-  essayGrade?: number;
-  essayFeedback?: string;
   topicBreakdown: Record<string, { total: number; correct: number }>;
 }
 
@@ -205,11 +200,19 @@ export interface MistakeItem {
   id: string;
   questionId: string;
   subjectId: string;
+  subjectName?: string;
+  topicId?: string;
   topic: string;
   failedCount: number;
   lastFailedAt: string;
   resolved: boolean;
   userLastAnswer: string;
+  questionContent?: string;
+  explanation?: string;
+  questionFormat?: string;
+  questionLevel?: string;
+  questionData?: Record<string, any>;
+  correctAnswer?: Record<string, any>;
 }
 
 export interface WeakTopic {
@@ -288,7 +291,6 @@ export interface Transaction {
   status: 'success' | 'pending' | 'failed' | 'refunded';
   createdAt: string;
   completedAt?: string;
-  refundReason?: string;
   qrCodeUrl?: string;
   transferSyntax?: string;
   expiresAt?: string;
@@ -325,7 +327,7 @@ export interface FeedbackReport {
 }
 
 /* GAMIFIED RANKED & COMBAT POWER (CHIẾN LỰC) TYPES */
-export type RankTier = 
+export type RankTier =
   | 'bronze'       // Đồng (Quỹ Đạo Đồng)
   | 'silver'       // Bạc (Tinh Vân Bạc)
   | 'gold'         // Vàng (Thái Dương Vàng)
@@ -403,7 +405,7 @@ export interface UserGameStats {
 
 export interface PlanetStage {
   id: string;
-  planetId: string; // 'toan' | 'ly' | 'hoa' | 'van' | 'anh'
+  planetId: string; // 'toan' | 'ly' | 'hoa' | 'anh' | 'sinh' | 'su' | 'dia'
   planetName: string;
   stageNumber: number;
   title: string;
@@ -448,5 +450,3 @@ export interface RankedOpponent {
   accuracyRate: number; // 0 - 100
   avgAnswerSeconds: number;
 }
-
-

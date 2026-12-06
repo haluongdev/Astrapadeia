@@ -39,7 +39,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
 
         <div className="flex items-center gap-2 text-xs uppercase font-bold text-cyan-400">
           <MessageSquare className="w-4 h-4" />
-          <span>Hỗ Trợ & Góp Ý Sản Phẩm (FR-FB-02)</span>
+          <span>Hỗ Trợ & Góp Ý Sản Phẩm</span>
         </div>
         <h3 className="text-xl font-bold text-white font-space">
           Gửi Phản Hồi Cho Ban Quản Trị
@@ -77,7 +77,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
         {submitted ? (
           <div className="p-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-center text-xs space-y-1 animate-fadeIn">
             <p className="font-bold">Cảm ơn ý kiến đóng góp của bạn!</p>
-            <p className="text-slate-300">Đội ngũ Scholyx sẽ ghi nhận và cải tiến liên tục.</p>
+            <p className="text-slate-300">Đội ngũ Astrapeidia sẽ ghi nhận và cải tiến liên tục.</p>
           </div>
         ) : (
           <div className="flex justify-end gap-2 pt-2">

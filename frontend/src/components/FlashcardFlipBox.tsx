@@ -184,7 +184,7 @@ export const FlashcardFlipBox: React.FC = () => {
             </div>
 
             <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-white/5">
-              <span>Tổ chuyên môn Scholyx biên soạn</span>
+              <span>Tổ chuyên môn Astrapeidia biên soạn</span>
               <span className="text-cyan-300">Đã lưu vào bộ nhớ</span>
             </div>
           </div>

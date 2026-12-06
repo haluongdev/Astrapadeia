@@ -31,15 +31,6 @@ export const INITIAL_SUBJECTS: Subject[] = [
     description: 'Ứng dụng đạo hàm, tích phân, hình học Oxyz, xác suất có điều kiện'
   },
   {
-    id: 'van',
-    name: 'Ngữ Văn',
-    code: 'LIT',
-    icon: 'BookOpen',
-    color: 'from-amber-500 to-rose-600',
-    isCompulsory: true,
-    description: 'Đọc hiểu văn bản hiện đại, nghị luận xã hội và nghị luận văn học 2018'
-  },
-  {
     id: 'ly',
     name: 'Vật Lí',
     code: 'PHYS',
@@ -412,24 +403,7 @@ export const INITIAL_QUESTIONS: Question[] = [
     points: 0.25,
     tags: ['Vật lí', 'Đơn vị']
   },
-
-  // 5. Câu tự luận ngắn (Ngữ văn hoặc Toán tự luận)
-  {
-    id: 'q-van-01',
-    subjectId: 'van',
-    grade: 12,
-    chapterId: 'chap-toan-1',
-    topic: 'Đọc hiểu & Nghị luận xã hội',
-    type: 'essay',
-    level: 'van_dung',
-    content: 'Viết một đoạn văn (khoảng 200 chữ) trình bày suy nghĩ của anh/chị về tầm quan trọng của việc chủ động học tập và tự định hướng trong kỷ nguyên vũ trụ số.',
-    essayGuide: 'Tiêu chí chấm:\n1. Đúng hình thức đoạn văn (1.0đ)\n2. Xác định đúng vấn đề: Chủ động học tập & tự định hướng (1.0đ)\n3. Lập luận chặt chẽ, dẫn chứng xác thực từ thực tế (1.5đ)\n4. Chính tả, diễn đạt sáng tạo, cảm xúc (0.5đ). Tổng 4.0 điểm.',
-    explanation: 'Hướng dẫn làm bài: Mở đoạn dẫn dắt đến kỷ nguyên số và trí tuệ nhân tạo. Thân đoạn nêu vai trò của tính chủ động: tiếp thu kiến thức nhanh, làm chủ tư duy phản biện. Kết đoạn bài học hành động cá nhân.',
-    accessTier: 'free',
-    status: 'published',
-    points: 4.0,
-    tags: ['Tự luận', 'Ngữ văn 2018']
-  }
+ 
 ];
 
 export const INITIAL_EXAMS: Exam[] = [
@@ -529,8 +503,8 @@ export const INITIAL_RAG_DOCS: RAGDocument[] = [
     title: 'Cẩm nang Ôn tập Vật lí 12 - Chương Nhiệt học & Thuyết động học',
     subjectId: 'ly',
     grade: 12,
-    source: 'Tổ chuyên môn Vật lí Scholyx biên soạn',
-    license: 'Bản quyền nội bộ Scholyx 2025',
+    source: 'Tổ chuyên môn Vật lí Astrapeidia biên soạn',
+    license: 'Bản quyền nội bộ Astrapeidia 2025',
     status: 'approved',
     uploadedAt: '2025-09-01',
     snippetCount: 650,
@@ -550,7 +524,7 @@ export const INITIAL_VIP_PLANS: VIPPlan[] = [
       'Luyện tập câu hỏi không giới hạn (thay vì 30 câu/ngày)',
       'Truy cập toàn bộ đề thi thử độc quyền chuẩn 2025',
       'Lời giải chi tiết từng bước & phương pháp casio',
-      'Trợ lý AI Scholyx Cosmos 50 lượt/ngày (thay vì 10 lượt)',
+      'Trợ lý AI Astrapeidia Cosmos 50 lượt/ngày (thay vì 10 lượt)',
       'Sổ câu sai tự động không giới hạn',
       'Hỏi trực tiếp AI ngay từ câu làm sai'
     ],
@@ -605,8 +579,8 @@ export const INITIAL_USERS: UserProfile[] = [
     province: 'Hà Nội',
     role: 'student',
     vipTier: 'free',
-    targetSubjects: ['toan', 'van', 'ly', 'hoa', 'anh'],
-    targetScores: { toan: 9.0, van: 8.5, ly: 9.25, hoa: 8.75, anh: 9.4 },
+    targetSubjects: ['toan', 'ly', 'hoa', 'anh'],
+    targetScores: { toan: 9.0, ly: 9.25, hoa: 8.75, anh: 9.4 },
     examDate: '2027-06-25',
     allowAIPersonalization: true,
     studyHoursPerDay: 3.5,
@@ -626,8 +600,8 @@ export const INITIAL_USERS: UserProfile[] = [
     role: 'student',
     vipTier: 'vip',
     vipExpiresAt: '2027-09-30',
-    targetSubjects: ['toan', 'van', 'ly', 'anh'],
-    targetScores: { toan: 9.6, van: 8.5, ly: 9.5, anh: 9.8 },
+    targetSubjects: ['toan', 'ly', 'anh'],
+    targetScores: { toan: 9.6, ly: 9.5, anh: 9.8 },
     examDate: '2027-06-25',
     allowAIPersonalization: true,
     studyHoursPerDay: 4.5,
@@ -660,7 +634,7 @@ export const INITIAL_USERS: UserProfile[] = [
     email: 'admin@scholyx.vn',
     avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&auto=format&fit=crop&q=80',
     grade: 12,
-    school: 'Ban Quản Trị Scholyx',
+    school: 'Ban Quản Trị Astrapeidia',
     province: 'Việt Nam',
     role: 'qtv',
     vipTier: 'vip',
@@ -691,7 +665,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     invoiceNumber: 'INV-2026-0042',
     bankName: 'MBBank (Ngân hàng Quân Đội)',
     accountNumber: '19036888666999',
-    transferSyntax: 'SCHOLYX VIP 984210',
+    transferSyntax: 'ASTRAPEIDIA VIP 984210',
     vatAmount: 18090,
     approvedBy: 'Hệ thống tự động (Webhook VietQR)'
   },
@@ -710,7 +684,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     invoiceNumber: 'INV-2026-0038',
     bankName: 'Ví Điện Tử MoMo Business',
     accountNumber: '0988776655',
-    transferSyntax: 'SCHOLYX VIP 984102',
+    transferSyntax: 'ASTRAPEIDIA VIP 984102',
     vatAmount: 5745,
     approvedBy: 'Ví MoMo Auto IPN'
   },
@@ -728,7 +702,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     invoiceNumber: 'INV-2026-0049',
     bankName: 'Ví Điện Tử ZaloPay',
     accountNumber: '0988776655',
-    transferSyntax: 'SCHOLYX VIP 984501',
+    transferSyntax: 'ASTRAPEIDIA VIP 984501',
     vatAmount: 36290,
     customerNote: 'Đang chờ xác nhận quét mã từ app ví ZaloPay hoặc QTV duyệt'
   }
@@ -738,7 +712,7 @@ export const INITIAL_AUDIT_LOGS: AuditLog[] = [
   {
     id: 'LOG-1004',
     actorId: 'user-qtv',
-    actorName: 'Admin Scholyx',
+    actorName: 'Admin Astrapeidia',
     actorRole: 'qtv',
     action: 'CẬP_NHẬT_CẤU_HÌNH',
     targetObject: 'SystemConfig',
@@ -760,7 +734,7 @@ export const INITIAL_AUDIT_LOGS: AuditLog[] = [
   {
     id: 'LOG-1002',
     actorId: 'user-qtv',
-    actorName: 'Admin Scholyx',
+    actorName: 'Admin Astrapeidia',
     actorRole: 'qtv',
     action: 'KÍCH_HOẠT_VIP_THỦ_CÔNG',
     targetObject: 'Tài khoản: Trần Hải Đăng',
@@ -1039,7 +1013,7 @@ export const INITIAL_GAME_QUESTS: GameQuest[] = [
   {
     id: 'quest-d1',
     title: 'Điểm Danh Trạm Không Gian',
-    description: 'Đăng nhập vào hệ thống học tập Scholyx hôm nay nhận năng lượng',
+    description: 'Đăng nhập vào hệ thống học tập Astrapeidia hôm nay nhận năng lượng',
     category: 'daily',
     rewardCP: 120,
     rewardCrystals: 20,
@@ -1170,7 +1144,7 @@ export const INITIAL_ACHIEVEMENTS: Achievement[] = [
   {
     id: 'ach-1',
     title: 'Khởi Đầu Tinh Cầu',
-    description: 'Hoàn thành bài luyện tập đầu tiên trên Scholyx',
+    description: 'Hoàn thành bài luyện tập đầu tiên trên Astrapeidia',
     icon: 'Sparkles',
     tier: 'bronze',
     combatPowerBonus: 200,
@@ -1437,24 +1411,22 @@ export const INITIAL_CELESTIAL_PASS_REWARDS: CelestialPassReward[] = [
 
 /* THÔNG TIN THANH TOÁN QR VÍ ĐIỆN TỬ & NGÂN HÀNG (VIETQR / MOMO / ZALOPAY) */
 export const MOCK_PAYMENT_CONFIG = {
-  merchantName: 'CÔNG TY CP CÔNG NGHỆ GIÁO DỤC SCHOLYX',
+  merchantName: 'CÔNG TY CP CÔNG NGHỆ GIÁO DỤC ASTRAPEIDIA',
   vietqr: {
     bankCode: 'MB',
     bankName: 'Ngân hàng TMCP Quân Đội (MBBank)',
     accountNumber: '19036888666999',
-    accountName: 'CONG TY CP CONG NGHE GIAO DUC SCHOLYX',
+    accountName: 'CONG TY CP CONG NGHE GIAO DUC ASTRAPEIDIA',
     branch: 'Chi nhánh Hà Nội'
   },
   momo: {
     walletPhone: '0988776655',
-    accountName: 'SCHOLYX EDUCATION CORP - MOMO BUSINESS',
+    accountName: 'ASTRAPEIDIA EDUCATION CORP - MOMO BUSINESS',
     merchantId: 'MOMO-SCHOLYX-8899'
   },
   zalopay: {
     walletPhone: '0988776655',
-    accountName: 'SCHOLYX EDU - ZALOPAY MERCHANT',
+    accountName: 'ASTRAPEIDIA EDU - ZALOPAY MERCHANT',
     appId: '2553'
   }
 };
-
-

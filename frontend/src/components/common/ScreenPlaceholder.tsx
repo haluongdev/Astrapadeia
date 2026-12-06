@@ -53,7 +53,7 @@ export const ScreenPlaceholder: React.FC<ScreenPlaceholderProps> = ({ screenId, 
       </div>
 
       <div className="p-4 rounded-2xl bg-[#090d20] border border-white/5 text-xs text-slate-400 max-w-md mx-auto">
-        Màn hình đã được kết nối trong hệ thống định tuyến Scholyx chuẩn Figma và ISO/IEC/IEEE 29148. Logic nghiệp vụ chi tiết sẽ tiếp tục hoàn thiện trong các giai đoạn kế tiếp.
+        Màn hình đã được kết nối trong hệ thống định tuyến Astrapeidia chuẩn Figma và ISO/IEC/IEEE 29148. Logic nghiệp vụ chi tiết sẽ tiếp tục hoàn thiện trong các giai đoạn kế tiếp.
       </div>
 
       <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">

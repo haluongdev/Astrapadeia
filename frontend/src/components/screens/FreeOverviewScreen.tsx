@@ -43,7 +43,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
             <LayoutDashboard className="w-4 h-4" />
-            <span>Màn hình 07 • Bảng Điều Khiển Học Sinh</span>
+            <span>Bảng Điều Khiển Học Sinh</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             Tổng Quan Gói Miễn Phí (FREE Tier)
@@ -174,7 +174,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-5 h-5 text-amber-400" />
                 <h3 className="font-bold text-base text-white font-space">
-                  Chẩn Đoán Điểm Yếu & Khuyến Nghị Khắc Phục (BR-PERS-02)
+                  Chẩn Đoán Điểm Yếu & Khuyến Nghị Khắc Phục
                 </h3>
               </div>
               <button
@@ -263,7 +263,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
           <div className="p-6 rounded-2xl border-tracing-box space-y-4 box-lift">
             <div className="flex items-center gap-2 text-amber-300 font-bold text-xs uppercase">
               <Crown className="w-4 h-4 text-amber-400 animate-pulse" />
-              <span>Đặc Quyền Scholyx VIP</span>
+              <span>Đặc Quyền Astrapeidia VIP</span>
             </div>
             <h4 className="font-extrabold text-base text-white leading-snug">
               Bứt Phá Điểm 9+ Không Còn Giới Hạn Hằng Ngày

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Target,
   Sparkles,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { ScreenId } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { authApi } from '../../services/authApi';
 
 interface OnboardingScreenProps {
   onNavigate: (screenId: ScreenId) => void;
@@ -22,13 +23,14 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onNavigate }
   const { currentUser, updateProfile, subjects } = useApp();
   const [grade, setGrade] = useState<10 | 11 | 12>(currentUser.grade || 12);
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>(
-    currentUser.targetSubjects?.length ? currentUser.targetSubjects : ['toan', 'van', 'ly', 'anh']
+    currentUser.targetSubjects?.length ? currentUser.targetSubjects : ['ly', 'anh']
   );
   const [targetScores, setTargetScores] = useState<Record<string, number>>(
-    currentUser.targetScores || { toan: 9.0, van: 8.5, ly: 9.0, anh: 9.0 }
+    currentUser.targetScores || { ly: 9.0, anh: 9.0 }
   );
   const [studyHours, setStudyHours] = useState<number>(currentUser.studyHoursPerDay || 3.5);
   const [examDate, setExamDate] = useState<string>(currentUser.examDate || '2026-06-25');
+  const targetExamYear = Number(examDate.slice(0, 4)) || 2027;
 
   const handleToggleSubject = (subId: string) => {
     if (selectedSubjects.includes(subId)) {
@@ -44,23 +46,107 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onNavigate }
   };
 
   const [isSaved, setIsSaved] = useState<boolean>(false);
+  const [isBusy, setIsBusy] = useState(false);
+  const [loadComplete, setLoadComplete] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  // SCHOLYX_ONBOARDING_POSTGRES_V13
+  useEffect(() => {
+    let active = true;
+    setIsSaved(false);
+    setLoadComplete(false);
+    setSaveError('');
+    if (currentUser.role !== 'student' || currentUser.id === 'guest') {
+      setSaveError('Vui lòng đăng nhập tài khoản Student để lưu mục tiêu.');
+      return;
+    }
+    authApi.profile().then((result: any) => {
+      if (!active) return;
+      if (result.user?.id !== currentUser.id) throw new Error('Phiên tài khoản đã thay đổi');
+      const p = result.profile;
+      if (p) {
+        const scores = p.target_scores && typeof p.target_scores === 'object'
+          ? p.target_scores : {};
+        const { __scholyxStudyHours, ...subjectScores } = scores;
+        setSelectedSubjects(Array.isArray(p.selected_subjects) ? p.selected_subjects : []);
+        setTargetScores(subjectScores);
+        if (typeof __scholyxStudyHours === 'number') setStudyHours(__scholyxStudyHours);
+        if (p.target_exam_date) setExamDate(String(p.target_exam_date).slice(0, 10));
+      }
+      setGrade(result.user?.grade || currentUser.grade || 12);
+      setLoadComplete(true);
+    }).catch((error: unknown) => {
+      if (active) setSaveError(error instanceof Error ? error.message : 'Không tải được mục tiêu từ máy chủ');
+    });
+    return () => { active = false; };
+  }, [currentUser.id]);
 
   const handleScoreChange = (subId: string, val: number) => {
     setTargetScores(prev => ({ ...prev, [subId]: val }));
   };
 
-  const handleCompleteOnboarding = () => {
-    updateProfile({
-      grade,
-      targetSubjects: selectedSubjects,
-      targetScores,
-      studyHoursPerDay: studyHours,
-      examDate
-    });
-    setIsSaved(true);
-    setTimeout(() => {
-      onNavigate('home');
-    }, 1200);
+  const handleCompleteOnboarding = async () => {
+    if (!loadComplete || isBusy || currentUser.role !== 'student') return;
+    setSaveError('');
+    setIsBusy(true);
+    try {
+      const savedScores = Object.fromEntries(
+        Object.entries(targetScores).filter(([key]) => selectedSubjects.includes(key))
+      );
+      const payloadScores = { ...savedScores, __scholyxStudyHours: studyHours };
+      await authApi.updateProfile({
+        grade,
+        selectedSubjects,
+        targetScores: payloadScores,
+        targetExamDate: examDate
+      });
+      const result: any = await authApi.profile();
+      const p = result.profile;
+      const returnedDate = p?.target_exam_date ? String(p.target_exam_date).slice(0, 10) : '';
+      // SCHOLYX_SCREEN06_V14_COMPARE_DIAGNOSTICS
+      // Compare persisted values field by field so a mismatch is actionable.
+      const mismatch: string[] = [];
+      if (result.user?.id !== currentUser.id) mismatch.push('tài khoản');
+      if (Number(result.user?.grade) !== grade) mismatch.push('khối lớp');
+      if (!p) {
+        mismatch.push('bản ghi hồ sơ chưa tồn tại');
+      } else {
+        const remoteSubjects: string[] = Array.isArray(p.selected_subjects) ? p.selected_subjects : [];
+        const expectedSubjects = [...selectedSubjects].sort();
+        if (JSON.stringify([...remoteSubjects].sort()) !== JSON.stringify(expectedSubjects)) {
+          mismatch.push('danh sách môn thi');
+        }
+        if (returnedDate !== examDate) mismatch.push('ngày thi');
+        if (Number(p.target_scores?.__scholyxStudyHours) !== studyHours) {
+          mismatch.push('giờ học mỗi ngày');
+        }
+        for (const [subject, value] of Object.entries(savedScores)) {
+          if (Number(p.target_scores?.[subject]) !== value) {
+            mismatch.push('điểm mục tiêu ' + subject);
+          }
+        }
+      }
+      if (mismatch.length) {
+        throw new Error(
+          'Dữ liệu máy chủ chưa khớp: ' + mismatch.join(', ') +
+          '. Không có xác nhận lưu thành công; vui lòng báo lại các mục này.'
+        );
+      }
+      updateProfile({
+        grade,
+        targetSubjects: selectedSubjects,
+        targetScores: savedScores,
+        studyHoursPerDay: studyHours,
+        examDate
+      });
+      setIsSaved(true);
+      // Return home only after PATCH + GET have confirmed PostgreSQL data.
+      // SCHOLYX_SCREEN06_V16_RESTORE_HOME
+      setTimeout(() => onNavigate('home'), 900);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Không lưu được mục tiêu.');
+    } finally {
+      setIsBusy(false);
+    }
   };
 
   return (
@@ -71,12 +157,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onNavigate }
           <Target className="w-8 h-8" />
         </div>
         <div className="flex items-center justify-center gap-1.5 text-xs uppercase font-bold text-cyan-400">
-          <span className="font-mono">Màn hình 06</span>
-          <span>•</span>
-          <span>Hồ sơ & Mục tiêu ban đầu (FR-PRO-03..05)</span>
+          <span>Hồ sơ & Mục tiêu ban đầu</span>
         </div>
         <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-space">
-          Thiết Lập Mục Tiêu Thi THPT 2026
+          Thiết Lập Mục Tiêu Thi THPT {targetExamYear}
         </h2>
         <p className="text-xs sm:text-sm text-slate-300">
           Hệ thống sẽ dựa vào cấu hình này để cá nhân hóa lộ trình tuần và chẩn đoán kiến thức cho bạn.
@@ -133,9 +217,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onNavigate }
                 >
                   <div className="truncate">
                     <div>{s.name}</div>
-                    {s.isCompulsory && (
-                      <span className="text-[9px] text-amber-400 block font-normal">Bắt buộc</span>
-                    )}
                   </div>
                   {isSelected && <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
                 </button>
@@ -205,32 +286,52 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onNavigate }
           <div className="p-4 rounded-2xl bg-[#090d20] border border-white/5 space-y-2">
             <label className="text-slate-300 font-bold flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-amber-400" />
-              <span>5. Ngày thi THPT 2026:</span>
+              <span>5. Chọn kỳ thi mục tiêu:</span>
             </label>
+            <div className="grid grid-cols-3 gap-2 mb-2">
+              {[2026, 2027, 2028].map((year) => (
+                <button
+                  key={year}
+                  type="button"
+                  onClick={() => setExamDate(`${year}-06-25`)}
+                  className={`py-2 rounded-xl border text-xs font-bold transition ${
+                    targetExamYear === year
+                      ? 'bg-indigo-600/40 border-cyan-400 text-white'
+                      : 'bg-[#070913] border-white/10 text-slate-400'
+                  }`}
+                >
+                  THPT {year}
+                </button>
+              ))}
+            </div>
             <input
               type="date"
               value={examDate}
               onChange={e => setExamDate(e.target.value)}
               className="w-full p-2 rounded-xl bg-[#070913] border border-white/10 text-white font-mono text-xs focus:border-cyan-400 outline-none"
             />
-            <p className="text-[10px] text-slate-500">Dự kiến chính thức: 25/06/2026</p>
+            <p className="text-[10px] text-slate-500">Ngày thi dự kiến: 25/06/{targetExamYear}</p>
           </div>
         </div>
       </div>
 
       {/* Submit Action */}
       <div className="pt-2">
+        {saveError && (
+          <p role="alert" className="mb-3 rounded-xl bg-rose-500/15 border border-rose-500/30 p-3 text-xs text-rose-200">{saveError}</p>
+        )}
         {isSaved ? (
           <div className="p-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-center text-sm font-bold animate-fadeIn">
-            ✓ Khởi tạo mục tiêu thành công! Đang chuyển đến Trang Chủ...
+            ✓ Đã xác nhận mục tiêu được lưu trên máy chủ. Bạn có thể tải lại trang để kiểm tra.
           </div>
         ) : (
           <button
             onClick={handleCompleteOnboarding}
-            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-indigo-500 to-purple-600 text-slate-950 font-bold text-sm shadow-xl shadow-cyan-500/25 flex items-center justify-center gap-2 hover:brightness-110 transition interactive-bounce cursor-pointer"
+            disabled={!loadComplete || isBusy}
+            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-indigo-500 to-purple-600 text-slate-950 font-bold text-sm shadow-xl shadow-cyan-500/25 flex items-center justify-center gap-2 hover:brightness-110 transition interactive-bounce cursor-pointer disabled:opacity-50"
           >
             <Sparkles className="w-4 h-4 text-slate-950" />
-            <span>Lưu Mục Tiêu & Khám Phá Không Gian Học Tập</span>
+            <span>{isBusy ? "Đang lưu và xác nhận..." : !loadComplete ? "Đang tải mục tiêu..." : "Lưu Mục Tiêu & Khám Phá Không Gian Học Tập"}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         )}
