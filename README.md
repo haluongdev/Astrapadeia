@@ -721,5 +721,3 @@ Các nguồn nên được dùng theo thứ tự ưu tiên:
 
 1. **Implementation hiện hành:** source trong `backend/`, `frontend/`, `database/scholyx_database.sql`, lockfiles và test.
 2. **Tài liệu hệ thống:** `docs/SCHOLYX_SYSTEM_DOCUMENTATION.md` là tài liệu kỹ thuật chi tiết đi kèm repository.
-
-Khi cập nhật hệ thống, hãy sửa tài liệu để phản ánh hành vi đã được triển khai và kiểm chứng. Không mô tả một tính năng là đang hoạt động nếu mới chỉ có thiết kế, cấu hình mẫu hoặc interface chưa được kết nối.
