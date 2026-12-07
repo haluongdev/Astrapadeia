@@ -1,8 +1,8 @@
-# Scholyx — Hệ thống học tập và ôn luyện THPT
+# Astrapeidia — Hệ thống học tập và ôn luyện THPT
 
 Scholyx là nền tảng học tập và ôn thi dành cho học sinh trung học phổ thông. Hệ thống cung cấp danh mục khóa học, môn học và chủ đề; bài giảng; ngân hàng câu hỏi; luyện tập; thi thử; chấm điểm; theo dõi tiến độ; học tập cá nhân hóa; trợ lý AI; cùng các công cụ quản trị nội dung, tài khoản và gói PRE.
 
-Tên **Astrapeidia V2** xuất hiện trong frontend/branding. Tên kỹ thuật của dự án, backend, cơ sở dữ liệu và cấu hình vẫn là **Scholyx**.
+Tên **Astrapeidia** xuất hiện trong frontend/branding. Tên kỹ thuật của dự án, backend, cơ sở dữ liệu và cấu hình vẫn là **Scholyx**.
 
 Tài liệu này mô tả hệ thống theo implementation hiện có trong source code. Đây là tài liệu tham chiếu cho người phát triển, triển khai và vận hành; không phải nhật ký nâng cấp hay báo cáo tiến độ.
 
@@ -721,6 +721,5 @@ Các nguồn nên được dùng theo thứ tự ưu tiên:
 
 1. **Implementation hiện hành:** source trong `backend/`, `frontend/`, `database/scholyx_database.sql`, lockfiles và test.
 2. **Tài liệu hệ thống:** `docs/SCHOLYX_SYSTEM_DOCUMENTATION.md` là tài liệu kỹ thuật chi tiết đi kèm repository.
-3. **Tài liệu thiết kế:** `Tai-Lieu-thiet-ke-he-thong/` chứa tài liệu yêu cầu, sơ đồ, use case, class diagram và thiết kế dữ liệu lịch sử. Các tài liệu này hữu ích để hiểu bối cảnh nhưng không thay thế implementation khi xác định hành vi hiện tại.
 
 Khi cập nhật hệ thống, hãy sửa tài liệu để phản ánh hành vi đã được triển khai và kiểm chứng. Không mô tả một tính năng là đang hoạt động nếu mới chỉ có thiết kế, cấu hình mẫu hoặc interface chưa được kết nối.
