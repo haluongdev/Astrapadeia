@@ -5,11 +5,15 @@ import { ACADEMIC_CONFIG, BRAND_CONFIG } from '../config/examConfig';
 interface CountdownProps {
   targetDateStr?: string;
   className?: string;
+  targetYear?: number;
+  targetFormattedDate?: string;
 }
 
 export const CosmicCountdown: React.FC<CountdownProps> = ({
   targetDateStr,
-  className = ''
+  className = '',
+  targetYear: targetYearOverride,
+  targetFormattedDate,
 }) => {
   const [timeLeft, setTimeLeft] = useState<{
     days: number;
@@ -19,8 +23,8 @@ export const CosmicCountdown: React.FC<CountdownProps> = ({
   }>({ days: 0, hours: 0, minutes: 0, seconds: 0 });
 
   const targetDateISO = targetDateStr || ACADEMIC_CONFIG.targetExamDate;
-  const targetYear = ACADEMIC_CONFIG.targetYear;
-  const targetFormatted = ACADEMIC_CONFIG.targetExamFormattedDate;
+  const targetYear = targetYearOverride ?? ACADEMIC_CONFIG.targetYear;
+  const targetFormatted = targetFormattedDate ?? ACADEMIC_CONFIG.targetExamFormattedDate;
 
   useEffect(() => {
     const target = new Date(targetDateISO).getTime();

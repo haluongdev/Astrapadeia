@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState } from "react";
+import { RichLessonContent } from "./common/RichLessonContent";
 import {
   Bot,
   Send,
@@ -12,10 +13,10 @@ import {
   Layers,
   HelpCircle,
   Clock,
-  ShieldAlert
-} from 'lucide-react';
-import { useApp } from '../context/AppContext';
-import { Question } from '../types';
+  ShieldAlert,
+} from "lucide-react";
+import { useApp } from "../context/AppContext";
+import { Question } from "../types";
 
 interface AIAssistantModuleProps {
   onOpenVIPModal: () => void;
@@ -26,7 +27,7 @@ interface AIAssistantModuleProps {
 export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
   onOpenVIPModal,
   injectedQuestion,
-  onClearInjectedQuestion
+  onClearInjectedQuestion,
 }) => {
   const {
     currentUser,
@@ -36,20 +37,20 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     sendAIMessage,
     rateAIMessage,
     reportAIMessage,
-    clearAIChat
+    clearAIChat,
   } = useApp();
 
-  const [inputPrompt, setInputPrompt] = useState<string>('');
+  const [inputPrompt, setInputPrompt] = useState<string>("");
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
 
   const isLimitReached = aiDailyUsage >= maxAIDailyUsage;
 
   const quickPrompts = [
-    'Giải thích cấu trúc đề thi tốt nghiệp THPT 2025 theo Quyết định 764?',
-    'Cách xét tính đồng biến, nghịch biến của hàm phân thức bậc nhất / bậc nhất?',
-    'Phương pháp tính nhanh toạ độ hình chiếu điểm lên mặt phẳng trong Oxyz?',
-    'Định luật I của nhiệt động lực học và quy ước dấu của nhiệt lượng Q, công A?'
+    "Giải thích cấu trúc đề thi tốt nghiệp THPT 2025 theo Quyết định 764?",
+    "Cách xét tính đồng biến, nghịch biến của hàm phân thức bậc nhất / bậc nhất?",
+    "Phương pháp tính nhanh toạ độ hình chiếu điểm lên mặt phẳng trong Oxyz?",
+    "Định luật I của nhiệt động lực học và quy ước dấu của nhiệt lượng Q, công A?",
   ];
 
   const handleSend = async (textToSend?: string) => {
@@ -62,10 +63,16 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     }
 
     setIsGenerating(true);
-    setInputPrompt('');
+    setInputPrompt("");
     try {
       await sendAIMessage(message, injectedQuestion || undefined);
       if (onClearInjectedQuestion) onClearInjectedQuestion();
+    } catch (error) {
+      setAiNotice(
+        error instanceof Error
+          ? error.message
+          : "Không thể xác minh cài đặt Trợ lý AI từ máy chủ.",
+      );
     } finally {
       setIsGenerating(false);
     }
@@ -87,7 +94,8 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
             Cosmos - Trợ Lý Học Tập Vũ Trụ THPT
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Giải đáp dựa trên kho tri thức đã duyệt (SGK GDPT 2018, QĐ 764 Bộ GD&ĐT), kèm trích dẫn nguồn
+            Giải đáp dựa trên kho tri thức đã duyệt (SGK GDPT 2018, QĐ 764 Bộ
+            GD&ĐT), kèm trích dẫn nguồn
           </p>
         </div>
 
@@ -95,7 +103,9 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
         <div className="flex items-center gap-3">
           <div className="px-3.5 py-2 rounded-xl bg-[#090d20] border border-white/10 text-xs">
             <span className="text-slate-400">Hạn mức hỏi hôm nay: </span>
-            <strong className={isLimitReached ? 'text-rose-400' : 'text-cyan-300'}>
+            <strong
+              className={isLimitReached ? "text-rose-400" : "text-cyan-300"}
+            >
               {aiDailyUsage} / {maxAIDailyUsage}
             </strong>
           </div>
@@ -103,7 +113,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
           <button
             onClick={clearAIChat}
             className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition"
-            title="Làm mới cuộc trò chuyện (FR-AI-10)"
+            title="Làm mới cuộc trò chuyện"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -115,7 +125,9 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
         <div className="flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
-            <strong>Lưu ý quan trọng:</strong> Câu trả lời của Trợ lý AI mang tính tham khảo và hỗ trợ tự học, bạn nên đối chiếu lại với Sách giáo khoa hoặc thầy cô bộ môn.
+            <strong>Lưu ý quan trọng:</strong> Câu trả lời của Trợ lý AI mang
+            tính tham khảo và hỗ trợ tự học, bạn nên đối chiếu lại với Sách giáo
+            khoa hoặc thầy cô bộ môn.
           </span>
         </div>
       </div>
@@ -136,8 +148,15 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
       {injectedQuestion && (
         <div className="p-4 rounded-xl bg-indigo-950/40 border border-cyan-400/30 flex items-center justify-between text-xs">
           <div className="space-y-0.5">
-            <span className="font-bold text-cyan-300">Đang ghim ngữ cảnh câu hỏi:</span>
-            <p className="text-slate-200 line-clamp-1">{injectedQuestion.content}</p>
+            <span className="font-bold text-cyan-300">
+              Đang ghim ngữ cảnh câu hỏi:
+            </span>
+            <p className="text-slate-200 line-clamp-1">
+              <RichLessonContent
+                mode="inline"
+                content={injectedQuestion.content}
+              />
+            </p>
           </div>
           <button
             onClick={onClearInjectedQuestion}
@@ -152,41 +171,52 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
       <div className="rounded-2xl cosmic-card border border-white/5 overflow-hidden flex flex-col h-[520px]">
         {/* Messages List */}
         <div className="flex-1 p-5 overflow-y-auto space-y-4">
-          {aiMessages.map(msg => {
-            const isUser = msg.role === 'user';
+          {aiMessages.map((msg) => {
+            const isUser = msg.role === "user";
             return (
               <div
                 key={msg.id}
-                className={`flex gap-3 max-w-3xl ${isUser ? 'ml-auto flex-row-reverse' : ''}`}
+                className={`flex gap-3 max-w-3xl ${isUser ? "ml-auto flex-row-reverse" : ""}`}
               >
                 {/* Avatar */}
                 <div
                   className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-xs font-bold ${
                     isUser
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-gradient-to-tr from-cyan-500 to-indigo-600 text-slate-950 shadow-md shadow-cyan-500/20'
+                      ? "bg-indigo-600 text-white"
+                      : "bg-gradient-to-tr from-cyan-500 to-indigo-600 text-slate-950 shadow-md shadow-cyan-500/20"
                   }`}
                 >
-                  {isUser ? 'Bạn' : <Bot className="w-4 h-4" />}
+                  {isUser ? "Bạn" : <Bot className="w-4 h-4" />}
                 </div>
 
                 {/* Message Bubble */}
                 <div
                   className={`p-4 rounded-2xl text-xs sm:text-sm leading-relaxed ${
                     isUser
-                      ? 'bg-indigo-600 text-white rounded-tr-none'
-                      : 'bg-[#0a0f24] border border-white/10 text-slate-200 rounded-tl-none space-y-3'
+                      ? "bg-indigo-600 text-white rounded-tr-none"
+                      : "bg-[#0a0f24] border border-white/10 text-slate-200 rounded-tl-none space-y-3"
                   }`}
                 >
-                  <div className="whitespace-pre-line font-sans">{msg.content}</div>
+                  <div className="whitespace-pre-line font-sans">
+                    {msg.role === "assistant" ? (
+                      <RichLessonContent content={msg.content} />
+                    ) : (
+                      msg.content
+                    )}
+                  </div>
 
                   {/* Sources citation (FR-AI-02) */}
                   {!isUser && msg.sources && msg.sources.length > 0 && (
                     <div className="pt-2 border-t border-white/10 text-[11px] text-cyan-300/90 flex flex-wrap items-center gap-1.5">
                       <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
-                      <span className="font-semibold">Nguồn tham chiếu đã duyệt:</span>
+                      <span className="font-semibold">
+                        Nguồn tham chiếu đã duyệt:
+                      </span>
                       {msg.sources.map((s, idx) => (
-                        <span key={idx} className="bg-white/5 px-2 py-0.5 rounded text-slate-300">
+                        <span
+                          key={idx}
+                          className="bg-white/5 px-2 py-0.5 rounded text-slate-300"
+                        >
                           {s}
                         </span>
                       ))}
@@ -199,18 +229,22 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                       <span>{msg.timestamp}</span>
                       <div className="flex items-center gap-1.5">
                         <button
-                          onClick={() => rateAIMessage(msg.id, 'helpful')}
+                          onClick={() => rateAIMessage(msg.id, "helpful")}
                           className={`p-1 rounded hover:text-emerald-400 ${
-                            msg.feedback === 'helpful' ? 'text-emerald-400' : 'text-slate-400'
+                            msg.feedback === "helpful"
+                              ? "text-emerald-400"
+                              : "text-slate-400"
                           }`}
                           title="Hữu ích"
                         >
                           <ThumbsUp className="w-3.5 h-3.5" />
                         </button>
                         <button
-                          onClick={() => rateAIMessage(msg.id, 'not_helpful')}
+                          onClick={() => rateAIMessage(msg.id, "not_helpful")}
                           className={`p-1 rounded hover:text-rose-400 ${
-                            msg.feedback === 'not_helpful' ? 'text-rose-400' : 'text-slate-400'
+                            msg.feedback === "not_helpful"
+                              ? "text-rose-400"
+                              : "text-slate-400"
                           }`}
                           title="Chưa hữu ích"
                         >
@@ -219,11 +253,13 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                         <button
                           onClick={() => {
                             reportAIMessage(msg.id);
-                            setAiNotice('Đã ghi nhận báo cáo phản hồi câu trả lời đến ban biên tập!');
+                            setAiNotice(
+                              "Đã ghi nhận báo cáo phản hồi câu trả lời đến ban biên tập!",
+                            );
                             setTimeout(() => setAiNotice(null), 3500);
                           }}
                           className={`p-1 rounded hover:text-amber-400 cursor-pointer ${
-                            msg.reported ? 'text-amber-400' : 'text-slate-400'
+                            msg.reported ? "text-amber-400" : "text-slate-400"
                           }`}
                           title="Báo cáo câu trả lời sai hoặc không phù hợp"
                         >
@@ -245,7 +281,9 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
               <div className="p-4 rounded-2xl bg-[#0a0f24] border border-white/10 rounded-tl-none space-y-3 w-full">
                 <div className="flex items-center gap-2 text-xs text-cyan-400 font-medium">
                   <div className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-                  <span>Cosmos đang đối chiếu kho tri thức GDPT 2018 và soạn thảo...</span>
+                  <span>
+                    Cosmos đang đối chiếu kho tri thức GDPT 2018 và soạn thảo...
+                  </span>
                 </div>
                 {/* Skeleton Loading Lines (Skeleton loading animation) */}
                 <div className="space-y-2 pt-1">
@@ -279,13 +317,13 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
           <input
             type="text"
             value={inputPrompt}
-            onChange={e => setInputPrompt(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && handleSend()}
+            onChange={(e) => setInputPrompt(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleSend()}
             disabled={isGenerating || isLimitReached}
             placeholder={
               isLimitReached
-                ? 'Bạn đã đạt giới hạn lượt hỏi trong ngày. Hãy nâng cấp VIP để tiếp tục!'
-                : 'Đặt câu hỏi môn Toán, Lí, Hóa, Văn hoặc cấu trúc thi THPT...'
+                ? "Bạn đã đạt giới hạn lượt hỏi trong ngày. Hãy nâng cấp VIP để tiếp tục!"
+                : "Đặt câu hỏi môn Toán, Lí, Hóa, Văn hoặc cấu trúc thi THPT..."
             }
             className="flex-1 px-4 py-3 rounded-xl bg-[#0c1126] border border-white/10 text-slate-200 placeholder-slate-500 text-xs sm:text-sm focus:border-cyan-400 focus:outline-none disabled:opacity-50"
           />

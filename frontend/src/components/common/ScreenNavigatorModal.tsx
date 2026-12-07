@@ -107,7 +107,7 @@ export const ScreenNavigatorModal: React.FC<ScreenNavigatorModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-bold text-white text-base font-space">
-                  Điều Hướng 30 Màn Hình Figma Scholyx
+                  Điều Hướng 30 Màn Hình Figma Astrapeidia
                 </h3>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
                   Chuẩn GDPT 2018

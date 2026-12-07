@@ -1,30 +1,44 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   BarChart3,
   TrendingUp,
   Target,
-  Clock,
   CheckCircle2,
-  AlertTriangle,
   Download,
   Calendar,
   Sparkles,
-  Award,
-  ChevronRight,
-  BookOpen,
-  Zap,
-  Sliders
+  Sliders,
+  Loader2,
+  AlertOctagon,
+  BookOpen
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { learningApi } from '../services/learningApi';
 
 interface ProgressModuleProps {
   focusRoadmapOnly?: boolean;
   onOpenVIPModal?: () => void;
 }
 
+const SUBJECT_CODE_TO_UI: Record<string, string> = {
+  TOAN: 'toan',
+  VAT_LI: 'ly',
+  HOA_HOC: 'hoa',
+  SINH_HOC: 'sinh',
+  LICH_SU: 'su',
+  DIA_LI: 'dia',
+};
+
+const CAP_DO_LABEL: Record<string, 'Yếu' | 'Trung bình' | 'Khá' | 'Tốt'> = {
+  yeu: 'Yếu',
+  trung_binh: 'Trung bình',
+  kha: 'Khá',
+  tot: 'Tốt',
+  chua_du_du_lieu: 'Trung bình',
+};
+
 export const ProgressModule: React.FC<ProgressModuleProps> = ({
   focusRoadmapOnly = false,
-  onOpenVIPModal
 }) => {
   const {
     currentUser,
@@ -35,39 +49,108 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
     subjects,
     toggleTaskCompletion,
     updateStudyHours,
-    navigateTo
   } = useApp();
 
   const [hoursInput, setHoursInput] = useState<number>(currentUser.studyHoursPerDay);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [dashboardData, setDashboardData] = useState<any | null>(null);
+  const [analyticsData, setAnalyticsData] = useState<any | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Calculate statistics
-  const totalSubmissions = examSubmissions.length;
+  const loadProgressFromServer = useCallback(async () => {
+    if (currentUser.id === 'guest') {
+      setDashboardData(null);
+      setAnalyticsData(null);
+      return;
+    }
+    setLoading(true);
+    try {
+      const [dash, ana] = await Promise.all([
+        learningApi.getProgressDashboard(),
+        learningApi.getAnalytics(),
+      ]);
+      setDashboardData(dash);
+      setAnalyticsData(ana);
+    } catch (err) {
+      console.warn('Could not load progress dashboard from server:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [currentUser.id]);
+
+  useEffect(() => {
+    void loadProgressFromServer();
+  }, [loadProgressFromServer, examSubmissions.length]);
+
+  // Use PostgreSQL server data when available, fallback to local state for guests
+  const overview = dashboardData?.overview;
+  const totalSubmissions = overview ? overview.totalAttempts : examSubmissions.length;
+  const practiceAttempts = overview ? overview.practiceAttempts : 0;
+  const examAttempts = overview ? overview.examAttempts : totalSubmissions;
   const avgScore =
-    totalSubmissions > 0
-      ? (examSubmissions.reduce((acc, cur) => acc + cur.score, 0) / totalSubmissions).toFixed(1)
+    overview && overview.averageScore !== null
+      ? Number(overview.averageScore).toFixed(1)
+      : examSubmissions.length > 0
+      ? (examSubmissions.reduce((acc, cur) => acc + cur.score, 0) / examSubmissions.length).toFixed(1)
       : '0.0';
 
-  const totalQuestionsDone = examSubmissions.reduce(
-    (acc, cur) => acc + cur.correctCount + cur.wrongCount + cur.unansweredCount,
-    0
-  );
-  const totalCorrect = examSubmissions.reduce((acc, cur) => acc + cur.correctCount, 0);
+  const totalCorrect = overview
+    ? overview.totalCorrectAnswers
+    : examSubmissions.reduce((acc, cur) => acc + cur.correctCount, 0);
+  const totalWrong = overview
+    ? overview.totalWrongAnswers
+    : examSubmissions.reduce((acc, cur) => acc + cur.wrongCount, 0);
+  const totalQuestionsDone = overview
+    ? overview.totalQuestionsAnswered ?? totalCorrect + totalWrong
+    : examSubmissions.reduce(
+        (acc, cur) => acc + cur.correctCount + cur.wrongCount + cur.unansweredCount,
+        0
+      );
   const accuracyRate =
     totalQuestionsDone > 0 ? Math.round((totalCorrect / totalQuestionsDone) * 100) : 0;
 
+  const openMistakes = overview ? overview.openMistakes : 0;
+  const resolvedMistakes = overview ? overview.resolvedMistakes : 0;
+  const lessonsCompletedCount = overview ? overview.lessonsCompleted : completedLessonIds.length;
+  const totalStudySeconds = overview ? Number(overview.totalStudySeconds ?? 0) : 0;
+  const totalStudyMinutes = Math.round(totalStudySeconds / 60);
+  const aiActivities = overview ? Number(overview.aiActivities ?? 0) : 0;
+
+  const serverTopics = Array.isArray(dashboardData?.topics)
+    ? dashboardData.topics.filter((t: any) => t.total_questions_answered > 0)
+    : [];
+
+  const displayTopics =
+    serverTopics.length > 0
+      ? serverTopics.map((t: any) => ({
+          topic: `${t.ten_chu_de} (${t.ten_mon})`,
+          subjectId: SUBJECT_CODE_TO_UI[t.ma_mon] ?? t.ma_mon.toLowerCase(),
+          masteryPercentage: Math.round((t.mastery_ratio ?? 0) * 100),
+          status:
+            t.total_questions_answered < 10
+              ? ('Chưa đủ dữ liệu' as const)
+              : CAP_DO_LABEL[t.cap_do] ?? 'Trung bình',
+          sampleCount: t.total_questions_answered,
+          correctCount: t.correct_questions_answered,
+        }))
+      : weakTopics;
+
+  const subjectBreakdown = Array.isArray(overview?.subjectBreakdown)
+    ? overview.subjectBreakdown
+    : [];
+
   const handleSaveHours = () => {
     updateStudyHours(hoursInput);
-    showToast(`Đã cập nhật mục tiêu ${hoursInput} giờ học/ngày! Lộ trình Scholyx sẽ tự động phân bổ lại.`);
+    showToast(`Đã cập nhật mục tiêu ${hoursInput} giờ học/ngày! Lộ trình Astrapeidia sẽ tự động phân bổ lại.`);
   };
 
   const handleExportPDF = () => {
-    showToast('Tính năng Mô phỏng: Báo cáo tiến độ học tập Scholyx PDF đã được tạo (Chế độ Demo Prototype).');
+    showToast('Tính năng Mô phỏng: Báo cáo tiến độ học tập Astrapeidia PDF đã được tạo.');
   };
 
   return (
@@ -84,12 +167,13 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
             <BarChart3 className="w-4 h-4" />
             <span>Phân Tích Tiến Độ & Lộ Trình (PROG & PERS)</span>
+            {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />}
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             Bản Đồ Năng Lực & Quỹ Đạo Học Tập Thích Ứng
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Đánh giá mức thành thạo theo thuật toán BR-PERS-01 và tự động đề xuất lộ trình tuần
+            Đánh giá mức thành thạo trực tiếp từ dữ liệu bài làm PostgreSQL và tự động đề xuất lộ trình tuần
           </p>
         </div>
 
@@ -103,77 +187,217 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl cosmic-card border border-white/5">
-          <div className="text-xs text-slate-400 mb-1">Điểm Thi Thử Trung Bình</div>
-          <div className="text-2xl sm:text-3xl font-black text-cyan-400 font-space">{avgScore}</div>
-          <div className="text-[10px] text-slate-500 mt-1">Dựa trên {totalSubmissions} lượt thi</div>
-        </div>
+      {!focusRoadmapOnly && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-4">
+          <div className="p-4 rounded-2xl cosmic-card border border-white/5">
+            <div className="text-xs text-slate-400 mb-1">Điểm Trung Bình</div>
+            <div className="text-2xl sm:text-3xl font-black text-cyan-400 font-space">{avgScore}</div>
+            <div className="text-[10px] text-slate-500 mt-1">
+              {totalSubmissions} lượt ({practiceAttempts} luyện tập, {examAttempts} đề thi)
+            </div>
+          </div>
 
-        <div className="p-4 rounded-2xl cosmic-card border border-white/5">
-          <div className="text-xs text-slate-400 mb-1">Tỷ Lệ Trả Lời Đúng</div>
-          <div className="text-2xl sm:text-3xl font-black text-emerald-400 font-space">{accuracyRate}%</div>
-          <div className="text-[10px] text-slate-500 mt-1">{totalCorrect} / {totalQuestionsDone} câu</div>
-        </div>
+          <div className="p-4 rounded-2xl cosmic-card border border-white/5">
+            <div className="text-xs text-slate-400 mb-1">Tỷ Lệ Chính Xác</div>
+            <div className="text-2xl sm:text-3xl font-black text-emerald-400 font-space">{accuracyRate}%</div>
+            <div className="text-[10px] text-slate-500 mt-1">
+              Đúng {totalCorrect} / {totalQuestionsDone} câu đã làm
+            </div>
+          </div>
 
-        <div className="p-4 rounded-2xl cosmic-card border border-white/5">
-          <div className="text-xs text-slate-400 mb-1">Bài Học Đã Hoàn Thành</div>
-          <div className="text-2xl sm:text-3xl font-black text-indigo-400 font-space">{completedLessonIds.length}</div>
-          <div className="text-[10px] text-slate-500 mt-1">Chuẩn GDPT 2018</div>
-        </div>
+          <div className="p-4 rounded-2xl cosmic-card border border-white/5">
+            <div className="text-xs text-slate-400 mb-1">Đúng / Sai Thực Tế</div>
+            <div className="text-2xl sm:text-3xl font-black text-white font-space">
+              <span className="text-emerald-400">{totalCorrect}</span>
+              <span className="text-slate-500 text-lg mx-1">/</span>
+              <span className="text-rose-400">{totalWrong}</span>
+            </div>
+            <div className="text-[10px] text-slate-500 mt-1">Câu đúng / Câu trả lời sai</div>
+          </div>
 
-        <div className="p-4 rounded-2xl cosmic-card border border-white/5">
-          <div className="text-xs text-slate-400 mb-1">Chuỗi Thiên Hà Liên Tiếp</div>
-          <div className="text-2xl sm:text-3xl font-black text-amber-400 font-space">{currentUser.streakDays}</div>
-          <div className="text-[10px] text-slate-500 mt-1">Ngày học đều đặn</div>
+          <div className="p-4 rounded-2xl cosmic-card border border-white/5">
+            <div className="text-xs text-slate-400 mb-1">Sổ Câu Sai</div>
+            <div className="text-2xl sm:text-3xl font-black text-rose-400 font-space">{openMistakes}</div>
+            <div className="text-[10px] text-slate-500 mt-1">
+              Chưa khắc phục • {resolvedMistakes} đã khắc phục
+            </div>
+          </div>
+
+          <div className="p-4 rounded-2xl cosmic-card border border-white/5">
+            <div className="text-xs text-slate-400 mb-1">Bài Học Đã Hoàn Thành</div>
+            <div className="text-2xl sm:text-3xl font-black text-indigo-400 font-space">{lessonsCompletedCount}</div>
+            <div className="text-[10px] text-slate-500 mt-1">Chuẩn GDPT 2018</div>
+          </div>
+
+          <div className="p-4 rounded-2xl cosmic-card border border-white/5">
+            <div className="text-xs text-slate-400 mb-1">Chuỗi Học Liên Tiếp</div>
+            <div className="text-2xl sm:text-3xl font-black text-amber-400 font-space">{currentUser.streakDays}</div>
+            <div className="text-[10px] text-slate-500 mt-1">Ngày học đều đặn</div>
+          </div>
+
+          <div className="p-4 rounded-2xl cosmic-card border border-white/5">
+            <div className="text-xs text-slate-400 mb-1">Thời Gian Học</div>
+            <div className="text-2xl sm:text-3xl font-black text-cyan-300 font-space">
+              {Math.floor(totalStudyMinutes / 60)}h {totalStudyMinutes % 60}m
+            </div>
+            <div className="text-[10px] text-slate-500 mt-1">{aiActivities} hoạt động hỏi AI đã ghi nhận</div>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Results by Subject from PostgreSQL */}
+      {!focusRoadmapOnly && subjectBreakdown.some((s: any) => s.attemptCount > 0) && (
+        <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4">
+          <h3 className="font-bold text-base text-white flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-cyan-400" />
+            Thống Kê Kết Quả Luyện Tập & Thi Theo Môn Học
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {subjectBreakdown
+              .filter((s: any) => s.attemptCount > 0)
+              .map((s: any) => {
+                const totalQ = s.totalCorrect + s.totalWrong + s.totalUnanswered;
+                const acc = totalQ > 0 ? Math.round((s.totalCorrect / totalQ) * 100) : 0;
+                return (
+                  <div key={s.subjectId} className="p-4 rounded-xl bg-[#090d20] border border-white/5 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-white">{s.subjectName}</span>
+                      <span className="text-cyan-300 font-mono font-bold">{s.attemptCount} lượt làm</span>
+                    </div>
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-2xl font-black text-cyan-400 font-space">
+                        {s.averageScore !== null ? Number(s.averageScore).toFixed(1) : '0.0'}đ
+                      </span>
+                      <span className="text-xs text-emerald-400 font-semibold">
+                        Đúng {s.totalCorrect}/{totalQ} câu ({acc}%)
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       {/* Target Scores Radar / Comparison (FR-PROG-06) */}
-      <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4">
-        <h3 className="font-bold text-base text-white flex items-center gap-2">
-          <Target className="w-4 h-4 text-cyan-400" />
-          Khoảng Cách So Với Điểm Mục Tiêu Đại Học (FR-PROG-06)
-        </h3>
+      {!focusRoadmapOnly && (
+        <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4">
+          <h3 className="font-bold text-base text-white flex items-center gap-2">
+            <Target className="w-4 h-4 text-cyan-400" />
+            Khoảng Cách So Với Điểm Mục Tiêu Đại Học
+          </h3>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Object.entries(currentUser.targetScores).map(([subId, targetScore]) => {
-            const sub = subjects.find(s => s.id === subId);
-            const subSubmissions = examSubmissions.filter(s => s.subjectId === subId);
-            const currentSubAvg =
-              subSubmissions.length > 0
-                ? Number((subSubmissions.reduce((a, b) => a + b.score, 0) / subSubmissions.length).toFixed(1))
-                : 7.0;
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {Object.entries(currentUser.targetScores).map(([subId, targetScore]) => {
+              const sub = subjects.find(s => s.id === subId);
+              const serverSub = subjectBreakdown.find(
+                (s: any) => (SUBJECT_CODE_TO_UI[s.subjectId] ?? s.subjectId.toLowerCase()) === subId
+              );
+              const subSubmissions = examSubmissions.filter(s => s.subjectId === subId);
+              const currentSubAvg =
+                serverSub && serverSub.averageScore !== null
+                  ? Number(Number(serverSub.averageScore).toFixed(1))
+                  : subSubmissions.length > 0
+                  ? Number((subSubmissions.reduce((a, b) => a + b.score, 0) / subSubmissions.length).toFixed(1))
+                  : 0.0;
 
-            const diff = Number((targetScore - currentSubAvg).toFixed(1));
-            const progressPct = Math.min(100, Math.round((currentSubAvg / targetScore) * 100));
+              const diff = Number((targetScore - currentSubAvg).toFixed(1));
+              const progressPct = targetScore > 0 ? Math.min(100, Math.round((currentSubAvg / targetScore) * 100)) : 0;
 
-            return (
-              <div key={subId} className="p-4 rounded-xl bg-[#090d20] border border-white/5 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-white">{sub?.name || subId.toUpperCase()}</span>
-                  <span className="text-cyan-300 font-bold font-mono">Mục tiêu: {targetScore}</span>
+              return (
+                <div key={subId} className="p-4 rounded-xl bg-[#090d20] border border-white/5 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-white">{sub?.name || subId.toUpperCase()}</span>
+                    <span className="text-cyan-300 font-bold font-mono">Mục tiêu: {targetScore}</span>
+                  </div>
+
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-2xl font-black text-slate-200 font-space">{currentSubAvg}</span>
+                    <span className={`text-xs font-semibold ${diff > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                      {diff > 0 ? `Còn thiếu ${diff}đ` : 'Đạt mục tiêu 🎉'}
+                    </span>
+                  </div>
+
+                  {/* Progress bar */}
+                  <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                    <div
+                      className="bg-gradient-to-r from-cyan-400 to-indigo-500 h-full rounded-full"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
                 </div>
-
-                <div className="flex items-baseline justify-between">
-                  <span className="text-2xl font-black text-slate-200 font-space">{currentSubAvg}</span>
-                  <span className={`text-xs font-semibold ${diff > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                    {diff > 0 ? `Còn thiếu ${diff}đ` : 'Đạt mục tiêu 🎉'}
-                  </span>
-                </div>
-
-                {/* Progress bar */}
-                <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                  <div
-                    className="bg-gradient-to-r from-cyan-400 to-indigo-500 h-full rounded-full"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
+
+      {!focusRoadmapOnly && Array.isArray(analyticsData?.timeline) && analyticsData.timeline.length > 0 && (
+        <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4" data-testid="progress-score-timeline">
+          <h3 className="font-bold text-base text-white flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-cyan-400" />
+            Điểm Theo Thời Gian
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+            {analyticsData.timeline.slice(-12).map((entry: any, index: number) => {
+              const score = entry.tong_diem === null ? 0 : Number(entry.tong_diem);
+              const date = entry.ngay_lam
+                ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit' }).format(new Date(entry.ngay_lam))
+                : `Bài ${index + 1}`;
+              return (
+                <div key={entry.ma_bai_lam || index} className="p-3 rounded-xl bg-[#090d20] border border-white/5">
+                  <div className="text-[10px] text-slate-500">{date}</div>
+                  <div className="mt-2 text-xl font-black text-cyan-300 font-space">{score.toFixed(1)}</div>
+                  <div className="mt-2 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-indigo-500"
+                      style={{ width: `${Math.min(100, Math.max(0, score * 10))}%` }}
+                    />
+                  </div>
+                  <div className="mt-1 text-[9px] text-slate-400 truncate">{entry.tieu_de || entry.ma_bai_lam}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Cognitive Level Breakdown from Analytics API */}
+      {!focusRoadmapOnly && Array.isArray(analyticsData?.cognitiveBreakdown) && analyticsData.cognitiveBreakdown.length > 0 && (
+        <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4">
+          <h3 className="font-bold text-base text-white flex items-center gap-2">
+            <AlertOctagon className="w-4 h-4 text-indigo-400" />
+            Độ Chính Xác Theo Cấp Độ Tư Duy (Nhận Biết • Thông Hiểu • Vận Dụng)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {analyticsData.cognitiveBreakdown.map((cb: any) => {
+              const label =
+                cb.level === 'biet'
+                  ? 'Nhận Biết'
+                  : cb.level === 'hieu'
+                  ? 'Thông Hiểu'
+                  : 'Vận Dụng';
+              return (
+                <div key={cb.level} className="p-4 rounded-xl bg-[#090d20] border border-white/5 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-200">{label}</span>
+                    <span className="text-cyan-300 font-mono">
+                      {cb.correctAnswered}/{cb.totalAnswered} câu đúng
+                    </span>
+                  </div>
+                  <div className="text-xl font-black text-emerald-400 font-space">{cb.accuracyPercent}%</div>
+                  <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                    <div
+                      className="bg-emerald-400 h-full rounded-full"
+                      style={{ width: `${Math.min(100, cb.accuracyPercent)}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Main Row: Mức Thành Thạo Chủ Đề (BR-PERS-01) + Lộ Trình Cá Nhân Hóa (FR-PERS-04) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -182,13 +406,13 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-base text-white flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-emerald-400" />
-              Mức Độ Thành Thạo Chủ Đề (BR-PERS-01)
+              Mức Độ Thành Thạo Chủ Đề
             </h3>
             <span className="text-xs text-slate-400">Đo lường thời gian thực</span>
           </div>
 
           <div className="space-y-3">
-            {weakTopics.map((wt, idx) => (
+            {displayTopics.map((wt: any, idx: number) => (
               <div key={idx} className="p-3.5 rounded-xl bg-[#090d20] border border-white/5 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
@@ -199,7 +423,7 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
                     className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${
                       wt.status === 'Yếu'
                         ? 'bg-rose-500/20 text-rose-300'
-                        : wt.status === 'Trung bình'
+                        : wt.status === 'Trung bình' || wt.status === 'Chưa đủ dữ liệu'
                         ? 'bg-amber-500/20 text-amber-300'
                         : 'bg-emerald-500/20 text-emerald-300'
                     }`}
@@ -214,7 +438,7 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
                     className={`h-full rounded-full ${
                       wt.status === 'Yếu'
                         ? 'bg-rose-500'
-                        : wt.status === 'Trung bình'
+                        : wt.status === 'Trung bình' || wt.status === 'Chưa đủ dữ liệu'
                         ? 'bg-amber-400'
                         : 'bg-emerald-400'
                     }`}

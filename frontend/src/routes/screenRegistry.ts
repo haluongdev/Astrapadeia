@@ -5,13 +5,13 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
   {
     id: 'home',
     screenNumber: '01',
-    title: 'Trang chủ Scholyx',
+    title: 'Trang chủ Astrapeidia',
     path: '/home',
     category: 'Trang chủ & Khởi đầu',
     description: 'Hero vũ trụ, đếm ngược ngày thi THPT 2026, KPI cá nhân, flashcard 3D và nhiệm vụ trong ngày.',
     iconName: 'Compass',
     allowedRoles: ['all'],
-    sourceScreens: 'Mọi màn hình (Logo, Navbar, Breadcrumbs)',
+    sourceScreens: 'Mọi màn hình (Logo, Navbar)',
     targetScreens: 'Khóa ôn (08), Luyện tập (10), Thi thử (13), AI (18), Tiến độ (16)',
     implementationStatus: 'Hoàn thành'
   },
@@ -47,7 +47,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     title: 'Kích hoạt OTP',
     path: '/auth/verify-otp',
     category: 'Xác thực & Tài khoản',
-    description: 'Xác thực mã OTP 6 số gửi qua Email/SMS với đồng hồ đếm lùi 10 phút (BR-ACC-04).',
+    description: 'Xác thực mã OTP 6 số gửi qua Email/SMS với đồng hồ đếm lùi 10 phút.',
     iconName: 'ShieldCheck',
     allowedRoles: ['guest', 'student'],
     sourceScreens: 'Đăng ký (03), Quên mật khẩu (05)',
@@ -155,7 +155,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     title: 'Kết quả luyện & sổ lỗi',
     path: '/practice/results',
     category: 'Luyện tập & Sổ lỗi',
-    description: 'Điểm số theo thang chuẩn, phân tích đúng/sai, lời giải chi tiết và sổ câu sai tự động thu thập (FR-PRAC-09).',
+    description: 'Điểm số theo thang chuẩn, phân tích đúng/sai, lời giải chi tiết và sổ câu sai tự động thu thập.',
     iconName: 'AlertOctagon',
     allowedRoles: ['student'],
     sourceScreens: 'Không gian luyện tập (11), Kết quả thi thử (15), Trang chủ (01), Navbar',
@@ -308,20 +308,20 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     title: 'Ma trận & cấu trúc đề thi',
     path: '/cms/matrix',
     category: 'Quản trị nội dung (QTND)',
-    description: 'Thiết lập ma trận nhận thức 4:3:3 theo Quyết định 764 và công cụ sinh đề tự động bằng AI từ ngân hàng câu hỏi.',
+    description: 'Thiết lập ma trận nhận thức 4:3:3 theo Quyết định 764 và công cụ sinh đề trắc nghiệm bằng AI từ ngân hàng câu hỏi.',
     iconName: 'Sparkles',
     allowedRoles: ['qtnd', 'qtv'],
     sourceScreens: 'Navbar (QTND), Ngân hàng câu hỏi (22)',
-    targetScreens: 'Xem trước đề thi (13), Chấm tự luận (24)',
+    targetScreens: 'Xem trước đề thi (13), Chấm lại câu trắc nghiệm (24)',
     implementationStatus: 'Hoàn thành'
   },
   {
     id: 'cms-grading',
     screenNumber: '24',
-    title: 'Chấm tự luận & chấm lại',
+    title: 'Chấm lại bài thi',
     path: '/cms/grading',
     category: 'Quản trị nội dung (QTND)',
-    description: 'Không gian chấm bài thi tự luận Ngữ văn/Toán, nhập điểm theo từng tiêu chí, nhận xét và lưu vết lịch sử chấm lại.',
+    description: 'Chấm lại điểm bài thi trắc nghiệm, lưu điểm cũ/mới, lý do và người thực hiện.',
     iconName: 'Edit3',
     allowedRoles: ['qtnd', 'qtv'],
     sourceScreens: 'Navbar (QTND)',
@@ -362,7 +362,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     title: 'Tổng quan & tài khoản',
     path: '/admin/overview',
     category: 'Quản trị hệ thống (QTV)',
-    description: 'Thống kê vận hành hệ thống, danh sách tài khoản người dùng, chức năng khóa/mở khóa bắt buộc nhập lý do (BR-ACC-03) và cấp VIP.',
+    description: 'Thống kê vận hành hệ thống, danh sách tài khoản người dùng, chức năng khóa/mở khóa bắt buộc nhập lý do và cấp VIP.',
     iconName: 'Users',
     allowedRoles: ['qtv'],
     sourceScreens: 'Navbar (QTV), Đăng nhập (02)',
@@ -407,8 +407,8 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     iconName: 'Network',
     badge: 'MAP',
     allowedRoles: ['all'],
-    sourceScreens: 'Mọi màn hình (Navbar, Breadcrumbs, Footer, Command Palette ⌘K)',
-    targetScreens: 'Tất cả 30 màn hình hệ thống Scholyx',
+    sourceScreens: 'Mọi màn hình (Navbar, Footer, Command Palette ⌘K)',
+    targetScreens: 'Tất cả 30 màn hình hệ thống Astrapeidia',
     implementationStatus: 'Hoàn thành'
   }
 ];
@@ -473,18 +473,18 @@ export function canAccessScreen(
     return {
       allowed: false,
       reason: 'not_logged_in',
-      message: 'Tính năng này yêu cầu đăng nhập hoặc đăng ký tài khoản SCHOLYX để sử dụng và lưu tiến trình.',
+      message: 'Tính năng này yêu cầu đăng nhập hoặc đăng ký tài khoản ASTRAPEIDIA để sử dụng và lưu tiến trình.',
       requiredRoles: meta.allowedRoles
     };
   }
 
   // 3. Role authorization check: user's role must be listed in allowedRoles
   if (!meta.allowedRoles.includes(user.role as any)) {
-    let msg = 'Bạn không có quyền truy cập màn hình này theo chính sách phân quyền BR-RBAC-02.';
+    let msg = 'Bạn không có quyền truy cập màn hình này theo chính sách phân quyền.';
     if (user.role === 'qtnd') {
       msg = 'Tài khoản Quản Trị Nội Dung (QTND) chỉ có quyền biên soạn và kiểm duyệt học liệu, không có quyền quản trị hệ thống hay làm bài thi của học sinh.';
     } else if (user.role === 'student') {
-      msg = 'Tài khoản Học sinh không có quyền truy cập không gian Quản trị theo quy định phân quyền BR-RBAC-02.';
+      msg = 'Tài khoản Học sinh không có quyền truy cập không gian Quản trị theo quy định phân quyền.';
     } else if (user.role === 'qtv') {
       msg = 'Màn hình này không nằm trong phạm vi chức năng quản trị hệ thống của QTV theo phân quyền SRS.';
     }
@@ -514,5 +514,3 @@ export function canAccessScreen(
   // 5. Authorized
   return { allowed: true, message: `Khả dụng cho vai trò ${user.role}` };
 }
-
-

@@ -1,163 +1,423 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from "react";
+import { RichLessonContent } from "./common/RichLessonContent";
 import {
   Layers,
   Calendar,
   Sparkles,
   BookOpen,
-  ArrowRight,
-  Download,
   Target,
   Clock,
-  Compass,
   CheckCircle2,
-  FileText
-} from 'lucide-react';
-import { useApp } from '../context/AppContext';
-import { ACADEMIC_CONFIG, getUpcomingMilestones, BRAND_CONFIG } from '../config/examConfig';
+  FileText,
+} from "lucide-react";
+import { useApp } from "../context/AppContext";
+import {
+  learningApi,
+  type ApiExam,
+  type ApiQuestion,
+  type ApiTopic,
+} from "../services/learningApi";
+import { CosmicCountdown } from "./CosmicCountdown";
+import {
+  buildPersonalMilestones,
+  dbSubjectId,
+  filterItemsByTargetSubjects,
+  getTargetSubjectIds,
+} from "../utils/comprehensiveReview";
 
 export const ComprehensiveReview: React.FC = () => {
-  const { subjects, currentUser, setActiveNavTab } = useApp();
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('toan');
+  const { subjects, chapters, questions, exams, currentUser, navigateTo } =
+    useApp();
+  const targetSubjects = useMemo(
+    () => getTargetSubjectIds(subjects, currentUser.targetSubjects),
+    [subjects, currentUser.targetSubjects],
+  );
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>(
+    targetSubjects[0]?.id ?? subjects[0]?.id ?? "toan",
+  );
+  const [serverTopics, setServerTopics] = useState<ApiTopic[]>([]);
+  const [serverQuestions, setServerQuestions] = useState<ApiQuestion[]>([]);
+  const [serverExams, setServerExams] = useState<ApiExam[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const milestones = getUpcomingMilestones();
+  useEffect(() => {
+    if (!targetSubjects.some((subject) => subject.id === selectedSubjectId)) {
+      setSelectedSubjectId(targetSubjects[0]?.id ?? subjects[0]?.id ?? "toan");
+    }
+  }, [targetSubjects, selectedSubjectId, subjects]);
+
+  useEffect(() => {
+    let active = true;
+    const dbIds = targetSubjects.map((subject) => dbSubjectId(subject.id));
+    setIsLoading(true);
+    Promise.all(
+      dbIds.map(async (subjectId) => {
+        const [catalog, questionRes, examRes] = await Promise.all([
+          learningApi.getCatalog({ grade: currentUser.grade, subjectId }),
+          learningApi.listQuestions({
+            subjectId,
+            limit: 8,
+            includeAnswers: false,
+          }),
+          learningApi.listExams({ subjectId, page: 1, pageSize: 8 }),
+        ]);
+        return {
+          topics: catalog.topics,
+          questions: questionRes.items,
+          exams: examRes.items,
+        };
+      }),
+    )
+      .then((results) => {
+        if (!active) return;
+        setServerTopics(results.flatMap((result) => result.topics));
+        setServerQuestions(results.flatMap((result) => result.questions));
+        setServerExams(results.flatMap((result) => result.exams));
+      })
+      .catch(() => {
+        if (!active) return;
+        setServerTopics([]);
+        setServerQuestions([]);
+        setServerExams([]);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [targetSubjects, currentUser.grade]);
+
+  const targetSubjectIds = targetSubjects.map((subject) => subject.id);
+  const milestones = buildPersonalMilestones(
+    currentUser.examDate || "2027-06-25",
+    new Date(),
+  );
+
+  const topics = serverTopics.length
+    ? filterItemsByTargetSubjects(
+        serverTopics,
+        targetSubjectIds,
+        (topic) => topic.ma_mon,
+      )
+    : filterItemsByTargetSubjects(chapters, targetSubjectIds, (chapter) =>
+        dbSubjectId(chapter.subjectId),
+      );
+  const selectedTopics = topics.filter((topic) => {
+    if ("ma_mon" in topic)
+      return (
+        dbSubjectId(topic.ma_mon) === selectedSubjectId ||
+        topic.ma_mon === dbSubjectId(selectedSubjectId)
+      );
+    return "subjectId" in topic && topic.subjectId === selectedSubjectId;
+  });
+
+  const selectedQuestions = (() => {
+    const apiQuestions = filterItemsByTargetSubjects(
+      serverQuestions,
+      targetSubjectIds,
+      (question) => question.ma_mon,
+    ).filter((question) => question.ma_mon === dbSubjectId(selectedSubjectId));
+    if (apiQuestions.length) return apiQuestions;
+    return filterItemsByTargetSubjects(
+      questions,
+      targetSubjectIds,
+      (question) => dbSubjectId(question.subjectId),
+    )
+      .filter((question) => question.subjectId === selectedSubjectId)
+      .slice(0, 6);
+  })();
+
+  const selectedExams = (() => {
+    const apiExams = filterItemsByTargetSubjects(
+      serverExams,
+      targetSubjectIds,
+      (exam) => exam.ma_mon,
+    ).filter((exam) => exam.ma_mon === dbSubjectId(selectedSubjectId));
+    if (apiExams.length) return apiExams;
+    return filterItemsByTargetSubjects(exams, targetSubjectIds, (exam) =>
+      dbSubjectId(exam.subjectId),
+    )
+      .filter((exam) => exam.subjectId === selectedSubjectId)
+      .slice(0, 6);
+  })();
+
+  const selectedSubject = targetSubjects.find(
+    (subject) => subject.id === selectedSubjectId,
+  );
+  const targetScore = currentUser.targetScores?.[selectedSubjectId];
 
   return (
-    <div className="space-y-6 pb-16">
-      {/* Header */}
+    <div className="space-y-6 pb-16" data-testid="comprehensive-review">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl cosmic-card border border-indigo-500/25">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
             <Layers className="w-4 h-4" />
-            <span>Chuyên Đề Ôn Tập Tổng Hợp ({BRAND_CONFIG.name} UNI)</span>
+            <span>Nội dung ôn tập theo mục tiêu cá nhân</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
-            Chuyên Đề Trọng Tâm & Lộ Trình Thi THPT {ACADEMIC_CONFIG.targetYear}
+            Ôn Tập Tổng Hợp Cho Thi Tốt Nghiệp
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Gắn kết nội dung ôn luyện bám sát ngày thi và mục tiêu điểm số đại học (Năm học {ACADEMIC_CONFIG.academicYear})
+          <p className="text-xs text-slate-400 mt-1">
+            {targetSubjects.length
+              ? `Tổ hợp mục tiêu: ${targetSubjects.map((subject) => subject.name).join(", ")}`
+              : "Chưa chọn môn mục tiêu; vui lòng cập nhật hồ sơ mục tiêu."}
           </p>
         </div>
+        {targetSubjects.length > 0 && (
+          <button
+            onClick={() => navigateTo("onboarding")}
+            className="px-4 py-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-cyan-300 text-xs font-bold"
+          >
+            Chỉnh mục tiêu
+          </button>
+        )}
       </div>
 
-      {/* Target Milestone Calendar (FR-UNI-03) */}
+      <CosmicCountdown
+        targetDateStr={
+          currentUser.examDate ? `${currentUser.examDate}T07:30:00` : undefined
+        }
+        targetYear={
+          currentUser.examDate
+            ? Number(currentUser.examDate.slice(0, 4))
+            : undefined
+        }
+        targetFormattedDate={
+          currentUser.examDate
+            ? new Intl.DateTimeFormat("vi-VN", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric",
+              }).format(new Date(`${currentUser.examDate}T07:30:00`))
+            : undefined
+        }
+      />
+
       <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h3 className="font-bold text-base text-white flex items-center gap-2">
             <Calendar className="w-4 h-4 text-cyan-400" />
-            Mốc Thời Gian Tuyển Sinh & Thi THPT {ACADEMIC_CONFIG.targetYear}
+            Mốc thời gian ôn thi cá nhân
           </h3>
-          <span className="text-[11px] text-amber-300/80 bg-amber-400/10 px-2 py-0.5 rounded border border-amber-400/20">
-            {ACADEMIC_CONFIG.officialDisclaimer}
-          </span>
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          {milestones.map((m, i) => (
-            <div
-              key={i}
-              className={`p-4 rounded-xl border flex flex-col justify-between ${
-                m.isGoal
-                  ? 'bg-gradient-to-br from-indigo-950/60 to-purple-950/60 border-indigo-500/50 shadow-lg shadow-indigo-500/20'
-                  : 'bg-[#090d20] border-white/5'
-              }`}
-            >
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-white/10 text-cyan-300">
-                    {m.badge}
-                  </span>
-                  <span className="text-xs font-mono font-bold text-amber-300">{m.date}</span>
+        {milestones.length ? (
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            {milestones.map((milestone) => (
+              <div
+                key={milestone.dateKey}
+                className={`p-4 rounded-xl border ${
+                  milestone.isGoal
+                    ? "bg-gradient-to-br from-indigo-950/60 to-purple-950/60 border-indigo-500/50"
+                    : "bg-[#090d20] border-white/5"
+                }`}
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-white/10 text-cyan-300">
+                  {milestone.badge}
+                </span>
+                <div className="text-xs font-mono font-bold text-amber-300 mt-2">
+                  {milestone.displayDate}
                 </div>
-                <h4 className="font-bold text-sm text-white mb-1">{m.title}</h4>
-                <p className="text-xs text-slate-400">{m.desc}</p>
+                <h4 className="font-bold text-sm text-white mt-1">
+                  {milestone.title}
+                </h4>
+                <p className="text-xs text-slate-400 mt-1">{milestone.desc}</p>
               </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-slate-400">
+            Ngày thi chưa hợp lệ. Vui lòng cập nhật mục tiêu.
+          </p>
+        )}
+      </div>
+
+      {targetSubjects.length > 0 && (
+        <>
+          <div
+            className="flex items-center gap-2 overflow-x-auto pb-2"
+            data-testid="target-subject-tabs"
+          >
+            {targetSubjects.map((subject) => (
+              <button
+                key={subject.id}
+                onClick={() => setSelectedSubjectId(subject.id)}
+                className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
+                  selectedSubjectId === subject.id
+                    ? "bg-indigo-600 text-white border-cyan-400/50"
+                    : "bg-[#0a0e22] text-slate-300 border-white/5 hover:text-white"
+                }`}
+                data-testid={`subject-${subject.id}`}
+              >
+                {subject.name}
+                {typeof currentUser.targetScores?.[subject.id] === "number"
+                  ? ` • mục tiêu ${currentUser.targetScores[subject.id]}`
+                  : ""}
+              </button>
+            ))}
+          </div>
+
+          {isLoading && (
+            <div className="text-xs text-cyan-300">
+              Đang tải chuyên đề, câu hỏi và đề thi từ máy chủ...
             </div>
-          ))}
-        </div>
-      </div>
+          )}
 
-      {/* Subject Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-        {subjects.map(s => (
-          <button
-            key={s.id}
-            onClick={() => setSelectedSubjectId(s.id)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
-              selectedSubjectId === s.id
-                ? 'bg-indigo-600 text-white border-cyan-400/50 shadow-md shadow-indigo-600/30'
-                : 'bg-[#0a0e22] text-slate-300 border-white/5 hover:text-white'
-            }`}
-          >
-            {s.name}
-          </button>
-        ))}
-      </div>
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
+            <section
+              className="p-5 rounded-2xl cosmic-card border border-white/5"
+              data-testid="review-topics"
+            >
+              <h3 className="font-bold text-white flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-cyan-400" />
+                Chuyên đề trọng tâm — {selectedSubject?.name}
+              </h3>
+              {typeof targetScore === "number" && (
+                <p className="text-xs text-slate-400 mt-1">
+                  Mục tiêu điểm: {targetScore}
+                </p>
+              )}
+              <div className="mt-4 space-y-2">
+                {selectedTopics.slice(0, 8).map((topic) => (
+                  <div
+                    key={"ma_chu_de" in topic ? topic.ma_chu_de : topic.id}
+                    className="p-3 rounded-xl bg-[#090d20] border border-white/5"
+                  >
+                    <div className="text-sm font-semibold text-slate-100">
+                      {"ten_chu_de" in topic ? topic.ten_chu_de : topic.title}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      {"la_trong_tam" in topic && topic.la_trong_tam
+                        ? "Chuyên đề trọng tâm"
+                        : "Chuyên đề môn tự chọn"}
+                    </div>
+                  </div>
+                ))}
+                {!selectedTopics.length && (
+                  <p className="text-xs text-slate-400">
+                    Chưa có chuyên đề cho môn này.
+                  </p>
+                )}
+              </div>
+            </section>
 
-      {/* Focus Cheat Sheets & Summary Guides */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4">
-          <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div>
-            <h4 className="font-bold text-base text-white mb-1">
-              Sổ Tay Công Thức Vàng
-            </h4>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Tổng hợp toàn bộ công thức cốt lõi lớp 10, 11 và 12 phục vụ xử lý nhanh câu trắc nghiệm.
-            </p>
-          </div>
-          <button
-            onClick={() => setActiveNavTab('lessons')}
-            className="w-full py-2.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/50 text-cyan-300 text-xs font-bold border border-cyan-500/30 transition flex items-center justify-center gap-1.5"
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Mở Bảng Công Thức</span>
-          </button>
-        </div>
+            <section
+              className="p-5 rounded-2xl cosmic-card border border-white/5"
+              data-testid="review-questions"
+            >
+              <h3 className="font-bold text-white flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                Câu hỏi phù hợp mục tiêu
+              </h3>
+              <div className="mt-4 space-y-2">
+                {selectedQuestions.slice(0, 6).map((question) => (
+                  <button
+                    key={
+                      "ma_cau_hoi" in question
+                        ? question.ma_cau_hoi
+                        : question.id
+                    }
+                    onClick={() =>
+                      navigateTo("practice-setup", {
+                        subjectId: selectedSubjectId,
+                      })
+                    }
+                    className="w-full text-left p-3 rounded-xl bg-[#090d20] border border-white/5 hover:border-cyan-500/30"
+                  >
+                    <div className="text-xs text-slate-100 line-clamp-2">
+                      <RichLessonContent
+                        mode="inline"
+                        content={
+                          "noi_dung" in question
+                            ? question.noi_dung
+                            : question.content
+                        }
+                      />
+                    </div>
+                    <div className="text-[10px] text-cyan-300 mt-1 uppercase">
+                      {"muc_do" in question ? question.muc_do : question.level}
+                    </div>
+                  </button>
+                ))}
+                {!selectedQuestions.length && (
+                  <p className="text-xs text-slate-400">
+                    Chưa có câu hỏi phù hợp cho môn này.
+                  </p>
+                )}
+              </div>
+            </section>
 
-        <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4">
-          <div className="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
-            <Target className="w-5 h-5" />
+            <section
+              className="p-5 rounded-2xl cosmic-card border border-white/5"
+              data-testid="review-exams"
+            >
+              <h3 className="font-bold text-white flex items-center gap-2">
+                <FileText className="w-4 h-4 text-purple-400" />
+                Đề thi theo môn mục tiêu
+              </h3>
+              <div className="mt-4 space-y-2">
+                {selectedExams.slice(0, 6).map((exam) => (
+                  <button
+                    key={"ma_de" in exam ? exam.ma_de : exam.id}
+                    onClick={() =>
+                      navigateTo("exam-catalog", {
+                        subjectId: selectedSubjectId,
+                      })
+                    }
+                    className="w-full text-left p-3 rounded-xl bg-[#090d20] border border-white/5 hover:border-purple-500/30"
+                  >
+                    <div className="text-xs font-semibold text-slate-100">
+                      {"tieu_de" in exam ? exam.tieu_de : exam.title}
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-1 flex items-center gap-2">
+                      <Clock className="w-3 h-3" />
+                      {"thoi_gian_phut" in exam
+                        ? `${exam.thoi_gian_phut} phút`
+                        : `${exam.durationMinutes} phút`}
+                    </div>
+                  </button>
+                ))}
+                {!selectedExams.length && (
+                  <p className="text-xs text-slate-400">
+                    Chưa có đề thi cho môn này.
+                  </p>
+                )}
+              </div>
+            </section>
           </div>
-          <div>
-            <h4 className="font-bold text-base text-white mb-1">
-              Bộ Đề Trọng Tâm Chống Sai Ngu
-            </h4>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Tuyển tập 100 bẫy lý thuyết phổ biến nhất thường xuất hiện trong đề thi tốt nghiệp THPT.
-            </p>
-          </div>
-          <button
-            onClick={() => setActiveNavTab('practice')}
-            className="w-full py-2.5 rounded-xl bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 text-xs font-bold border border-purple-500/30 transition flex items-center justify-center gap-1.5"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Luyện Trọng Điểm</span>
-          </button>
-        </div>
 
-        <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-            <Compass className="w-5 h-5" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <button
+              onClick={() =>
+                navigateTo("practice-setup", { subjectId: selectedSubjectId })
+              }
+              className="p-5 rounded-2xl cosmic-card border border-cyan-500/20 text-left"
+            >
+              <BookOpen className="w-5 h-5 text-cyan-400" />
+              <h3 className="font-bold text-white mt-2">
+                Luyện chuyên đề đã chọn
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                Mở thiết lập luyện tập với môn mục tiêu hiện tại.
+              </p>
+            </button>
+            <button
+              onClick={() =>
+                navigateTo("exam-catalog", { subjectId: selectedSubjectId })
+              }
+              className="p-5 rounded-2xl cosmic-card border border-purple-500/20 text-left"
+            >
+              <Target className="w-5 h-5 text-purple-400" />
+              <h3 className="font-bold text-white mt-2">
+                Xem đề thi môn mục tiêu
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                Chuyển sang danh mục đề phù hợp tổ hợp đã chọn.
+              </p>
+            </button>
           </div>
-          <div>
-            <h4 className="font-bold text-base text-white mb-1">
-              Kỹ Thuật Sử Dụng Máy Tính Casio
-            </h4>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Bí quyết bấm máy tính giải hệ phương trình, tích phân, số phức và ma trận trong 30 giây.
-            </p>
-          </div>
-          <button
-            onClick={() => setActiveNavTab('ai')}
-            className="w-full py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-bold border border-amber-500/30 transition flex items-center justify-center gap-1.5"
-          >
-            <span>Hỏi Mẹo Casio Với AI</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 };
