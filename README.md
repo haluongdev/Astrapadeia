@@ -1,8 +1,6 @@
 # Astrapeidia — Hệ thống học tập và ôn luyện THPT
 
-Scholyx là nền tảng học tập và ôn thi dành cho học sinh trung học phổ thông. Hệ thống cung cấp danh mục khóa học, môn học và chủ đề; bài giảng; ngân hàng câu hỏi; luyện tập; thi thử; chấm điểm; theo dõi tiến độ; học tập cá nhân hóa; trợ lý AI; cùng các công cụ quản trị nội dung, tài khoản và gói PRE.
-
-Tên **Astrapeidia** xuất hiện trong frontend/branding. Tên kỹ thuật của dự án, backend, cơ sở dữ liệu và cấu hình vẫn là **Scholyx**.
+Astrapeidia là nền tảng học tập và ôn thi dành cho học sinh trung học phổ thông. Hệ thống cung cấp danh mục khóa học, môn học và chủ đề; bài giảng; ngân hàng câu hỏi; luyện tập; thi thử; chấm điểm; theo dõi tiến độ; học tập cá nhân hóa; trợ lý AI; cùng các công cụ quản trị nội dung, tài khoản và gói PRE.
 
 Tài liệu này mô tả hệ thống theo implementation hiện có trong source code. Đây là tài liệu tham chiếu cho người phát triển, triển khai và vận hành; không phải nhật ký nâng cấp hay báo cáo tiến độ.
 
