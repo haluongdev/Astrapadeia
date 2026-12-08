@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\Admin\Services;
 
+use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Modules\Admin\Repositories\AccountLinkRepository;
 use Scholyx\Modules\Auth\Repositories\SessionRepository;
@@ -70,7 +71,7 @@ final class InvitationService
      */
     public function requestReset(string $actorId, string $accountId): array
     {
-        if (!Guards::isUuid($accountId)) {
+        if (!ScholyxFormat::matches($accountId, ScholyxFormat::UUID)) {
             throw new BadRequestException('ID không hợp lệ');
         }
 
@@ -106,7 +107,7 @@ final class InvitationService
         $agreePrivacy = ($body['agreePrivacy'] ?? null) === true;
 
         if (
-            !Guards::isHexToken64($token)
+            !ScholyxFormat::matches($token, ScholyxFormat::HEX_TOKEN)
             || !in_array($purpose, self::LINK_PURPOSES, true)
             || !is_string($password)
             || strlen($password) < 8
@@ -167,8 +168,8 @@ final class InvitationService
 
     private function assertMailConfigured(): void
     {
-        $resendKey = Env::get('RESEND_API_KEY', '') ?? '';
-        $mailFrom = Env::get('SCHOLYX_MAIL_FROM', '') ?? '';
+        $resendKey = (string) config('services.resend.key');
+        $mailFrom = (string) config('services.resend.from');
         if ($resendKey === '' || $mailFrom === '') {
             throw new BadRequestException('Chưa cấu hình dịch vụ email. Cần RESEND_API_KEY và SCHOLYX_MAIL_FROM trong backend/.env.');
         }
@@ -176,8 +177,8 @@ final class InvitationService
 
     private function sendEmail(string $to, string $subject, string $text): void
     {
-        $resendKey = Env::get('RESEND_API_KEY', '') ?? '';
-        $mailFrom = Env::get('SCHOLYX_MAIL_FROM', '') ?? '';
+        $resendKey = (string) config('services.resend.key');
+        $mailFrom = (string) config('services.resend.from');
 
         if (!function_exists('curl_init')) {
             throw new BadRequestException('Nhà cung cấp email từ chối gửi. Không có thay đổi tài khoản.');

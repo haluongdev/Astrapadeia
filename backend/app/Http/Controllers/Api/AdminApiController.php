@@ -4,98 +4,73 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Scholyx\Modules\Admin\Controllers\AdminController;
 
 final class AdminApiController
 {
-    public function __construct(private readonly AdminController $controller = new AdminController())
+    public function __construct(private readonly AdminController $controller)
     {
     }
 
-    public function listAccounts(Request $request): Response
+    public function listAccounts(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->listAccounts(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->listAccounts($request);
     }
 
-    public function recentAudit(Request $request): Response
+    public function recentAudit(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->recentAudit(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->recentAudit($request);
     }
 
-    public function requestReset(Request $request): Response
+    public function requestReset(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->requestReset(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->requestReset($request);
     }
 
-    public function manageAccount(Request $request): Response
+    public function manageAccount(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->manageAccount(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->manageAccount($request);
     }
 
-    public function inviteInternal(Request $request): Response
+    public function inviteInternal(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->inviteInternal(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->inviteInternal($request);
     }
 
-    public function rbacOverview(Request $request): Response
+    public function rbacOverview(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->rbacOverview(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->rbacOverview($request);
     }
 
-    public function rbacEffective(Request $request): Response
+    public function rbacEffective(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->rbacEffective(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->rbacEffective($request);
     }
 
-    public function createRole(Request $request): Response
+    public function createRole(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->createRole(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->createRole($request);
     }
 
-    public function updateRole(Request $request): Response
+    public function updateRole(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->updateRole(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->updateRole($request);
     }
 
-    public function deleteRole(Request $request): Response
+    public function deleteRole(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->deleteRole(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->deleteRole($request);
     }
 
-    public function setPermissions(Request $request): Response
+    public function setPermissions(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->setPermissions(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->setPermissions($request);
     }
 
-    public function changeAccountRole(Request $request): Response
+    public function changeAccountRole(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->changeAccountRole(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->changeAccountRole($request);
     }
 }

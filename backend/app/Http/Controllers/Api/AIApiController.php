@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
+use App\Http\Support\ScholyxRequestInput;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Scholyx\Modules\AI\Controllers\AIController;
 use Scholyx\Modules\AI\Services\AIService;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -19,88 +19,24 @@ final class AIApiController
     ) {
     }
 
-    public function status(Request $request): Response
+    public function status(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->status(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->status($request);
     }
 
-    public function history(Request $request): Response
+    public function history(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->history(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->history($request);
     }
 
-    public function chat(Request $request): Response
+    public function chat(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->chat(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->chat($request);
     }
 
-    public function feedback(Request $request): Response
+    public function feedback(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->feedback(ScholyxHttpBridge::toDomainRequest($request))
-        );
-    }
-
-    public function listRagDocuments(Request $request): Response
-    {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->listRagDocuments(ScholyxHttpBridge::toDomainRequest($request))
-        );
-    }
-
-    public function saveRagDocument(Request $request): Response
-    {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->saveRagDocument(ScholyxHttpBridge::toDomainRequest($request))
-        );
-    }
-
-    public function updateRagDocumentStatus(Request $request): Response
-    {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->updateRagDocumentStatus(ScholyxHttpBridge::toDomainRequest($request))
-        );
-    }
-
-    public function indexRagDocument(Request $request): Response
-    {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->indexRagDocument(ScholyxHttpBridge::toDomainRequest($request))
-        );
-    }
-
-    public function generateDraftQuestions(Request $request): Response
-    {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->generateDraftQuestions(ScholyxHttpBridge::toDomainRequest($request))
-        );
-    }
-
-    public function listDraftQuestions(Request $request): Response
-    {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->listDraftQuestions(ScholyxHttpBridge::toDomainRequest($request))
-        );
-    }
-
-    public function approveDraftQuestion(Request $request): Response
-    {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->approveDraftQuestion(ScholyxHttpBridge::toDomainRequest($request))
-        );
-    }
-
-    public function rejectDraftQuestion(Request $request): Response
-    {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->rejectDraftQuestion(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->feedback($request);
     }
 
     /**
@@ -109,8 +45,7 @@ final class AIApiController
      */
     public function streamChat(Request $request): StreamedResponse
     {
-        $domainReq = ScholyxHttpBridge::toDomainRequest($request);
-        $result = $this->service->chat($domainReq->actorId(), $domainReq->body);
+        $result = $this->service->chat(ScholyxRequestInput::actorId($request), ScholyxRequestInput::body($request));
 
         return new StreamedResponse(static function () use ($result): void {
             $reply = (string)($result['reply'] ?? '');

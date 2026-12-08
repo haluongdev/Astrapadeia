@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { CmsDatabasePanel } from './CmsDatabasePanel';
 import {
   Settings,
@@ -21,7 +21,6 @@ import {
   Filter
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { aiApi, AIDraftQuestion, ServerRagDocument } from '../services/aiApi';
 import { Question, Lesson, Exam, RAGDocument, QuestionType, CognitiveLevel, ContentAccessTier } from '../types';
 
 interface ContentAdminModuleProps {
@@ -30,7 +29,6 @@ interface ContentAdminModuleProps {
 
 export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialTab = 'questions' }) => {
   const {
-    currentUser,
     subjects,
     lessons,
     questions,
@@ -84,124 +82,9 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
   const [ragTitle, setRagTitle] = useState<string>('');
   const [ragSource, setRagSource] = useState<string>('');
   const [ragContent, setRagContent] = useState<string>('');
-  const [serverRagDocs, setServerRagDocs] = useState<ServerRagDocument[]>([]);
-  const [indexingDocId, setIndexingDocId] = useState<string | null>(null);
-
-  // AI Draft Question Generation state (Quy trình 7: sinh nháp -> QTND duyệt)
-  const [aiGenDocId, setAiGenDocId] = useState<string>('');
-  const [aiGenFormat, setAiGenFormat] = useState<'nhieu_lua_chon' | 'dung_sai' | 'tra_loi_ngan' | 'mixed'>('mixed');
-  const [aiGenLevel, setAiGenLevel] = useState<'biet' | 'hieu' | 'van_dung'>('hieu');
-  const [aiGenCount, setAiGenCount] = useState<number>(3);
-  const [isGeneratingDrafts, setIsGeneratingDrafts] = useState<boolean>(false);
-  const [draftQuestions, setDraftQuestions] = useState<AIDraftQuestion[]>([]);
 
   // Essay grading state
   const [cmsNotice, setCmsNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (currentUser.id === 'guest') return;
-    let active = true;
-    void aiApi.listRagDocuments().then((res) => {
-      if (!active) return;
-      const items = Array.isArray(res.items) ? res.items : [];
-      setServerRagDocs(items);
-      const firstApproved = items.find(d => d.da_duyet && d.trang_thai === 'approved') || items[0];
-      if (firstApproved) setAiGenDocId(prev => prev || firstApproved.ma_tai_lieu);
-    }).catch(() => {});
-    void aiApi.listDraftQuestions().then((res) => {
-      if (active && Array.isArray(res.items)) setDraftQuestions(res.items);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [currentUser.id]);
-
-  const handleIndexRagDoc = async (docId: string) => {
-    if (currentUser.id === 'guest') {
-      showToast('Chế độ demo: cần đăng nhập QTND để lập chỉ mục vector trên PostgreSQL.');
-      return;
-    }
-    setIndexingDocId(docId);
-    try {
-      const res = await aiApi.indexRagDocument(docId);
-      setServerRagDocs(prev => prev.map(d => d.ma_tai_lieu === docId ? { ...d, so_doan: res.so_doan } : d));
-      showToast(`Đã lập chỉ mục ${res.so_doan} đoạn cho tài liệu ${docId} (${res.engine}).`);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Lỗi lập chỉ mục tài liệu RAG');
-    } finally {
-      setIndexingDocId(null);
-    }
-  };
-
-  const handleGenerateDraftQuestions = async () => {
-    const targetDocId = aiGenDocId || serverRagDocs[0]?.ma_tai_lieu || ragDocs[0]?.id || '';
-    if (!targetDocId) {
-      showToast('Chưa có tài liệu RAG nguồn. Hãy tải lên hoặc duyệt một tài liệu trước.');
-      return;
-    }
-    if (currentUser.id === 'guest') {
-      showToast('Chức năng AI sinh câu hỏi nháp cần kết nối Backend & AI Service (đăng nhập tài khoản QTND).');
-      return;
-    }
-    setIsGeneratingDrafts(true);
-    try {
-      const res = await aiApi.generateDraftQuestions({
-        ma_tai_lieu: targetDocId,
-        so_cau: aiGenCount,
-        dinh_dang_cau: aiGenFormat,
-        muc_do: aiGenLevel,
-      });
-      setDraftQuestions(prev => [...res.questions, ...prev]);
-      showToast(`AI đã sinh ${res.generatedCount} câu hỏi NHÁP (${res.engine}). Vui lòng kiểm duyệt trước khi xuất bản!`);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Không thể sinh câu hỏi nháp từ AI');
-    } finally {
-      setIsGeneratingDrafts(false);
-    }
-  };
-
-  const handleApproveDraft = async (draft: AIDraftQuestion) => {
-    try {
-      await aiApi.approveDraftQuestion(draft.ma_cau_hoi);
-      setDraftQuestions(prev => prev.filter(d => d.ma_cau_hoi !== draft.ma_cau_hoi));
-      const mappedType: QuestionType =
-        draft.dinh_dang_cau === 'dung_sai' ? 'true_false'
-          : draft.dinh_dang_cau === 'tra_loi_ngan' ? 'short_answer'
-            : 'choice';
-      const mappedLevel: CognitiveLevel =
-        draft.muc_do === 'biet' ? 'nhan_biet'
-          : draft.muc_do === 'van_dung' ? 'van_dung'
-            : 'thong_hieu';
-      addOrUpdateQuestion({
-        id: draft.ma_cau_hoi,
-        subjectId: (draft.ma_mon || 'toan').toLowerCase(),
-        grade: 12,
-        chapterId: draft.ma_chu_de,
-        topic: draft.ten_chu_de || draft.ma_chu_de,
-        type: mappedType,
-        level: mappedLevel,
-        content: draft.noi_dung,
-        options: Array.isArray(draft.du_lieu_cau_hoi?.phuong_an) ? draft.du_lieu_cau_hoi.phuong_an : undefined,
-        correctOptionIndex: typeof draft.dap_an_dung?.index === 'number' ? draft.dap_an_dung.index : undefined,
-        shortAnswer: draft.dap_an_dung?.gia_tri ? String(draft.dap_an_dung.gia_tri) : undefined,
-        explanation: draft.loi_giai || 'Đã duyệt bởi QTND.',
-        accessTier: 'free',
-        status: 'published',
-        points: mappedType === 'true_false' ? 1.0 : mappedType === 'short_answer' ? 0.5 : 0.25,
-      });
-      showToast(`Đã phê duyệt câu hỏi ${draft.ma_cau_hoi} vào ngân hàng chính thức!`);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Lỗi phê duyệt câu hỏi nháp');
-    }
-  };
-
-  const handleRejectDraft = async (questionId: string) => {
-    try {
-      await aiApi.rejectDraftQuestion(questionId);
-      setDraftQuestions(prev => prev.filter(d => d.ma_cau_hoi !== questionId));
-      showToast(`Đã từ chối và xóa câu hỏi nháp ${questionId}.`);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Lỗi xóa câu hỏi nháp');
-    }
-  };
 
   const showToast = (msg: string) => {
     setCmsNotice(msg);
@@ -562,122 +445,19 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
             </div>
           </div>
 
-          {/* List of generated exams + AI Draft Question Generator */}
-          <div className="space-y-6">
-            <div className="p-6 rounded-2xl cosmic-card border border-cyan-500/25 space-y-4">
-              <h3 className="font-bold text-base text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-cyan-400" />
-                AI Sinh Câu Hỏi 3 Dạng Thức Từ Tài Liệu RAG (Chờ Duyệt)
-              </h3>
-              <p className="text-xs text-slate-400">
-                Câu hỏi do AI sinh ra luôn ở trạng thái <strong>Nháp (chưa duyệt)</strong>. QTND kiểm tra đáp án và nhấn Phê duyệt để đưa vào ngân hàng chính thức.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div>
-                  <label className="text-slate-300 block mb-1">Tài liệu RAG nguồn:</label>
-                  <select
-                    value={aiGenDocId}
-                    onChange={e => setAiGenDocId(e.target.value)}
-                    className="w-full p-2.5 rounded-xl bg-[#0a0e22] border border-white/10 text-white"
-                  >
-                    {(serverRagDocs.length > 0 ? serverRagDocs.map(d => ({ id: d.ma_tai_lieu, title: d.ten_tai_lieu })) : ragDocs.map(d => ({ id: d.id, title: d.title }))).map(doc => (
-                      <option key={doc.id} value={doc.id}>{doc.title}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-slate-300 block mb-1">Dạng thức câu hỏi (QĐ 764):</label>
-                  <select
-                    value={aiGenFormat}
-                    onChange={e => setAiGenFormat(e.target.value as any)}
-                    className="w-full p-2.5 rounded-xl bg-[#0a0e22] border border-white/10 text-white"
-                  >
-                    <option value="mixed">Hỗn hợp 3 dạng thức</option>
-                    <option value="nhieu_lua_chon">Phần I: Nhiều lựa chọn</option>
-                    <option value="dung_sai">Phần II: Đúng / Sai 4 ý</option>
-                    <option value="tra_loi_ngan">Phần III: Trả lời ngắn</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-slate-300 block mb-1">Mức độ tư duy:</label>
-                  <select
-                    value={aiGenLevel}
-                    onChange={e => setAiGenLevel(e.target.value as any)}
-                    className="w-full p-2.5 rounded-xl bg-[#0a0e22] border border-white/10 text-white"
-                  >
-                    <option value="biet">Nhận biết</option>
-                    <option value="hieu">Thông hiểu</option>
-                    <option value="van_dung">Vận dụng / Vận dụng cao</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-slate-300 block mb-1">Số câu sinh nháp (1-20):</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={aiGenCount}
-                    onChange={e => setAiGenCount(Math.max(1, Math.min(20, Number(e.target.value) || 3)))}
-                    className="w-full p-2.5 rounded-xl bg-[#0a0e22] border border-white/10 text-white"
-                  />
-                </div>
-              </div>
-              <button
-                onClick={handleGenerateDraftQuestions}
-                disabled={isGeneratingDrafts}
-                className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>{isGeneratingDrafts ? 'AI Đang Sinh Câu Hỏi Nháp...' : 'Sinh Câu Hỏi Nháp Bằng AI'}</span>
-              </button>
-
-              {draftQuestions.length > 0 && (
-                <div className="space-y-2.5 max-h-64 overflow-y-auto pt-2 border-t border-white/10">
-                  <div className="text-[11px] font-bold text-amber-300 uppercase">
-                    Hàng chờ kiểm duyệt ({draftQuestions.length} câu nháp)
+          {/* List of generated exams */}
+          <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4">
+            <h3 className="font-bold text-base text-white">Danh Sách Đề Đã Xuất Bản ({exams.length})</h3>
+            <div className="space-y-3">
+              {exams.map(e => (
+                <div key={e.id} className="p-3.5 rounded-xl bg-[#090d20] border border-white/5 text-xs space-y-1">
+                  <div className="flex items-center justify-between font-bold text-white">
+                    <span>{e.title}</span>
+                    <span className="font-mono text-cyan-400">{e.code}</span>
                   </div>
-                  {draftQuestions.map(dq => (
-                    <div key={dq.ma_cau_hoi} className="p-3 rounded-xl bg-[#090d20] border border-amber-500/20 text-xs space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] text-cyan-300">
-                          {dq.dinh_dang_cau} • {dq.muc_do}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => handleApproveDraft(dq)}
-                            className="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 font-semibold text-[11px]"
-                          >
-                            Phê duyệt
-                          </button>
-                          <button
-                            onClick={() => handleRejectDraft(dq.ma_cau_hoi)}
-                            className="px-2 py-1 rounded bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 font-semibold text-[11px]"
-                          >
-                            Từ chối
-                          </button>
-                        </div>
-                      </div>
-                      <p className="text-slate-200">{dq.noi_dung}</p>
-                      {dq.loi_giai && <p className="text-[11px] text-slate-400">Lời giải: {dq.loi_giai}</p>}
-                    </div>
-                  ))}
+                  <p className="text-slate-400 text-[11px] line-clamp-1">{e.description}</p>
                 </div>
-              )}
-            </div>
-
-            <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4">
-              <h3 className="font-bold text-base text-white">Danh Sách Đề Đã Xuất Bản ({exams.length})</h3>
-              <div className="space-y-3">
-                {exams.map(e => (
-                  <div key={e.id} className="p-3.5 rounded-xl bg-[#090d20] border border-white/5 text-xs space-y-1">
-                    <div className="flex items-center justify-between font-bold text-white">
-                      <span>{e.title}</span>
-                      <span className="font-mono text-cyan-400">{e.code}</span>
-                    </div>
-                    <p className="text-slate-400 text-[11px] line-clamp-1">{e.description}</p>
-                  </div>
-                ))}
-              </div>
+              ))}
             </div>
           </div>
         </div>
@@ -761,14 +541,6 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleIndexRagDoc(doc.id)}
-                      disabled={indexingDocId === doc.id}
-                      className="px-3 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 font-semibold flex items-center gap-1"
-                    >
-                      <RefreshCw className={`w-3 h-3 ${indexingDocId === doc.id ? 'animate-spin' : ''}`} />
-                      <span>{indexingDocId === doc.id ? 'Đang lập...' : 'Lập chỉ mục'}</span>
-                    </button>
                     {doc.status === 'approved' ? (
                       <button
                         onClick={() => toggleRAGDocStatus(doc.id, 'revoked')}

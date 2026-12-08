@@ -4,49 +4,38 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Illuminate\Http\JsonResponse;
 use Scholyx\Modules\Lesson\Controllers\LessonController;
 
 final class LessonApiController
 {
-    public function __construct(private readonly LessonController $controller = new LessonController())
+    public function __construct(private readonly LessonController $controller)
     {
     }
 
-    public function list(Request $request): Response
+    public function list(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->list(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->list($request);
     }
 
-    public function myProgress(Request $request): Response
+    public function myProgress(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->myProgress(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->myProgress($request);
     }
 
-    public function continueLearning(Request $request): Response
+    public function continueLearning(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->continueLearning(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->continueLearning($request);
     }
 
-    public function detail(Request $request): Response
+    public function detail(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->detail(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->detail($request);
     }
 
-    public function saveProgress(Request $request): Response
+    public function saveProgress(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->saveProgress(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->saveProgress($request);
     }
 }

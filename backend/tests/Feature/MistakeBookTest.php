@@ -30,7 +30,7 @@ final class MistakeBookTest extends TestCaseHelper
             'POST',
             '/api/practice/sessions',
             [],
-            ['subjectId' => 'toan', 'questionCount' => 3],
+            ['subjectId' => 'toan', 'format' => 'nhieu_lua_chon', 'questionCount' => 3],
             [],
             $this->user['cookies']
         );

@@ -19,10 +19,11 @@ return [
 
     'resend' => [
         'key' => env('RESEND_API_KEY', ''),
-        'from' => env('SCHOLYX_MAIL_FROM', 'noreply@scholyx.edu.vn'),
+        'from' => env('SCHOLYX_MAIL_FROM', ''),
     ],
 
     'payment' => [
+        'webhook_secret' => env('PAYMENT_WEBHOOK_SECRET', ''),
         'mode' => env('PAYMENT_MODE', 'simulation'), // simulation | production
         'payos' => [
             'client_id' => env('PAYOS_CLIENT_ID', ''),

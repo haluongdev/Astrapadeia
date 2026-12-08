@@ -217,9 +217,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onNavigate }
                 >
                   <div className="truncate">
                     <div>{s.name}</div>
-                    {s.isCompulsory && (
-                      <span className="text-[9px] text-amber-400 block font-normal">Bắt buộc</span>
-                    )}
                   </div>
                   {isSelected && <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
                 </button>

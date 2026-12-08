@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { RichLessonContent } from "./common/RichLessonContent";
 import {
   Award,
   Clock,
@@ -24,10 +25,16 @@ import {
   Trophy,
   BookOpen,
   ShieldCheck,
-  TrendingUp
-} from 'lucide-react';
-import { useApp } from '../context/AppContext';
-import { Question, CognitiveLevel, QuestionType, UserExamAnswer, ExamSubmission } from '../types';
+  TrendingUp,
+} from "lucide-react";
+import { useApp } from "../context/AppContext";
+import {
+  Question,
+  CognitiveLevel,
+  QuestionType,
+  UserExamAnswer,
+  ExamSubmission,
+} from "../types";
 import {
   learningApi,
   type ApiExam,
@@ -37,9 +44,9 @@ import {
   type ApiSubmissionResult,
   type ApiExamStatistics,
   type ApiExamLeaderboard,
-  type SubmittedAnswerPayload
-} from '../services/learningApi';
-import confetti from 'canvas-confetti';
+  type SubmittedAnswerPayload,
+} from "../services/learningApi";
+import confetti from "canvas-confetti";
 
 interface MockExamModuleProps {
   onOpenVIPModal: () => void;
@@ -47,63 +54,79 @@ interface MockExamModuleProps {
 }
 
 const SUBJECT_CODE_TO_UI: Record<string, string> = {
-  TOAN: 'toan',
-  TIENG_ANH: 'anh',
-  VAT_LI: 'ly',
-  HOA_HOC: 'hoa',
-  SINH_HOC: 'sinh',
-  LICH_SU: 'su',
-  DIA_LI: 'dia',
+  TOAN: "toan",
+  TIENG_ANH: "anh",
+  VAT_LI: "ly",
+  HOA_HOC: "hoa",
+  SINH_HOC: "sinh",
+  LICH_SU: "su",
+  DIA_LI: "dia",
 };
 
 const SUBJECT_CODE_LABELS: Record<string, string> = {
-  TOAN: 'Toán học',
-  TIENG_ANH: 'Tiếng Anh',
-  VAT_LI: 'Vật lí',
-  HOA_HOC: 'Hóa học',
-  SINH_HOC: 'Sinh học',
-  LICH_SU: 'Lịch sử',
-  DIA_LI: 'Địa lí',
+  TOAN: "Toán học",
+  TIENG_ANH: "Tiếng Anh",
+  VAT_LI: "Vật lí",
+  HOA_HOC: "Hóa học",
+  SINH_HOC: "Sinh học",
+  LICH_SU: "Lịch sử",
+  DIA_LI: "Địa lí",
 };
 
 const EXAM_TYPE_LABELS: Record<string, string> = {
-  thi_thu: 'Đề Thi Thử THPT',
-  luyen_de: 'Đề Luyện Tổng Hợp',
-  chuyen_de: 'Đề Chuyên Đề',
-  kiem_tra_dau_vao: 'Kiểm Tra Đầu Vào',
+  thi_thu: "Đề Thi Thử THPT",
+  luyen_de: "Đề Luyện Tổng Hợp",
+  chuyen_de: "Đề Chuyên Đề",
+  kiem_tra_dau_vao: "Kiểm Tra Đầu Vào",
 };
 
 const DIFFICULTY_LABELS: Record<string, { label: string; color: string }> = {
-  biet: { label: 'Nhận biết', color: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-  hieu: { label: 'Thông hiểu', color: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' },
-  van_dung: { label: 'Vận dụng', color: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
-  hon_hop: { label: 'Tổng hợp chuẩn Bộ GD&ĐT', color: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' },
+  biet: {
+    label: "Nhận biết",
+    color: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+  },
+  hieu: {
+    label: "Thông hiểu",
+    color: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
+  },
+  van_dung: {
+    label: "Vận dụng",
+    color: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  },
+  hon_hop: {
+    label: "Tổng hợp chuẩn Bộ GD&ĐT",
+    color: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+  },
 };
 
-function mapApiQuestionToUiQuestion(q: ApiQuestion): Question & { sectionId?: string; orderInExam?: number } {
+function mapApiQuestionToUiQuestion(
+  q: ApiQuestion,
+): Question & { sectionId?: string; orderInExam?: number } {
   const formatMap: Record<string, QuestionType> = {
-    nhieu_lua_chon: 'choice',
-    dung_sai: 'true_false',
-    tra_loi_ngan: 'short_answer',
+    nhieu_lua_chon: "choice",
+    dung_sai: "true_false",
+    tra_loi_ngan: "short_answer",
   };
   const levelMap: Record<string, CognitiveLevel> = {
-    biet: 'nhan_biet',
-    hieu: 'thong_hieu',
-    van_dung: 'van_dung',
+    biet: "nhan_biet",
+    hieu: "thong_hieu",
+    van_dung: "van_dung",
   };
 
-  const options: string[] | undefined = Array.isArray(q.du_lieu_cau_hoi?.phuong_an)
+  const options: string[] | undefined = Array.isArray(
+    q.du_lieu_cau_hoi?.phuong_an,
+  )
     ? q.du_lieu_cau_hoi.phuong_an.map((o: unknown) => String(o))
     : undefined;
 
-  let propositions: Question['propositions'] = undefined;
+  let propositions: Question["propositions"] = undefined;
   if (Array.isArray(q.du_lieu_cau_hoi?.menh_de)) {
     const keyMap = (q.dap_an_dung?.menh_de ?? {}) as Record<string, boolean>;
     propositions = q.du_lieu_cau_hoi.menh_de.map((m: any, idx: number) => {
-      const id = String(m.id ?? ['a', 'b', 'c', 'd'][idx] ?? `p${idx + 1}`);
+      const id = String(m.id ?? ["a", "b", "c", "d"][idx] ?? `p${idx + 1}`);
       return {
         id,
-        text: String(m.text ?? m.noi_dung ?? ''),
+        text: String(m.text ?? m.noi_dung ?? ""),
         isCorrect: Boolean(keyMap[id]),
       };
     });
@@ -111,32 +134,45 @@ function mapApiQuestionToUiQuestion(q: ApiQuestion): Question & { sectionId?: st
 
   return {
     id: q.ma_cau_hoi,
-    subjectId: q.ma_mon ? (SUBJECT_CODE_TO_UI[q.ma_mon] ?? q.ma_mon.toLowerCase()) : 'toan',
+    subjectId: q.ma_mon
+      ? (SUBJECT_CODE_TO_UI[q.ma_mon] ?? q.ma_mon.toLowerCase())
+      : "toan",
     grade: (q.khoi_lop as 10 | 11 | 12) || 12,
     chapterId: q.ma_chu_de,
     topic: q.ten_chu_de || q.ma_chu_de,
-    type: formatMap[q.dinh_dang_cau] ?? 'choice',
-    level: levelMap[q.muc_do] ?? 'nhan_biet',
+    type: formatMap[q.dinh_dang_cau] ?? "choice",
+    level: levelMap[q.muc_do] ?? "nhan_biet",
     content: q.noi_dung,
     options,
     correctOptionIndex:
-      typeof q.dap_an_dung?.index === 'number' ? q.dap_an_dung.index : undefined,
+      typeof q.dap_an_dung?.index === "number"
+        ? q.dap_an_dung.index
+        : undefined,
     propositions,
     shortAnswerKey:
-      q.dap_an_dung?.gia_tri !== undefined ? String(q.dap_an_dung.gia_tri) : undefined,
-    explanation: q.loi_giai ?? '',
-    accessTier: q.muc_truy_cap ?? 'free',
-    status: 'published',
-    points: Number(q.diem_toi_da ?? (q.dinh_dang_cau === 'dung_sai' ? 1.0 : q.dinh_dang_cau === 'tra_loi_ngan' ? 0.5 : 0.25)),
+      q.dap_an_dung?.gia_tri !== undefined
+        ? String(q.dap_an_dung.gia_tri)
+        : undefined,
+    explanation: q.loi_giai ?? "",
+    accessTier: q.muc_truy_cap ?? "free",
+    status: "published",
+    points: Number(
+      q.diem_toi_da ??
+        (q.dinh_dang_cau === "dung_sai"
+          ? 1.0
+          : q.dinh_dang_cau === "tra_loi_ngan"
+            ? 0.5
+            : 0.25),
+    ),
     tags: q.the ?? [],
-    sectionId: q.phan_thi ?? 'phan_I',
+    sectionId: q.phan_thi ?? "phan_I",
     orderInExam: q.thu_tu_trong_de ?? 1,
   };
 }
 
 export const MockExamModule: React.FC<MockExamModuleProps> = ({
   onOpenVIPModal,
-  onAskAIQuestion
+  onAskAIQuestion,
 }) => {
   const {
     currentUser,
@@ -145,22 +181,27 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     refreshLearningState,
     activeScreenId,
     screenParams,
-    navigateTo
+    navigateTo,
   } = useApp();
 
   // 1. Catalog & Filters state (fetched from PostgreSQL)
   const [dbExams, setDbExams] = useState<ApiExam[]>([]);
   const [catalogLoading, setCatalogLoading] = useState<boolean>(false);
-  const [selectedSubject, setSelectedSubject] = useState<string>('all');
-  const [selectedExamType, setSelectedExamType] = useState<string>('all');
-  const [selectedYear, setSelectedYear] = useState<string>('all');
-  const [selectedDifficulty, setSelectedDifficulty] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedSubject, setSelectedSubject] = useState<string>("all");
+  const [selectedExamType, setSelectedExamType] = useState<string>("all");
+  const [selectedYear, setSelectedYear] = useState<string>("all");
+  const [selectedDifficulty, setSelectedDifficulty] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
 
   // 2. Pre-Exam Detail Modal state
-  const [selectedExamDetail, setSelectedExamDetail] = useState<ApiExam | null>(null);
-  const [selectedExamSections, setSelectedExamSections] = useState<ApiExamSection[]>([]);
-  const [selectedStudentStatus, setSelectedStudentStatus] = useState<ApiExamStudentStatus | null>(null);
+  const [selectedExamDetail, setSelectedExamDetail] = useState<ApiExam | null>(
+    null,
+  );
+  const [selectedExamSections, setSelectedExamSections] = useState<
+    ApiExamSection[]
+  >([]);
+  const [selectedStudentStatus, setSelectedStudentStatus] =
+    useState<ApiExamStudentStatus | null>(null);
   const [showPreExamModal, setShowPreExamModal] = useState<boolean>(false);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
   const [startingExam, setStartingExam] = useState<boolean>(false);
@@ -169,11 +210,15 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
   const [activeAttemptId, setActiveAttemptId] = useState<string | null>(null);
   const [activeExam, setActiveExam] = useState<ApiExam | null>(null);
   const [activeSections, setActiveSections] = useState<ApiExamSection[]>([]);
-  const [examQuestions, setExamQuestions] = useState<Array<Question & { sectionId?: string; orderInExam?: number }>>([]);
+  const [examQuestions, setExamQuestions] = useState<
+    Array<Question & { sectionId?: string; orderInExam?: number }>
+  >([]);
   const [isExamRunning, setIsExamRunning] = useState<boolean>(false);
-  const [userAnswers, setUserAnswers] = useState<Record<string, UserExamAnswer>>({});
+  const [userAnswers, setUserAnswers] = useState<
+    Record<string, UserExamAnswer>
+  >({});
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState<number>(0);
-  const [activeSectionFilter, setActiveSectionFilter] = useState<string>('all');
+  const [activeSectionFilter, setActiveSectionFilter] = useState<string>("all");
 
   // Server-authoritative timer refs & state
   const [secondsRemaining, setSecondsRemaining] = useState<number>(0);
@@ -184,9 +229,13 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
   const autoSubmitTriggeredRef = useRef<boolean>(false);
 
   // Auto-save & Offline Queue state
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'offline' | 'error'>('idle');
+  const [saveStatus, setSaveStatus] = useState<
+    "idle" | "saving" | "saved" | "offline" | "error"
+  >("idle");
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
-  const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
   const [unsyncedCount, setUnsyncedCount] = useState<number>(0);
   const saveVersionRef = useRef<number>(0);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -194,48 +243,60 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
   const unsyncedQuestionIdsRef = useRef<Set<string>>(new Set());
 
   // 4. Submit & Result state
-  const [showSubmitConfirmModal, setShowSubmitConfirmModal] = useState<boolean>(false);
+  const [showSubmitConfirmModal, setShowSubmitConfirmModal] =
+    useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [examNotice, setExamNotice] = useState<string | null>(null);
   const [examError, setExamError] = useState<string | null>(null);
 
-  const [serverResult, setServerResult] = useState<ApiSubmissionResult | null>(null);
+  const [serverResult, setServerResult] = useState<ApiSubmissionResult | null>(
+    null,
+  );
   const [examStats, setExamStats] = useState<ApiExamStatistics | null>(null);
-  const [examLeaderboard, setExamLeaderboard] = useState<ApiExamLeaderboard | null>(null);
+  const [examLeaderboard, setExamLeaderboard] =
+    useState<ApiExamLeaderboard | null>(null);
   const [statsLoading, setStatsLoading] = useState<boolean>(false);
   const [myExamHistory, setMyExamHistory] = useState<any[]>([]);
-  const [activeResultTab, setActiveResultTab] = useState<'overview' | 'distribution' | 'review_questions' | 'history'>('overview');
+  const [activeResultTab, setActiveResultTab] = useState<
+    "overview" | "distribution" | "review_questions" | "history"
+  >("overview");
 
   const getOfflineQueueKey = useCallback(
-    (attemptId: string) => `scholyx_exam_offline_${currentUser.id}_${attemptId}`,
-    [currentUser.id]
+    (attemptId: string) =>
+      `scholyx_exam_offline_${currentUser.id}_${attemptId}`,
+    [currentUser.id],
   );
 
   const getUiIndexKey = useCallback(
     (attemptId: string) => `scholyx_exam_idx_${currentUser.id}_${attemptId}`,
-    [currentUser.id]
+    [currentUser.id],
   );
 
   // Calibrate monotonic server clock from `deadlineAt` and `serverNow`
-  const calibrateServerClock = useCallback((deadlineAt: string | null, serverNow: string, fallbackSeconds: number) => {
-    const clientNow = Date.now();
-    const parsedServerNow = Date.parse(serverNow);
-    const parsedDeadline = deadlineAt ? Date.parse(deadlineAt) : NaN;
+  const calibrateServerClock = useCallback(
+    (deadlineAt: string | null, serverNow: string, fallbackSeconds: number) => {
+      const clientNow = Date.now();
+      const parsedServerNow = Date.parse(serverNow);
+      const parsedDeadline = deadlineAt ? Date.parse(deadlineAt) : NaN;
 
-    if (Number.isFinite(parsedServerNow) && Number.isFinite(parsedDeadline)) {
-      serverClockOffsetMsRef.current = parsedServerNow - clientNow;
-      deadlineEpochMsRef.current = parsedDeadline;
-      const remMs = Math.max(0, parsedDeadline - parsedServerNow);
-      initialRemainingMsRef.current = remMs;
-      perfStartMsRef.current = typeof performance !== 'undefined' ? performance.now() : clientNow;
-      setSecondsRemaining(Math.max(0, Math.floor(remMs / 1000)));
-    } else {
-      deadlineEpochMsRef.current = clientNow + fallbackSeconds * 1000;
-      initialRemainingMsRef.current = fallbackSeconds * 1000;
-      perfStartMsRef.current = typeof performance !== 'undefined' ? performance.now() : clientNow;
-      setSecondsRemaining(fallbackSeconds);
-    }
-  }, []);
+      if (Number.isFinite(parsedServerNow) && Number.isFinite(parsedDeadline)) {
+        serverClockOffsetMsRef.current = parsedServerNow - clientNow;
+        deadlineEpochMsRef.current = parsedDeadline;
+        const remMs = Math.max(0, parsedDeadline - parsedServerNow);
+        initialRemainingMsRef.current = remMs;
+        perfStartMsRef.current =
+          typeof performance !== "undefined" ? performance.now() : clientNow;
+        setSecondsRemaining(Math.max(0, Math.floor(remMs / 1000)));
+      } else {
+        deadlineEpochMsRef.current = clientNow + fallbackSeconds * 1000;
+        initialRemainingMsRef.current = fallbackSeconds * 1000;
+        perfStartMsRef.current =
+          typeof performance !== "undefined" ? performance.now() : clientNow;
+        setSecondsRemaining(fallbackSeconds);
+      }
+    },
+    [],
+  );
 
   // Load exam catalog with server-side filters
   const loadExamsCatalog = useCallback(async () => {
@@ -243,19 +304,30 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     setExamError(null);
     try {
       const res = await learningApi.listExams({
-        subjectId: selectedSubject !== 'all' ? selectedSubject : undefined,
-        examType: selectedExamType !== 'all' ? selectedExamType : undefined,
-        year: selectedYear !== 'all' ? selectedYear : undefined,
-        difficulty: selectedDifficulty !== 'all' ? selectedDifficulty : undefined,
+        subjectId: selectedSubject !== "all" ? selectedSubject : undefined,
+        examType: selectedExamType !== "all" ? selectedExamType : undefined,
+        year: selectedYear !== "all" ? selectedYear : undefined,
+        difficulty:
+          selectedDifficulty !== "all" ? selectedDifficulty : undefined,
         search: searchQuery.trim() || undefined,
       });
       setDbExams(Array.isArray(res.items) ? res.items : []);
     } catch (err) {
-      setExamError(err instanceof Error ? err.message : 'Không thể tải danh sách đề thi từ máy chủ.');
+      setExamError(
+        err instanceof Error
+          ? err.message
+          : "Không thể tải danh sách đề thi từ máy chủ.",
+      );
     } finally {
       setCatalogLoading(false);
     }
-  }, [selectedSubject, selectedExamType, selectedYear, selectedDifficulty, searchQuery]);
+  }, [
+    selectedSubject,
+    selectedExamType,
+    selectedYear,
+    selectedDifficulty,
+    searchQuery,
+  ]);
 
   useEffect(() => {
     void loadExamsCatalog();
@@ -263,14 +335,16 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 
   // Load user's exam attempt history from PostgreSQL
   const loadMyHistory = useCallback(async () => {
-    if (currentUser.id === 'guest') {
+    if (currentUser.id === "guest") {
       setMyExamHistory([]);
       return;
     }
     try {
       const res = await learningApi.listMyAttempts();
       if (Array.isArray(res.items)) {
-        const examOnly = res.items.filter((a: any) => a.ma_de && a.trang_thai !== 'dang_lam');
+        const examOnly = res.items.filter(
+          (a: any) => a.ma_de && a.trang_thai !== "dang_lam",
+        );
         setMyExamHistory(examOnly);
       }
     } catch {
@@ -283,26 +357,33 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
   }, [loadMyHistory]);
 
   // Load statistics & leaderboard for an exam
-  const loadExamStatisticsAndLeaderboard = useCallback(async (examId: string, attemptId?: string) => {
-    setStatsLoading(true);
-    try {
-      const [stats, board] = await Promise.all([
-        learningApi.getExamStatistics(examId, attemptId),
-        learningApi.getExamLeaderboard(examId),
-      ]);
-      setExamStats(stats);
-      setExamLeaderboard(board);
-    } catch (err) {
-      console.warn('Could not load exam statistics:', err);
-    } finally {
-      setStatsLoading(false);
-    }
-  }, []);
+  const loadExamStatisticsAndLeaderboard = useCallback(
+    async (examId: string, attemptId?: string) => {
+      setStatsLoading(true);
+      try {
+        const [stats, board] = await Promise.all([
+          learningApi.getExamStatistics(examId, attemptId),
+          learningApi.getExamLeaderboard(examId),
+        ]);
+        setExamStats(stats);
+        setExamLeaderboard(board);
+      } catch (err) {
+        console.warn("Could not load exam statistics:", err);
+      } finally {
+        setStatsLoading(false);
+      }
+    },
+    [],
+  );
 
   // Flush answers to PostgreSQL Backend
   const flushSaveToServer = useCallback(
-    async (attemptId: string, answersToSave: Record<string, UserExamAnswer>, version: number) => {
-      if (!attemptId || currentUser.id === 'guest' || !isExamRunning) return;
+    async (
+      attemptId: string,
+      answersToSave: Record<string, UserExamAnswer>,
+      version: number,
+    ) => {
+      if (!attemptId || currentUser.id === "guest" || !isExamRunning) return;
 
       const payload: Record<string, SubmittedAnswerPayload> = {};
       for (const [qId, ans] of Object.entries(answersToSave)) {
@@ -323,39 +404,39 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             updatedAt: Date.now(),
             answers: payload,
             unsyncedIds: Array.from(unsyncedQuestionIdsRef.current),
-          })
+          }),
         );
       } catch {
         // ignore storage errors
       }
 
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
         setIsOnline(false);
-        setSaveStatus('offline');
+        setSaveStatus("offline");
         setUnsyncedCount(unsyncedQuestionIdsRef.current.size);
         return;
       }
 
-      setSaveStatus('saving');
+      setSaveStatus("saving");
       try {
         const res = await learningApi.saveAttemptAnswers(attemptId, payload);
         if (version === saveVersionRef.current) {
           unsyncedQuestionIdsRef.current.clear();
           setUnsyncedCount(0);
-          setSaveStatus('saved');
+          setSaveStatus("saved");
           setIsOnline(true);
           setLastSavedAt(
             res.savedAt
-              ? new Date(res.savedAt).toLocaleTimeString('vi-VN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  second: '2-digit',
+              ? new Date(res.savedAt).toLocaleTimeString("vi-VN", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
                 })
-              : new Date().toLocaleTimeString('vi-VN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  second: '2-digit',
-                })
+              : new Date().toLocaleTimeString("vi-VN", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
+                }),
           );
           try {
             localStorage.removeItem(getOfflineQueueKey(attemptId));
@@ -364,30 +445,39 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           }
         }
       } catch (err: any) {
-        const msg = err instanceof Error ? err.message : '';
-        if (msg.includes('hết thời gian') || msg.includes('đã nộp')) {
+        const msg = err instanceof Error ? err.message : "";
+        if (msg.includes("hết thời gian") || msg.includes("đã nộp")) {
           // Server already auto-closed the attempt! Fetch the official result immediately.
           void handleAutoSubmitOnTimeout();
           return;
         }
         if (version === saveVersionRef.current) {
-          setSaveStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+          setSaveStatus(
+            typeof navigator !== "undefined" && !navigator.onLine
+              ? "offline"
+              : "error",
+          );
           setUnsyncedCount(unsyncedQuestionIdsRef.current.size);
         }
       }
     },
-    [currentUser.id, isExamRunning, getOfflineQueueKey]
+    [currentUser.id, isExamRunning, getOfflineQueueKey],
   );
 
   const scheduleAutoSave = useCallback(
-    (nextAnswers: Record<string, UserExamAnswer>, changedQuestionId?: string, immediate = false) => {
+    (
+      nextAnswers: Record<string, UserExamAnswer>,
+      changedQuestionId?: string,
+      immediate = false,
+    ) => {
       pendingAnswersRef.current = nextAnswers;
       if (changedQuestionId) {
         unsyncedQuestionIdsRef.current.add(changedQuestionId);
         setUnsyncedCount(unsyncedQuestionIdsRef.current.size);
       }
 
-      if (!activeAttemptId || !isExamRunning || currentUser.id === 'guest') return;
+      if (!activeAttemptId || !isExamRunning || currentUser.id === "guest")
+        return;
 
       // Save immediately to local offline backup before network request
       try {
@@ -397,7 +487,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             updatedAt: Date.now(),
             answers: nextAnswers,
             unsyncedIds: Array.from(unsyncedQuestionIdsRef.current),
-          })
+          }),
         );
       } catch {
         // ignore
@@ -410,13 +500,13 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
         clearTimeout(saveTimerRef.current);
       }
 
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
         setIsOnline(false);
-        setSaveStatus('offline');
+        setSaveStatus("offline");
         return;
       }
 
-      setSaveStatus('saving');
+      setSaveStatus("saving");
       if (immediate) {
         void flushSaveToServer(activeAttemptId, nextAnswers, currentVersion);
       } else {
@@ -425,7 +515,13 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
         }, 400);
       }
     },
-    [activeAttemptId, isExamRunning, currentUser.id, getOfflineQueueKey, flushSaveToServer]
+    [
+      activeAttemptId,
+      isExamRunning,
+      currentUser.id,
+      getOfflineQueueKey,
+      flushSaveToServer,
+    ],
   );
 
   // Network online/offline event listeners & automatic resync
@@ -433,7 +529,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     const handleOffline = () => {
       setIsOnline(false);
       if (isExamRunning) {
-        setSaveStatus('offline');
+        setSaveStatus("offline");
       }
     };
 
@@ -445,21 +541,26 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
       }
     };
 
-    window.addEventListener('offline', handleOffline);
-    window.addEventListener('online', handleOnline);
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
     return () => {
-      window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('online', handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
     };
   }, [activeAttemptId, isExamRunning, flushSaveToServer]);
 
   // Restore active exam session from Backend PostgreSQL when entering exam-room or reloading page
   const restoreActiveSessionFromServer = useCallback(
     async (targetExamId?: string) => {
-      if (currentUser.id === 'guest') return;
+      if (currentUser.id === "guest") return;
       try {
         const res = await learningApi.getActiveExamSession(targetExamId);
-        if (res.active && res.attemptId && res.exam && Array.isArray(res.questions)) {
+        if (
+          res.active &&
+          res.attemptId &&
+          res.exam &&
+          Array.isArray(res.questions)
+        ) {
           const mappedQuestions = res.questions.map(mapApiQuestionToUiQuestion);
           const restoredAnswers: Record<string, UserExamAnswer> = {};
           if (res.savedAnswers) {
@@ -477,11 +578,19 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           // Merge any newer offline unsynced answers from localStorage without letting old data overwrite new
           let hasOfflineUnsynced = false;
           try {
-            const rawOffline = localStorage.getItem(getOfflineQueueKey(res.attemptId));
+            const rawOffline = localStorage.getItem(
+              getOfflineQueueKey(res.attemptId),
+            );
             if (rawOffline) {
               const parsed = JSON.parse(rawOffline);
-              if (parsed && parsed.answers && typeof parsed.answers === 'object') {
-                for (const [qId, offAns] of Object.entries(parsed.answers as Record<string, UserExamAnswer>)) {
+              if (
+                parsed &&
+                parsed.answers &&
+                typeof parsed.answers === "object"
+              ) {
+                for (const [qId, offAns] of Object.entries(
+                  parsed.answers as Record<string, UserExamAnswer>,
+                )) {
                   restoredAnswers[qId] = {
                     ...(restoredAnswers[qId] ?? {}),
                     ...offAns,
@@ -504,17 +613,23 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           pendingAnswersRef.current = restoredAnswers;
           autoSubmitTriggeredRef.current = false;
           setIsExamRunning(true);
-          setSaveStatus(hasOfflineUnsynced ? 'saving' : 'saved');
+          setSaveStatus(hasOfflineUnsynced ? "saving" : "saved");
 
           calibrateServerClock(
             res.deadlineAt ?? null,
             res.serverNow,
-            res.remainingSeconds ?? res.exam.thoi_gian_phut * 60
+            res.remainingSeconds ?? res.exam.thoi_gian_phut * 60,
           );
 
-          const savedIdx = Number(localStorage.getItem(getUiIndexKey(res.attemptId)) || 0);
+          const savedIdx = Number(
+            localStorage.getItem(getUiIndexKey(res.attemptId)) || 0,
+          );
           setCurrentQuestionIndex(
-            Number.isInteger(savedIdx) && savedIdx >= 0 && savedIdx < mappedQuestions.length ? savedIdx : 0
+            Number.isInteger(savedIdx) &&
+              savedIdx >= 0 &&
+              savedIdx < mappedQuestions.length
+              ? savedIdx
+              : 0,
           );
 
           if (hasOfflineUnsynced) {
@@ -523,20 +638,30 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           }
         }
       } catch (err) {
-        console.warn('Could not restore active exam session:', err);
+        console.warn("Could not restore active exam session:", err);
       }
     },
-    [currentUser.id, getOfflineQueueKey, getUiIndexKey, calibrateServerClock, flushSaveToServer]
+    [
+      currentUser.id,
+      getOfflineQueueKey,
+      getUiIndexKey,
+      calibrateServerClock,
+      flushSaveToServer,
+    ],
   );
 
   // Sync route navigation (`exam-catalog`, `exam-room`, `exam-result`)
   useEffect(() => {
-    if (activeScreenId === 'exam-room' && !isExamRunning) {
+    if (activeScreenId === "exam-room" && !isExamRunning) {
       void restoreActiveSessionFromServer(screenParams?.examId);
-    } else if (activeScreenId === 'exam-result') {
+    } else if (activeScreenId === "exam-result") {
       setIsExamRunning(false);
       const targetSubId = screenParams?.submissionId || screenParams?.attemptId;
-      if (targetSubId && currentUser.id !== 'guest' && (!serverResult || serverResult.attemptId !== targetSubId)) {
+      if (
+        targetSubId &&
+        currentUser.id !== "guest" &&
+        (!serverResult || serverResult.attemptId !== targetSubId)
+      ) {
         learningApi
           .getExamAttemptResult(targetSubId)
           .then((res) => {
@@ -546,7 +671,11 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             }
           })
           .catch(() => {});
-      } else if (!serverResult && myExamHistory.length > 0 && currentUser.id !== 'guest') {
+      } else if (
+        !serverResult &&
+        myExamHistory.length > 0 &&
+        currentUser.id !== "guest"
+      ) {
         const latest = myExamHistory[0];
         if (latest?.ma_bai_lam) {
           learningApi
@@ -554,7 +683,10 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             .then((res) => {
               setServerResult(res);
               if (res.examId) {
-                void loadExamStatisticsAndLeaderboard(res.examId, res.attemptId);
+                void loadExamStatisticsAndLeaderboard(
+                  res.examId,
+                  res.attemptId,
+                );
               }
             })
             .catch(() => {});
@@ -578,7 +710,10 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
   useEffect(() => {
     if (activeAttemptId && isExamRunning) {
       try {
-        localStorage.setItem(getUiIndexKey(activeAttemptId), String(currentQuestionIndex));
+        localStorage.setItem(
+          getUiIndexKey(activeAttemptId),
+          String(currentQuestionIndex),
+        );
       } catch {
         // ignore
       }
@@ -594,12 +729,20 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
       let remSec = 0;
       if (perfStartMsRef.current !== null) {
         const elapsedSinceCalibration =
-          (typeof performance !== 'undefined' ? performance.now() : Date.now()) - perfStartMsRef.current;
-        const remMs = Math.max(0, initialRemainingMsRef.current - elapsedSinceCalibration);
+          (typeof performance !== "undefined"
+            ? performance.now()
+            : Date.now()) - perfStartMsRef.current;
+        const remMs = Math.max(
+          0,
+          initialRemainingMsRef.current - elapsedSinceCalibration,
+        );
         remSec = Math.floor(remMs / 1000);
       } else if (deadlineEpochMsRef.current !== null) {
         const estimatedServerNow = Date.now() + serverClockOffsetMsRef.current;
-        remSec = Math.max(0, Math.floor((deadlineEpochMsRef.current - estimatedServerNow) / 1000));
+        remSec = Math.max(
+          0,
+          Math.floor((deadlineEpochMsRef.current - estimatedServerNow) / 1000),
+        );
       }
 
       setSecondsRemaining(remSec);
@@ -629,7 +772,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
       setSelectedExamSections(detail.sections ?? []);
       setSelectedStudentStatus(detail.studentStatus ?? null);
     } catch (err) {
-      setExamError(err instanceof Error ? err.message : 'Không tải được chi tiết đề thi.');
+      setExamError(
+        err instanceof Error ? err.message : "Không tải được chi tiết đề thi.",
+      );
     } finally {
       setDetailLoading(false);
     }
@@ -640,15 +785,15 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     if (!selectedExamDetail) return;
     setExamError(null);
 
-    if (currentUser.id === 'guest') {
+    if (currentUser.id === "guest") {
       setShowPreExamModal(false);
-      navigateTo('auth-login');
+      navigateTo("auth-login");
       return;
     }
 
     if (
-      selectedExamDetail.muc_truy_cap === 'vip' &&
-      currentUser.vipTier !== 'vip' &&
+      selectedExamDetail.muc_truy_cap === "vip" &&
+      currentUser.vipTier !== "vip" &&
       !selectedStudentStatus?.isVipAccount
     ) {
       setShowPreExamModal(false);
@@ -658,8 +803,12 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 
     setStartingExam(true);
     try {
-      const res = await learningApi.startOrRecoverExam(selectedExamDetail.ma_de);
-      const mappedQuestions = (res.questions ?? []).map(mapApiQuestionToUiQuestion);
+      const res = await learningApi.startOrRecoverExam(
+        selectedExamDetail.ma_de,
+      );
+      const mappedQuestions = (res.questions ?? []).map(
+        mapApiQuestionToUiQuestion,
+      );
       const restoredAnswers: Record<string, UserExamAnswer> = {};
       if (res.savedAnswers) {
         for (const [qId, payload] of Object.entries(res.savedAnswers)) {
@@ -682,32 +831,42 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
       unsyncedQuestionIdsRef.current.clear();
       setUnsyncedCount(0);
       setCurrentQuestionIndex(0);
-      setActiveSectionFilter('all');
+      setActiveSectionFilter("all");
       autoSubmitTriggeredRef.current = false;
       setIsExamRunning(true);
       setShowPreExamModal(false);
       setServerResult(null);
-      setSaveStatus('saved');
+      setSaveStatus("saved");
       setLastSavedAt(
-        new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        new Date().toLocaleTimeString("vi-VN", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
       );
 
       calibrateServerClock(
         res.deadlineAt,
         res.serverNow,
-        res.remainingSeconds ?? res.exam.thoi_gian_phut * 60
+        res.remainingSeconds ?? res.exam.thoi_gian_phut * 60,
       );
 
       if (res.recovered) {
-        setExamNotice('Hệ thống đã khôi phục phiên thi đang diễn ra và toàn bộ đáp án đã lưu của bạn.');
+        setExamNotice(
+          "Hệ thống đã khôi phục phiên thi đang diễn ra và toàn bộ đáp án đã lưu của bạn.",
+        );
       } else {
         setExamNotice(null);
       }
 
-      navigateTo('exam-room', { examId: res.exam.ma_de, attemptId: res.attemptId });
+      navigateTo("exam-room", {
+        examId: res.exam.ma_de,
+        attemptId: res.attemptId,
+      });
     } catch (err: any) {
-      const msg = err instanceof Error ? err.message : 'Không thể bắt đầu bài thi.';
-      if (err?.code === 'VIP_REQUIRED' || msg.includes('VIP')) {
+      const msg =
+        err instanceof Error ? err.message : "Không thể bắt đầu bài thi.";
+      if (err?.code === "VIP_REQUIRED" || msg.includes("VIP")) {
         setShowPreExamModal(false);
         onOpenVIPModal();
       } else {
@@ -739,7 +898,10 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
         };
       }
 
-      const result = await learningApi.submitExamAttempt(activeAttemptId, payload);
+      const result = await learningApi.submitExamAttempt(
+        activeAttemptId,
+        payload,
+      );
       try {
         localStorage.removeItem(getOfflineQueueKey(activeAttemptId));
         localStorage.removeItem(getUiIndexKey(activeAttemptId));
@@ -750,11 +912,16 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
       // Build compatible ExamSubmission object for AppContext sync
       const partScores: Record<string, number> = {};
       if (result.sectionBreakdown) {
-        for (const [secKey, secVal] of Object.entries(result.sectionBreakdown)) {
+        for (const [secKey, secVal] of Object.entries(
+          result.sectionBreakdown,
+        )) {
           partScores[secKey] = secVal.earned;
         }
       }
-      const topicBreakdownSimple: Record<string, { total: number; correct: number }> = {};
+      const topicBreakdownSimple: Record<
+        string,
+        { total: number; correct: number }
+      > = {};
       for (const [tId, tVal] of Object.entries(result.topicBreakdown || {})) {
         topicBreakdownSimple[tVal.topicName || tId] = {
           total: tVal.total,
@@ -764,9 +931,12 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 
       const sub: ExamSubmission = {
         id: result.attemptId,
-        examId: result.examId || activeExam?.ma_de || '',
-        examTitle: result.examTitle || activeExam?.tieu_de || 'Đề thi thử THPT',
-        subjectId: SUBJECT_CODE_TO_UI[result.subjectId || activeExam?.ma_mon || 'TOAN'] || 'toan',
+        examId: result.examId || activeExam?.ma_de || "",
+        examTitle: result.examTitle || activeExam?.tieu_de || "Đề thi thử THPT",
+        subjectId:
+          SUBJECT_CODE_TO_UI[
+            result.subjectId || activeExam?.ma_mon || "TOAN"
+          ] || "toan",
         userId: currentUser.id,
         startedAt: result.startedAt || new Date().toISOString(),
         submittedAt: result.submittedAt || new Date().toISOString(),
@@ -785,14 +955,14 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
       setServerResult(result);
       setIsExamRunning(false);
       setShowSubmitConfirmModal(false);
-      setActiveResultTab('overview');
+      setActiveResultTab("overview");
 
       if (isAutoTimeout || result.autoSubmitted) {
         setExamNotice(
-          'Đã hết thời gian làm bài! Hệ thống máy chủ đã tự động khóa phiên thi, chấm điểm từ các đáp án đã lưu gần nhất và ghi nhận kết quả.'
+          "Đã hết thời gian làm bài! Hệ thống máy chủ đã tự động khóa phiên thi, chấm điểm từ các đáp án đã lưu gần nhất và ghi nhận kết quả.",
         );
       } else {
-        setExamNotice('Nộp bài thi thành công! Kết quả đã được chấm và lưu.');
+        setExamNotice("Nộp bài thi thành công! Kết quả đã được chấm và lưu.");
       }
 
       const targetExamId = result.examId || activeExam?.ma_de;
@@ -803,7 +973,10 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
       void loadExamsCatalog();
       void refreshLearningState();
 
-      navigateTo('exam-result', { submissionId: result.attemptId, examId: targetExamId });
+      navigateTo("exam-result", {
+        submissionId: result.attemptId,
+        examId: targetExamId,
+      });
 
       if (result.score >= 8.0) {
         try {
@@ -816,7 +989,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
       setExamError(
         err instanceof Error
           ? err.message
-          : 'Có lỗi xảy ra khi nộp bài thi. Đáp án của bạn vẫn được lưu an toàn, vui lòng thử lại.'
+          : "Có lỗi xảy ra khi nộp bài thi. Đáp án của bạn vẫn được lưu an toàn, vui lòng thử lại.",
       );
     } finally {
       setIsSubmitting(false);
@@ -830,18 +1003,33 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
   // Helper to check if a question has been answered
   const isQuestionAnswered = (q: Question, ans?: UserExamAnswer): boolean => {
     if (!ans) return false;
-    if (q.type === 'choice') return typeof ans.selectedOptionIndex === 'number';
-    if (q.type === 'true_false') {
-      return Boolean(ans.selectedPropositions && Object.keys(ans.selectedPropositions).length > 0);
+    if (q.type === "choice") return typeof ans.selectedOptionIndex === "number";
+    if (q.type === "true_false") {
+      return Boolean(
+        ans.selectedPropositions &&
+        Object.keys(ans.selectedPropositions).length > 0,
+      );
     }
-    if (q.type === 'short_answer') return Boolean(ans.shortAnswerText && ans.shortAnswerText.trim().length > 0);
-    if (q.type !== 'choice' && q.type !== 'true_false' && q.type !== 'short_answer') return false;
+    if (q.type === "short_answer")
+      return Boolean(
+        ans.shortAnswerText && ans.shortAnswerText.trim().length > 0,
+      );
+    if (
+      q.type !== "choice" &&
+      q.type !== "true_false" &&
+      q.type !== "short_answer"
+    )
+      return false;
     return false;
   };
 
-  const answeredCount = examQuestions.filter((q) => isQuestionAnswered(q, userAnswers[q.id])).length;
+  const answeredCount = examQuestions.filter((q) =>
+    isQuestionAnswered(q, userAnswers[q.id]),
+  ).length;
   const unansweredCount = Math.max(0, examQuestions.length - answeredCount);
-  const flaggedCount = examQuestions.filter((q) => userAnswers[q.id]?.isFlagged).length;
+  const flaggedCount = examQuestions.filter(
+    (q) => userAnswers[q.id]?.isFlagged,
+  ).length;
 
   const currentQ = examQuestions[currentQuestionIndex];
 
@@ -898,7 +1086,6 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     });
   };
 
-
   const handleToggleFlag = (questionId: string) => {
     if (!isExamRunning) return;
     setUserAnswers((prev) => {
@@ -919,7 +1106,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
   const formatDuration = (secs: number) => {
     const mins = Math.floor(secs / 60);
     const rem = secs % 60;
-    return `${mins} phút ${String(rem).padStart(2, '0')} giây`;
+    return `${mins} phút ${String(rem).padStart(2, "0")} giây`;
   };
 
   return (
@@ -934,10 +1121,11 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             {isExamRunning && activeExam
               ? activeExam.tieu_de
-              : 'Hệ Thống Đề Thi Thử & Đánh Giá Năng Lực Quốc Gia'}
+              : "Hệ Thống Đề Thi Thử & Đánh Giá Năng Lực Quốc Gia"}
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Đồng hồ máy chủ chống gian lận • Tự động lưu đáp án PostgreSQL • Chấm điểm chuẩn BR-SCORE & Phổ điểm thực tế
+            Đồng hồ máy chủ chống gian lận • Tự động lưu đáp án PostgreSQL •
+            Chấm điểm chuẩn BR-SCORE & Phổ điểm thực tế
           </p>
         </div>
 
@@ -946,26 +1134,26 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             {/* Auto-save & Connection Indicator */}
             <div
               className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 ${
-                !isOnline || saveStatus === 'offline'
-                  ? 'bg-amber-950/60 border-amber-500/40 text-amber-300'
-                  : saveStatus === 'saving'
-                  ? 'bg-indigo-950/60 border-indigo-500/40 text-cyan-300'
-                  : saveStatus === 'error'
-                  ? 'bg-rose-950/60 border-rose-500/40 text-rose-300'
-                  : 'bg-emerald-950/50 border-emerald-500/30 text-emerald-300'
+                !isOnline || saveStatus === "offline"
+                  ? "bg-amber-950/60 border-amber-500/40 text-amber-300"
+                  : saveStatus === "saving"
+                    ? "bg-indigo-950/60 border-indigo-500/40 text-cyan-300"
+                    : saveStatus === "error"
+                      ? "bg-rose-950/60 border-rose-500/40 text-rose-300"
+                      : "bg-emerald-950/50 border-emerald-500/30 text-emerald-300"
               }`}
             >
-              {!isOnline || saveStatus === 'offline' ? (
+              {!isOnline || saveStatus === "offline" ? (
                 <>
                   <CloudOff className="w-3.5 h-3.5 text-amber-400" />
                   <span>Mất kết nối ({unsyncedCount} câu chờ đồng bộ)</span>
                 </>
-              ) : saveStatus === 'saving' ? (
+              ) : saveStatus === "saving" ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />
                   <span>Đang lưu...</span>
                 </>
-              ) : saveStatus === 'error' ? (
+              ) : saveStatus === "error" ? (
                 <>
                   <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
                   <span>Lỗi lưu ({unsyncedCount} câu chưa đồng bộ)</span>
@@ -973,7 +1161,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
               ) : (
                 <>
                   <Cloud className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Đã lưu {lastSavedAt ? `lúc ${lastSavedAt}` : ''}</span>
+                  <span>Đã lưu {lastSavedAt ? `lúc ${lastSavedAt}` : ""}</span>
                 </>
               )}
             </div>
@@ -983,14 +1171,14 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
               data-testid="exam-countdown-timer"
               className={`flex items-center gap-2 px-4 py-2 rounded-xl border font-mono text-base font-bold ${
                 secondsRemaining <= 300
-                  ? 'bg-rose-950/70 border-rose-500 text-rose-200 animate-pulse'
-                  : 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+                  ? "bg-rose-950/70 border-rose-500 text-rose-200 animate-pulse"
+                  : "bg-rose-950/40 border-rose-500/40 text-rose-300"
               }`}
             >
               <Clock className="w-4 h-4 text-rose-400" />
               <span>
-                {String(Math.floor(secondsRemaining / 60)).padStart(2, '0')}:
-                {String(secondsRemaining % 60).padStart(2, '0')}
+                {String(Math.floor(secondsRemaining / 60)).padStart(2, "0")}:
+                {String(secondsRemaining % 60).padStart(2, "0")}
               </span>
             </div>
 
@@ -1012,9 +1200,13 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           <div className="flex items-center gap-2.5">
             <CloudOff className="w-5 h-5 text-amber-400 shrink-0" />
             <div>
-              <strong className="block text-amber-100">Cảnh báo mất kết nối Internet!</strong>
+              <strong className="block text-amber-100">
+                Cảnh báo mất kết nối Internet!
+              </strong>
               <span>
-                Đáp án của bạn đang được giữ an toàn tại trình duyệt ({unsyncedCount} thay đổi chờ đồng bộ). Hệ thống sẽ tự động đồng bộ lên máy chủ PostgreSQL ngay khi có mạng trở lại.
+                Đáp án của bạn đang được giữ an toàn tại trình duyệt (
+                {unsyncedCount} thay đổi chờ đồng bộ). Hệ thống sẽ tự động đồng
+                bộ lên máy chủ PostgreSQL ngay khi có mạng trở lại.
               </span>
             </div>
           </div>
@@ -1054,8 +1246,10 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
       {/* =====================================================================
           SCREEN 13: EXAM CATALOG & MULTI-DIMENSIONAL FILTERS
          ===================================================================== */}
-      {activeScreenId === 'exam-catalog' ||
-      (!isExamRunning && activeScreenId !== 'exam-room' && activeScreenId !== 'exam-result') ? (
+      {activeScreenId === "exam-catalog" ||
+      (!isExamRunning &&
+        activeScreenId !== "exam-room" &&
+        activeScreenId !== "exam-result") ? (
         <div className="space-y-6">
           {/* Multi-Dimensional Filter Panel */}
           <div className="p-5 rounded-2xl cosmic-card border border-white/10 space-y-4">
@@ -1081,11 +1275,11 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             {/* Subject Filter Pills */}
             <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
               <button
-                onClick={() => setSelectedSubject('all')}
+                onClick={() => setSelectedSubject("all")}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition border cursor-pointer ${
-                  selectedSubject === 'all'
-                    ? 'bg-indigo-600 text-white border-cyan-400/50'
-                    : 'bg-[#0a0e22] text-slate-300 border-white/5 hover:text-white'
+                  selectedSubject === "all"
+                    ? "bg-indigo-600 text-white border-cyan-400/50"
+                    : "bg-[#0a0e22] text-slate-300 border-white/5 hover:text-white"
                 }`}
               >
                 Tất Cả Môn
@@ -1096,8 +1290,8 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                   onClick={() => setSelectedSubject(code)}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition border cursor-pointer ${
                     selectedSubject === code
-                      ? 'bg-indigo-600 text-white border-cyan-400/50'
-                      : 'bg-[#0a0e22] text-slate-300 border-white/5 hover:text-white'
+                      ? "bg-indigo-600 text-white border-cyan-400/50"
+                      : "bg-[#0a0e22] text-slate-300 border-white/5 hover:text-white"
                   }`}
                 >
                   {name}
@@ -1108,7 +1302,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             {/* Secondary Filters: Exam Type, Year, Difficulty */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/5">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">1. Loại đề thi</label>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  1. Loại đề thi
+                </label>
                 <select
                   aria-label="Lọc theo loại đề thi"
                   value={selectedExamType}
@@ -1124,7 +1320,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">2. Năm thi</label>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  2. Năm thi
+                </label>
                 <select
                   aria-label="Lọc theo năm thi"
                   value={selectedYear}
@@ -1139,7 +1337,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">3. Mức độ nhận thức / Độ khó</label>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  3. Mức độ nhận thức / Độ khó
+                </label>
                 <select
                   aria-label="Lọc theo độ khó"
                   value={selectedDifficulty}
@@ -1160,22 +1360,27 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           {catalogLoading ? (
             <div className="p-12 rounded-2xl cosmic-card border border-white/5 flex flex-col items-center justify-center gap-3 text-slate-300">
               <Loader2 className="w-7 h-7 animate-spin text-cyan-400" />
-              <span className="text-xs">Đang tải danh sách đề thi từ cơ sở dữ liệu PostgreSQL...</span>
+              <span className="text-xs">
+                Đang tải danh sách đề thi từ cơ sở dữ liệu PostgreSQL...
+              </span>
             </div>
           ) : dbExams.length === 0 ? (
             <div className="p-10 rounded-2xl cosmic-card border border-white/5 text-center space-y-3">
               <FileText className="w-10 h-10 text-slate-500 mx-auto" />
-              <h4 className="text-base font-bold text-white">Không Tìm Thấy Đề Thi Phù Hợp</h4>
+              <h4 className="text-base font-bold text-white">
+                Không Tìm Thấy Đề Thi Phù Hợp
+              </h4>
               <p className="text-xs text-slate-400 max-w-md mx-auto">
-                Không có đề thi nào khớp với tổ hợp bộ lọc hiện tại. Hãy thử đặt lại bộ lọc môn học, năm thi hoặc độ khó.
+                Không có đề thi nào khớp với tổ hợp bộ lọc hiện tại. Hãy thử đặt
+                lại bộ lọc môn học, năm thi hoặc độ khó.
               </p>
               <button
                 onClick={() => {
-                  setSelectedSubject('all');
-                  setSelectedExamType('all');
-                  setSelectedYear('all');
-                  setSelectedDifficulty('all');
-                  setSearchQuery('');
+                  setSelectedSubject("all");
+                  setSelectedExamType("all");
+                  setSelectedYear("all");
+                  setSelectedDifficulty("all");
+                  setSearchQuery("");
                 }}
                 className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-500 transition cursor-pointer"
               >
@@ -1185,11 +1390,16 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {dbExams.map((exam) => {
-                const isVIP = exam.muc_truy_cap === 'vip';
-                const isLocked = isVIP && currentUser.vipTier !== 'vip';
-                const diffMeta = DIFFICULTY_LABELS[exam.muc_do_de || 'hon_hop'] ?? DIFFICULTY_LABELS.hon_hop;
+                const isVIP = exam.muc_truy_cap === "vip";
+                const isLocked = isVIP && currentUser.vipTier !== "vip";
+                const diffMeta =
+                  DIFFICULTY_LABELS[exam.muc_do_de || "hon_hop"] ??
+                  DIFFICULTY_LABELS.hon_hop;
                 const mySub = myExamHistory.find((h) => h.ma_de === exam.ma_de);
-                const subjectName = exam.ten_mon || SUBJECT_CODE_LABELS[exam.ma_mon] || exam.ma_mon;
+                const subjectName =
+                  exam.ten_mon ||
+                  SUBJECT_CODE_LABELS[exam.ma_mon] ||
+                  exam.ma_mon;
 
                 return (
                   <div
@@ -1206,7 +1416,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                           <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-purple-500/15 text-purple-300 border border-purple-500/30">
                             {EXAM_TYPE_LABELS[exam.loai_de] || exam.loai_de}
                           </span>
-                          <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${diffMeta.color}`}>
+                          <span
+                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${diffMeta.color}`}
+                          >
                             {diffMeta.label}
                           </span>
                         </div>
@@ -1217,7 +1429,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                           </span>
                         ) : (
                           <span className="text-[11px] font-semibold text-emerald-300 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                            {exam.muc_truy_cap === 'vip' ? 'VIP (Đã mở)' : 'Miễn phí'}
+                            {exam.muc_truy_cap === "vip"
+                              ? "VIP (Đã mở)"
+                              : "Miễn phí"}
                           </span>
                         )}
                       </div>
@@ -1229,29 +1443,55 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 font-mono">
                         <span className="text-slate-300">{exam.tieu_de}</span>
                         <span>•</span>
-                        <span>Năm thi: <strong className="text-slate-200">{exam.nam || 2026}</strong></span>
+                        <span>
+                          Năm thi:{" "}
+                          <strong className="text-slate-200">
+                            {exam.nam || 2026}
+                          </strong>
+                        </span>
                         <span>•</span>
-                        <span>Trạng thái: <strong className="text-emerald-400">Đã xuất bản</strong></span>
+                        <span>
+                          Trạng thái:{" "}
+                          <strong className="text-emerald-400">
+                            Đã xuất bản
+                          </strong>
+                        </span>
                       </div>
                     </div>
 
                     {/* Exam Specs Grid */}
                     <div className="grid grid-cols-4 gap-2 py-3 border-y border-white/5 text-xs text-slate-300">
                       <div>
-                        <span className="text-slate-500 block text-[10px]">Số câu hỏi</span>
-                        <strong className="text-white">{exam.so_cau_thuc_te ?? 0} câu</strong>
+                        <span className="text-slate-500 block text-[10px]">
+                          Số câu hỏi
+                        </span>
+                        <strong className="text-white">
+                          {exam.so_cau_thuc_te ?? 0} câu
+                        </strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px]">Thời gian</span>
-                        <strong className="text-white">{exam.thoi_gian_phut} phút</strong>
+                        <span className="text-slate-500 block text-[10px]">
+                          Thời gian
+                        </span>
+                        <strong className="text-white">
+                          {exam.thoi_gian_phut} phút
+                        </strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px]">Thang điểm</span>
-                        <strong className="text-cyan-400">{Number(exam.thang_diem || 10).toFixed(1)}đ</strong>
+                        <span className="text-slate-500 block text-[10px]">
+                          Thang điểm
+                        </span>
+                        <strong className="text-cyan-400">
+                          {Number(exam.thang_diem || 10).toFixed(1)}đ
+                        </strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px]">Số lượt thi</span>
-                        <strong className="text-amber-300">{exam.so_luot_thi ?? 0} lượt</strong>
+                        <span className="text-slate-500 block text-[10px]">
+                          Số lượt thi
+                        </span>
+                        <strong className="text-amber-300">
+                          {exam.so_luot_thi ?? 0} lượt
+                        </strong>
                       </div>
                     </div>
 
@@ -1264,19 +1504,30 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                               .getExamAttemptResult(mySub.ma_bai_lam)
                               .then((res) => {
                                 setServerResult(res);
-                                void loadExamStatisticsAndLeaderboard(exam.ma_de, mySub.ma_bai_lam);
-                                navigateTo('exam-result', { submissionId: mySub.ma_bai_lam, examId: exam.ma_de });
+                                void loadExamStatisticsAndLeaderboard(
+                                  exam.ma_de,
+                                  mySub.ma_bai_lam,
+                                );
+                                navigateTo("exam-result", {
+                                  submissionId: mySub.ma_bai_lam,
+                                  examId: exam.ma_de,
+                                });
                               })
                               .catch(() => {});
                           }}
                           className="text-xs font-semibold text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
                         >
                           <CheckCircle2 className="w-4 h-4" />
-                          <span>Đã thi: {Number(mySub.tong_diem ?? 0).toFixed(2)}đ (Xem KQ)</span>
+                          <span>
+                            Đã thi: {Number(mySub.tong_diem ?? 0).toFixed(2)}đ
+                            (Xem KQ)
+                          </span>
                         </button>
                       ) : (
                         <span className="text-xs text-slate-400">
-                          {(exam.so_luot_thi ?? 0) >= 30 ? '📊 Đã mở Phổ điểm & Xếp hạng' : `Cấu trúc ${exam.so_phan || 3} phần thi`}
+                          {(exam.so_luot_thi ?? 0) >= 30
+                            ? "📊 Đã mở Phổ điểm & Xếp hạng"
+                            : `Cấu trúc ${exam.so_phan || 3} phần thi`}
                         </span>
                       )}
 
@@ -1284,11 +1535,17 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                         onClick={() => void handleOpenExamInfo(exam)}
                         className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
                           isLocked
-                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 hover:bg-amber-500/30'
-                            : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30'
+                            ? "bg-amber-500/20 text-amber-300 border border-amber-500/30 hover:bg-amber-500/30"
+                            : "bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30"
                         }`}
                       >
-                        <span>{isLocked ? 'Xem Thông Tin (VIP)' : mySub ? 'Xem Thông Tin / Thi Lại' : 'Xem Thông Tin & Thi'}</span>
+                        <span>
+                          {isLocked
+                            ? "Xem Thông Tin (VIP)"
+                            : mySub
+                              ? "Xem Thông Tin / Thi Lại"
+                              : "Xem Thông Tin & Thi"}
+                        </span>
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -1298,7 +1555,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             </div>
           )}
         </div>
-      ) : activeScreenId === 'exam-result' ? (
+      ) : activeScreenId === "exam-result" ? (
         /* =====================================================================
            SCREEN 15: EXAM RESULT, SCORE DISTRIBUTION (>=30) & LEADERBOARD
            ===================================================================== */
@@ -1307,11 +1564,11 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             {/* Result Sub-Navigation Tabs */}
             <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-[#080c1d] border border-white/5 overflow-x-auto">
               <button
-                onClick={() => setActiveResultTab('overview')}
+                onClick={() => setActiveResultTab("overview")}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-                  activeResultTab === 'overview'
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'text-slate-400 hover:text-white'
+                  activeResultTab === "overview"
+                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                    : "text-slate-400 hover:text-white"
                 }`}
               >
                 <BarChart2 className="w-3.5 h-3.5" />
@@ -1319,37 +1576,46 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
               </button>
               <button
                 onClick={() => {
-                  setActiveResultTab('distribution');
-                  if (serverResult.examId && (!examStats || examStats.examId !== serverResult.examId)) {
-                    void loadExamStatisticsAndLeaderboard(serverResult.examId, serverResult.attemptId);
+                  setActiveResultTab("distribution");
+                  if (
+                    serverResult.examId &&
+                    (!examStats || examStats.examId !== serverResult.examId)
+                  ) {
+                    void loadExamStatisticsAndLeaderboard(
+                      serverResult.examId,
+                      serverResult.attemptId,
+                    );
                   }
                 }}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-                  activeResultTab === 'distribution'
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'text-slate-400 hover:text-white'
+                  activeResultTab === "distribution"
+                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                    : "text-slate-400 hover:text-white"
                 }`}
               >
                 <Trophy className="w-3.5 h-3.5" />
                 <span>2. Phổ Điểm & Xếp Hạng</span>
               </button>
               <button
-                onClick={() => setActiveResultTab('review_questions')}
+                onClick={() => setActiveResultTab("review_questions")}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-                  activeResultTab === 'review_questions'
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'text-slate-400 hover:text-white'
+                  activeResultTab === "review_questions"
+                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                    : "text-slate-400 hover:text-white"
                 }`}
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>3. Xem Lại Bài Thi & Lời Giải ({serverResult.items?.length ?? 0} câu)</span>
+                <span>
+                  3. Xem Lại Bài Thi & Lời Giải (
+                  {serverResult.items?.length ?? 0} câu)
+                </span>
               </button>
               <button
-                onClick={() => setActiveResultTab('history')}
+                onClick={() => setActiveResultTab("history")}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-                  activeResultTab === 'history'
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'text-slate-400 hover:text-white'
+                  activeResultTab === "history"
+                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                    : "text-slate-400 hover:text-white"
                 }`}
               >
                 <Award className="w-3.5 h-3.5" />
@@ -1358,7 +1624,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             </div>
 
             {/* TAB 1: OVERVIEW */}
-            {activeResultTab === 'overview' && (
+            {activeResultTab === "overview" && (
               <div className="space-y-6">
                 <div className="p-6 sm:p-8 rounded-2xl cosmic-card border border-indigo-500/30 text-center space-y-5">
                   <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
@@ -1367,40 +1633,55 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                     </span>
                     <span className="text-slate-500">•</span>
                     <span className="text-slate-300">
-                      Môn thi: <strong className="text-white">{serverResult.subjectName || serverResult.subjectId}</strong>
+                      Môn thi:{" "}
+                      <strong className="text-white">
+                        {serverResult.subjectName || serverResult.subjectId}
+                      </strong>
                     </span>
                     <span className="text-slate-500">•</span>
                     <span
                       className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] ${
-                        serverResult.status === 'cho_cham'
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                        serverResult.status === "cho_cham"
+                          ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                          : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
                       }`}
                     >
-                      {serverResult.status === 'cho_cham' ? 'Kết quả đang được xử lý' : 'Đã chấm hoàn tất'}
+                      {serverResult.status === "cho_cham"
+                        ? "Kết quả đang được xử lý"
+                        : "Đã chấm hoàn tất"}
                     </span>
                   </div>
 
                   <h3 className="text-lg sm:text-xl font-bold text-white">
-                    {serverResult.examTitle || activeExam?.tieu_de || 'Kết Quả Bài Thi Thử'}
+                    {serverResult.examTitle ||
+                      activeExam?.tieu_de ||
+                      "Kết Quả Bài Thi Thử"}
                   </h3>
 
                   <div className="text-6xl font-black text-cyan-300 font-space tracking-tight">
-                    {Number(serverResult.score).toFixed(2)}{' '}
+                    {Number(serverResult.score).toFixed(2)}{" "}
                     <span className="text-lg text-slate-400 font-normal">
-                      / {Number(serverResult.maxScore || 10).toFixed(2)} (Thang điểm {serverResult.examScale ?? 10})
+                      / {Number(serverResult.maxScore || 10).toFixed(2)} (Thang
+                      điểm {serverResult.examScale ?? 10})
                     </span>
                   </div>
 
                   <p className="text-xs text-slate-300">
-                    Thời gian hoàn thành: <strong>{formatDuration(serverResult.durationSeconds)}</strong>
+                    Thời gian hoàn thành:{" "}
+                    <strong>
+                      {formatDuration(serverResult.durationSeconds)}
+                    </strong>
                     {serverResult.submittedAt && (
                       <>
-                        {' '}
-                        • Nộp lúc:{' '}
+                        {" "}
+                        • Nộp lúc:{" "}
                         <strong>
-                          {new Date(serverResult.submittedAt).toLocaleTimeString('vi-VN')}{' '}
-                          {new Date(serverResult.submittedAt).toLocaleDateString('vi-VN')}
+                          {new Date(
+                            serverResult.submittedAt,
+                          ).toLocaleTimeString("vi-VN")}{" "}
+                          {new Date(
+                            serverResult.submittedAt,
+                          ).toLocaleDateString("vi-VN")}
                         </strong>
                       </>
                     )}
@@ -1409,96 +1690,132 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                   {/* Correct / Wrong / Unanswered Summary */}
                   <div className="max-w-xl mx-auto grid grid-cols-3 gap-3 pt-1 text-center">
                     <div className="p-3.5 rounded-xl bg-emerald-950/40 border border-emerald-500/30">
-                      <div className="text-[10px] text-emerald-300 font-bold uppercase">Số Câu Đúng</div>
-                      <div className="text-xl font-black text-emerald-400">{serverResult.correctCount} câu</div>
+                      <div className="text-[10px] text-emerald-300 font-bold uppercase">
+                        Số Câu Đúng
+                      </div>
+                      <div className="text-xl font-black text-emerald-400">
+                        {serverResult.correctCount} câu
+                      </div>
                     </div>
                     <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30">
-                      <div className="text-[10px] text-rose-300 font-bold uppercase">Số Câu Sai</div>
-                      <div className="text-xl font-black text-rose-400">{serverResult.wrongCount} câu</div>
+                      <div className="text-[10px] text-rose-300 font-bold uppercase">
+                        Số Câu Sai
+                      </div>
+                      <div className="text-xl font-black text-rose-400">
+                        {serverResult.wrongCount} câu
+                      </div>
                     </div>
                     <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-700">
-                      <div className="text-[10px] text-slate-400 font-bold uppercase">Số Câu Bỏ Trống</div>
-                      <div className="text-xl font-black text-slate-300">{serverResult.unansweredCount} câu</div>
+                      <div className="text-[10px] text-slate-400 font-bold uppercase">
+                        Số Câu Bỏ Trống
+                      </div>
+                      <div className="text-xl font-black text-slate-300">
+                        {serverResult.unansweredCount} câu
+                      </div>
                     </div>
                   </div>
 
                   {/* Section Breakdown (Điểm từng phần) */}
-                  {serverResult.sectionBreakdown && Object.keys(serverResult.sectionBreakdown).length > 0 && (
-                    <div className="max-w-3xl mx-auto pt-3 text-left space-y-2">
-                      <h4 className="text-xs font-bold uppercase text-slate-300">Điểm Theo Từng Phần Thi:</h4>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        {Object.values(serverResult.sectionBreakdown).map((sec) => (
-                          <div
-                            key={sec.sectionId}
-                            className="p-3.5 rounded-xl bg-[#0b0f24] border border-white/10 space-y-1"
-                          >
-                            <div className="text-[11px] font-semibold text-slate-300 line-clamp-1">
-                              {sec.sectionName}
-                            </div>
-                            <div className="flex items-baseline justify-between">
-                              <span className="text-lg font-black text-cyan-400">
-                                {sec.earned.toFixed(2)} / {sec.max.toFixed(2)}đ
-                              </span>
-                              <span className="text-[11px] text-slate-400">
-                                Đúng {sec.correct}/{sec.total} câu
-                              </span>
-                            </div>
-                          </div>
-                        ))}
+                  {serverResult.sectionBreakdown &&
+                    Object.keys(serverResult.sectionBreakdown).length > 0 && (
+                      <div className="max-w-3xl mx-auto pt-3 text-left space-y-2">
+                        <h4 className="text-xs font-bold uppercase text-slate-300">
+                          Điểm Theo Từng Phần Thi:
+                        </h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          {Object.values(serverResult.sectionBreakdown).map(
+                            (sec) => (
+                              <div
+                                key={sec.sectionId}
+                                className="p-3.5 rounded-xl bg-[#0b0f24] border border-white/10 space-y-1"
+                              >
+                                <div className="text-[11px] font-semibold text-slate-300 line-clamp-1">
+                                  {sec.sectionName}
+                                </div>
+                                <div className="flex items-baseline justify-between">
+                                  <span className="text-lg font-black text-cyan-400">
+                                    {sec.earned.toFixed(2)} /{" "}
+                                    {sec.max.toFixed(2)}đ
+                                  </span>
+                                  <span className="text-[11px] text-slate-400">
+                                    Đúng {sec.correct}/{sec.total} câu
+                                  </span>
+                                </div>
+                              </div>
+                            ),
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
                   {/* Topic Breakdown & Weak Topics Analysis */}
-                  {serverResult.topicBreakdown && Object.keys(serverResult.topicBreakdown).length > 0 && (
-                    <div className="max-w-3xl mx-auto pt-3 text-left space-y-3">
-                      <h4 className="text-xs font-bold uppercase text-slate-300">
-                        Điểm Theo Chủ Đề & Phân Tích Chủ Đề Còn Yếu:
-                      </h4>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {Object.entries(serverResult.topicBreakdown).map(([tId, tb]) => {
-                          const ratio = tb.max > 0 ? Math.round((tb.earned / tb.max) * 100) : 0;
-                          const isWeak = ratio < 60;
-                          return (
-                            <div
-                              key={tId}
-                              className={`p-3.5 rounded-xl border space-y-1.5 ${
-                                isWeak
-                                  ? 'bg-rose-950/20 border-rose-500/30'
-                                  : 'bg-[#0b0f24] border-white/10'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-bold text-white">{tb.topicName || tId}</span>
-                                <span
-                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  {serverResult.topicBreakdown &&
+                    Object.keys(serverResult.topicBreakdown).length > 0 && (
+                      <div className="max-w-3xl mx-auto pt-3 text-left space-y-3">
+                        <h4 className="text-xs font-bold uppercase text-slate-300">
+                          Điểm Theo Chủ Đề & Phân Tích Chủ Đề Còn Yếu:
+                        </h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {Object.entries(serverResult.topicBreakdown).map(
+                            ([tId, tb]) => {
+                              const ratio =
+                                tb.max > 0
+                                  ? Math.round((tb.earned / tb.max) * 100)
+                                  : 0;
+                              const isWeak = ratio < 60;
+                              return (
+                                <div
+                                  key={tId}
+                                  className={`p-3.5 rounded-xl border space-y-1.5 ${
                                     isWeak
-                                      ? 'bg-rose-500/20 text-rose-300'
-                                      : 'bg-emerald-500/20 text-emerald-300'
+                                      ? "bg-rose-950/20 border-rose-500/30"
+                                      : "bg-[#0b0f24] border-white/10"
                                   }`}
                                 >
-                                  {isWeak ? 'Cần ôn tập thêm' : 'Đạt yêu cầu'} ({ratio}%)
-                                </span>
-                              </div>
-                              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                                <span>
-                                  Điểm đạt: <strong className="text-slate-200">{tb.earned.toFixed(2)}/{tb.max.toFixed(2)}đ</strong>
-                                </span>
-                                <span>
-                                  Đúng trọn vẹn: <strong className="text-slate-200">{tb.correct}/{tb.total} câu</strong>
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
+                                  <div className="flex items-center justify-between text-xs">
+                                    <span className="font-bold text-white">
+                                      {tb.topicName || tId}
+                                    </span>
+                                    <span
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                        isWeak
+                                          ? "bg-rose-500/20 text-rose-300"
+                                          : "bg-emerald-500/20 text-emerald-300"
+                                      }`}
+                                    >
+                                      {isWeak
+                                        ? "Cần ôn tập thêm"
+                                        : "Đạt yêu cầu"}{" "}
+                                      ({ratio}%)
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                                    <span>
+                                      Điểm đạt:{" "}
+                                      <strong className="text-slate-200">
+                                        {tb.earned.toFixed(2)}/
+                                        {tb.max.toFixed(2)}đ
+                                      </strong>
+                                    </span>
+                                    <span>
+                                      Đúng trọn vẹn:{" "}
+                                      <strong className="text-slate-200">
+                                        {tb.correct}/{tb.total} câu
+                                      </strong>
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            },
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
                   {/* Action Buttons */}
                   <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
                     <button
-                      onClick={() => setActiveResultTab('review_questions')}
+                      onClick={() => setActiveResultTab("review_questions")}
                       className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-600 text-slate-950 font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-lg shadow-cyan-500/20"
                     >
                       <FileText className="w-4 h-4" />
@@ -1506,7 +1823,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                     </button>
 
                     <button
-                      onClick={() => setActiveResultTab('distribution')}
+                      onClick={() => setActiveResultTab("distribution")}
                       className="px-5 py-2.5 rounded-xl bg-indigo-600/30 border border-indigo-400/40 text-cyan-200 hover:bg-indigo-600/50 font-bold text-xs flex items-center gap-2 transition cursor-pointer"
                     >
                       <Trophy className="w-4 h-4 text-amber-400" />
@@ -1516,7 +1833,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                     <button
                       onClick={() => {
                         setServerResult(null);
-                        navigateTo('exam-catalog');
+                        navigateTo("exam-catalog");
                       }}
                       className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center gap-2 transition cursor-pointer"
                     >
@@ -1525,7 +1842,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                     </button>
 
                     <button
-                      onClick={() => navigateTo('practice-result')}
+                      onClick={() => navigateTo("practice-result")}
                       className="px-5 py-2.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30 font-bold text-xs flex items-center gap-2 transition cursor-pointer"
                     >
                       <AlertTriangle className="w-4 h-4" />
@@ -1533,7 +1850,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                     </button>
 
                     <button
-                      onClick={() => navigateTo('review-progress')}
+                      onClick={() => navigateTo("review-progress")}
                       className="px-5 py-2.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 font-bold text-xs flex items-center gap-2 transition cursor-pointer"
                     >
                       <TrendingUp className="w-4 h-4" />
@@ -1545,12 +1862,14 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             )}
 
             {/* TAB 2: SCORE DISTRIBUTION (>= 30 VALID ATTEMPTS RULE) & LEADERBOARD */}
-            {activeResultTab === 'distribution' && (
+            {activeResultTab === "distribution" && (
               <div className="space-y-6">
                 {statsLoading ? (
                   <div className="p-10 rounded-2xl cosmic-card border border-white/5 flex flex-col items-center gap-3">
                     <Loader2 className="w-6 h-6 animate-spin text-cyan-400" />
-                    <span className="text-xs text-slate-300">Đang tính toán phổ điểm và xếp hạng từ PostgreSQL...</span>
+                    <span className="text-xs text-slate-300">
+                      Đang tính toán phổ điểm và xếp hạng từ PostgreSQL...
+                    </span>
                   </div>
                 ) : !examStats || !examStats.unlocked ? (
                   /* LOCKED WHEN < 30 VALID ATTEMPTS */
@@ -1566,54 +1885,69 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                     </h4>
                     <p className="text-sm font-semibold text-amber-300">
                       {examStats?.message ||
-                        'Đề thi cần tối thiểu 30 lượt thi hợp lệ để mở khóa chức năng phổ điểm và xếp hạng.'}
+                        "Đề thi cần tối thiểu 30 lượt thi hợp lệ để mở khóa chức năng phổ điểm và xếp hạng."}
                     </p>
                     <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-slate-300">
                       <span>Số lượt thi hợp lệ hiện tại:</span>
                       <strong className="text-cyan-400">
-                        {examStats?.validAttemptsCount ?? 0} / {examStats?.minimumRequiredAttempts ?? 30} lượt
+                        {examStats?.validAttemptsCount ?? 0} /{" "}
+                        {examStats?.minimumRequiredAttempts ?? 30} lượt
                       </strong>
                     </div>
                   </div>
                 ) : (
                   /* UNLOCKED WHEN >= 30 VALID ATTEMPTS */
-                  <div data-testid="exam-stats-unlocked-panel" className="space-y-6">
+                  <div
+                    data-testid="exam-stats-unlocked-panel"
+                    className="space-y-6"
+                  >
                     {/* Summary KPI Cards */}
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
                       <div className="p-4 rounded-2xl cosmic-card border border-white/10">
-                        <div className="text-[11px] text-slate-400">Số lượt thi hợp lệ</div>
+                        <div className="text-[11px] text-slate-400">
+                          Số lượt thi hợp lệ
+                        </div>
                         <div className="text-2xl font-black text-white font-space">
                           {examStats.summary?.validAttemptsCount}
                         </div>
                       </div>
                       <div className="p-4 rounded-2xl cosmic-card border border-white/10">
-                        <div className="text-[11px] text-slate-400">Điểm trung bình</div>
+                        <div className="text-[11px] text-slate-400">
+                          Điểm trung bình
+                        </div>
                         <div className="text-2xl font-black text-cyan-400 font-space">
                           {examStats.summary?.averageScore.toFixed(2)}
                         </div>
                       </div>
                       <div className="p-4 rounded-2xl cosmic-card border border-white/10">
-                        <div className="text-[11px] text-slate-400">Điểm cao nhất</div>
+                        <div className="text-[11px] text-slate-400">
+                          Điểm cao nhất
+                        </div>
                         <div className="text-2xl font-black text-emerald-400 font-space">
                           {examStats.summary?.highestScore.toFixed(2)}
                         </div>
                       </div>
                       <div className="p-4 rounded-2xl cosmic-card border border-white/10">
-                        <div className="text-[11px] text-slate-400">Điểm thấp nhất</div>
+                        <div className="text-[11px] text-slate-400">
+                          Điểm thấp nhất
+                        </div>
                         <div className="text-2xl font-black text-rose-400 font-space">
                           {examStats.summary?.lowestScore.toFixed(2)}
                         </div>
                       </div>
                       <div className="p-4 rounded-2xl cosmic-card border border-indigo-500/30 bg-indigo-950/20">
-                        <div className="text-[11px] text-cyan-300 font-semibold">Thứ hạng của bạn</div>
+                        <div className="text-[11px] text-cyan-300 font-semibold">
+                          Thứ hạng của bạn
+                        </div>
                         <div className="text-2xl font-black text-amber-300 font-space">
                           {examStats.myRanking
                             ? `#${examStats.myRanking.rank} / ${examStats.myRanking.totalAttempts}`
-                            : '—'}
+                            : "—"}
                         </div>
                         {examStats.myRanking && (
                           <div className="text-[10px] text-slate-300 mt-0.5">
-                            ≥ {examStats.myRanking.percentileLessOrEqual}% thí sinh
+                            ≥ {examStats.myRanking.percentileLessOrEqual}% thí
+                            sinh
                           </div>
                         )}
                       </div>
@@ -1625,40 +1959,60 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                         <div>
                           <h4 className="font-bold text-white text-sm flex items-center gap-2">
                             <BarChart2 className="w-4 h-4 text-cyan-400" />
-                            <span>Biểu Đồ Phân Bố Phổ Điểm Thực Tế ({examStats.validAttemptsCount} lượt hợp lệ)</span>
+                            <span>
+                              Biểu Đồ Phân Bố Phổ Điểm Thực Tế (
+                              {examStats.validAttemptsCount} lượt hợp lệ)
+                            </span>
                           </h4>
                           <p className="text-xs text-slate-400">
-                            Tính toán trực tiếp từ các bài thi đã chấm hoàn tất trong PostgreSQL
+                            Tính toán trực tiếp từ các bài thi đã chấm hoàn tất
+                            trong PostgreSQL
                           </p>
                         </div>
                         {examStats.myRanking && (
                           <span className="text-xs font-bold text-cyan-300 bg-cyan-950/50 px-3 py-1 rounded-lg border border-cyan-500/30">
-                            Điểm của bạn: {examStats.myRanking.score.toFixed(2)}đ (Hạng #{examStats.myRanking.rank})
+                            Điểm của bạn: {examStats.myRanking.score.toFixed(2)}
+                            đ (Hạng #{examStats.myRanking.rank})
                           </span>
                         )}
                       </div>
 
                       {(() => {
                         const dist = examStats.distribution ?? [];
-                        const maxBucketCount = Math.max(1, ...dist.map((b) => b.count));
+                        const maxBucketCount = Math.max(
+                          1,
+                          ...dist.map((b) => b.count),
+                        );
                         return (
                           <div className="grid grid-cols-10 gap-2 items-end h-44 pt-6 px-2">
                             {dist.map((b) => {
-                              const isMyBucket = examStats.myRanking?.bucketIndex === b.bucketIndex;
-                              const heightPct = Math.max(4, Math.round((b.count / maxBucketCount) * 100));
+                              const isMyBucket =
+                                examStats.myRanking?.bucketIndex ===
+                                b.bucketIndex;
+                              const heightPct = Math.max(
+                                4,
+                                Math.round((b.count / maxBucketCount) * 100),
+                              );
                               return (
-                                <div key={b.bucketIndex} className="flex flex-col items-center justify-end h-full gap-1.5">
-                                  <span className="text-[10px] font-bold text-slate-300">{b.count}</span>
+                                <div
+                                  key={b.bucketIndex}
+                                  className="flex flex-col items-center justify-end h-full gap-1.5"
+                                >
+                                  <span className="text-[10px] font-bold text-slate-300">
+                                    {b.count}
+                                  </span>
                                   <div
                                     className={`w-full rounded-t-lg transition ${
                                       isMyBucket
-                                        ? 'bg-gradient-to-t from-cyan-500 to-amber-300 shadow-lg shadow-cyan-500/30'
-                                        : 'bg-indigo-500/50 hover:bg-indigo-400/70'
+                                        ? "bg-gradient-to-t from-cyan-500 to-amber-300 shadow-lg shadow-cyan-500/30"
+                                        : "bg-indigo-500/50 hover:bg-indigo-400/70"
                                     }`}
                                     style={{ height: `${heightPct}%` }}
                                     title={`Khoảng ${b.label} điểm: ${b.count} lượt (${b.percentage}%)`}
                                   />
-                                  <span className="text-[10px] text-slate-400 font-mono text-center">{b.label}</span>
+                                  <span className="text-[10px] text-slate-400 font-mono text-center">
+                                    {b.label}
+                                  </span>
                                 </div>
                               );
                             })}
@@ -1670,10 +2024,18 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                       {examStats.scoreRanges && (
                         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-4 border-t border-white/10">
                           {examStats.scoreRanges.map((r) => (
-                            <div key={r.id} className="p-3 rounded-xl bg-[#0a0e22] border border-white/5 text-xs">
-                              <div className="text-slate-400 text-[11px]">{r.label}</div>
+                            <div
+                              key={r.id}
+                              className="p-3 rounded-xl bg-[#0a0e22] border border-white/5 text-xs"
+                            >
+                              <div className="text-slate-400 text-[11px]">
+                                {r.label}
+                              </div>
                               <div className="text-base font-bold text-white mt-1">
-                                {r.count} lượt <span className="text-cyan-400 text-xs">({r.percentage}%)</span>
+                                {r.count} lượt{" "}
+                                <span className="text-cyan-400 text-xs">
+                                  ({r.percentage}%)
+                                </span>
                               </div>
                             </div>
                           ))}
@@ -1687,10 +2049,13 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                         <div className="flex items-center justify-between">
                           <h4 className="font-bold text-white text-sm flex items-center gap-2">
                             <Trophy className="w-4 h-4 text-amber-400" />
-                            <span>Bảng Xếp Hạng Đề Thi (Bảo Mật Danh Tính Thí Sinh)</span>
+                            <span>
+                              Bảng Xếp Hạng Đề Thi (Bảo Mật Danh Tính Thí Sinh)
+                            </span>
                           </h4>
                           <span className="text-xs text-slate-400">
-                            Top {examLeaderboard.entries.length} lượt thi điểm cao nhất
+                            Top {examLeaderboard.entries.length} lượt thi điểm
+                            cao nhất
                           </span>
                         </div>
 
@@ -1706,24 +2071,34 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-white/5">
-                              {examLeaderboard.entries.slice(0, 15).map((entry) => (
-                                <tr
-                                  key={entry.orderIndex}
-                                  className={
-                                    entry.isCurrentUser
-                                      ? 'bg-cyan-500/15 text-cyan-200 font-bold'
-                                      : 'text-slate-300'
-                                  }
-                                >
-                                  <td className="py-2.5 px-3 font-mono">#{entry.rank}</td>
-                                  <td className="py-2.5 px-3">{entry.displayLabel}</td>
-                                  <td className="py-2.5 px-3 font-mono font-bold text-cyan-300">
-                                    {entry.score.toFixed(2)}đ
-                                  </td>
-                                  <td className="py-2.5 px-3">{entry.correctCount} câu</td>
-                                  <td className="py-2.5 px-3">{formatDuration(entry.durationSeconds)}</td>
-                                </tr>
-                              ))}
+                              {examLeaderboard.entries
+                                .slice(0, 15)
+                                .map((entry) => (
+                                  <tr
+                                    key={entry.orderIndex}
+                                    className={
+                                      entry.isCurrentUser
+                                        ? "bg-cyan-500/15 text-cyan-200 font-bold"
+                                        : "text-slate-300"
+                                    }
+                                  >
+                                    <td className="py-2.5 px-3 font-mono">
+                                      #{entry.rank}
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                      {entry.displayLabel}
+                                    </td>
+                                    <td className="py-2.5 px-3 font-mono font-bold text-cyan-300">
+                                      {entry.score.toFixed(2)}đ
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                      {entry.correctCount} câu
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                      {formatDuration(entry.durationSeconds)}
+                                    </td>
+                                  </tr>
+                                ))}
                             </tbody>
                           </table>
                         </div>
@@ -1735,19 +2110,21 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             )}
 
             {/* TAB 3: DETAILED QUESTION REVIEW & EXPLANATIONS */}
-            {activeResultTab === 'review_questions' && (
+            {activeResultTab === "review_questions" && (
               <div className="space-y-4">
                 <div className="p-4 rounded-xl cosmic-card border border-white/5 flex items-center justify-between">
                   <div>
-                    <h4 className="font-bold text-white text-sm">Chi Tiết Từng Câu Hỏi & Lời Giải Chuẩn</h4>
+                    <h4 className="font-bold text-white text-sm">
+                      Chi Tiết Từng Câu Hỏi & Lời Giải Chuẩn
+                    </h4>
                     <p className="text-xs text-slate-400">
                       {serverResult.canShowSolutions === false
-                        ? 'Đề thi này áp dụng chính sách ẩn đáp án/lời giải cho đến khi đóng kỳ thi.'
-                        : 'Đối chiếu đáp án đã chọn, điểm từng câu (kể cả từng ý Đúng/Sai) và lời giải chi tiết'}
+                        ? "Đề thi này áp dụng chính sách ẩn đáp án/lời giải cho đến khi đóng kỳ thi."
+                        : "Đối chiếu đáp án đã chọn, điểm từng câu (kể cả từng ý Đúng/Sai) và lời giải chi tiết"}
                     </p>
                   </div>
                   <button
-                    onClick={() => setActiveResultTab('overview')}
+                    onClick={() => setActiveResultTab("overview")}
                     className="text-xs text-cyan-400 hover:underline cursor-pointer"
                   >
                     ← Về tổng quan
@@ -1756,22 +2133,22 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 
                 {(serverResult.items ?? []).map((item, idx) => {
                   const status = item.isUnanswered
-                    ? 'unanswered'
+                    ? "unanswered"
                     : item.requiresManualGrading
-                    ? 'pending'
-                    : item.isCorrect
-                    ? 'correct'
-                    : 'wrong';
+                      ? "pending"
+                      : item.isCorrect
+                        ? "correct"
+                        : "wrong";
 
                   return (
                     <div
                       key={item.questionId}
                       className={`p-5 rounded-2xl cosmic-card border space-y-3 ${
-                        status === 'correct'
-                          ? 'border-emerald-500/30 bg-emerald-950/10'
-                          : status === 'wrong'
-                          ? 'border-rose-500/30 bg-rose-950/10'
-                          : 'border-white/10'
+                        status === "correct"
+                          ? "border-emerald-500/30 bg-emerald-950/10"
+                          : status === "wrong"
+                            ? "border-rose-500/30 bg-rose-950/10"
+                            : "border-white/10"
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1786,82 +2163,128 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                         <div className="flex items-center gap-2">
                           <span
                             className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
-                              status === 'correct'
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                : status === 'wrong'
-                                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                                : status === 'pending'
-                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                : 'bg-slate-700/40 text-slate-300 border border-slate-600'
+                              status === "correct"
+                                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                                : status === "wrong"
+                                  ? "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+                                  : status === "pending"
+                                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                                    : "bg-slate-700/40 text-slate-300 border border-slate-600"
                             }`}
                           >
-                            {status === 'correct'
-                              ? 'Đúng trọn vẹn'
-                              : status === 'wrong'
-                              ? item.earnedScore > 0
-                                ? `Đúng một phần (+${item.earnedScore}đ)`
-                                : 'Sai'
-                              : status === 'pending'
-                              ? 'Chờ chấm tự luận'
-                              : 'Bỏ trống'}
+                            {status === "correct"
+                              ? "Đúng trọn vẹn"
+                              : status === "wrong"
+                                ? item.earnedScore > 0
+                                  ? `Đúng một phần (+${item.earnedScore}đ)`
+                                  : "Sai"
+                                : status === "pending"
+                                  ? "Chờ chấm tự luận"
+                                  : "Bỏ trống"}
                           </span>
                           <span className="text-xs text-amber-300 font-bold font-mono">
-                            {item.earnedScore.toFixed(2)} / {item.maxScore.toFixed(2)}đ
+                            {item.earnedScore.toFixed(2)} /{" "}
+                            {item.maxScore.toFixed(2)}đ
                           </span>
                         </div>
                       </div>
 
-                      <p className="text-sm text-slate-100 font-medium whitespace-pre-line">{item.content}</p>
+                      <RichLessonContent
+                        content={item.content}
+                        className="text-sm text-slate-100 font-medium whitespace-pre-line"
+                      />
 
                       <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-xs space-y-1.5">
                         <div className="flex items-center gap-2">
-                          <span className="text-slate-400">Câu trả lời của bạn:</span>
-                          <span className="font-semibold text-white">{item.userAnswerSummary || 'Bỏ trống'}</span>
+                          <span className="text-slate-400">
+                            Câu trả lời của bạn:
+                          </span>
+                          <span className="font-semibold text-white min-w-0">
+                            <RichLessonContent
+                              mode="inline"
+                              content={item.userAnswerSummary || "Bỏ trống"}
+                            />
+                          </span>
                         </div>
 
-                        {serverResult.canShowSolutions !== false && item.correctAnswer && (
-                          <div className="flex items-center gap-2">
-                            <span className="text-slate-400">Đáp án chuẩn:</span>
-                            <span className="font-semibold text-emerald-400">
-                              {item.format === 'nhieu_lua_chon'
-                                ? `Đáp án ${
-                                    item.correctAnswer.dap_an ??
-                                    ['A', 'B', 'C', 'D'][Number(item.correctAnswer.index ?? 0)]
-                                  }`
-                                : item.format === 'dung_sai' && item.correctAnswer.menh_de
-                                ? Object.entries(item.correctAnswer.menh_de as Record<string, boolean>)
-                                    .map(([k, v]) => `${k}: ${v ? 'Đúng' : 'Sai'}`)
-                                    .join(', ')
-                                : item.format === 'tra_loi_ngan'
-                                ? String(item.correctAnswer.gia_tri ?? item.correctAnswer.dap_an ?? '')
-                                : String(item.correctAnswer.tom_tat ?? 'Xem hướng dẫn chấm')}
-                            </span>
-                          </div>
-                        )}
+                        {serverResult.canShowSolutions !== false &&
+                          item.correctAnswer && (
+                            <div className="flex items-center gap-2">
+                              <span className="text-slate-400">
+                                Đáp án chuẩn:
+                              </span>
+                              <span className="font-semibold text-emerald-400 min-w-0">
+                                <RichLessonContent
+                                  mode="inline"
+                                  content={
+                                    item.format === "nhieu_lua_chon"
+                                      ? `Đáp án ${
+                                          item.correctAnswer.dap_an ??
+                                          ["A", "B", "C", "D"][
+                                            Number(
+                                              item.correctAnswer.index ?? 0,
+                                            )
+                                          ]
+                                        }`
+                                      : item.format === "dung_sai" &&
+                                          item.correctAnswer.menh_de
+                                        ? Object.entries(
+                                            item.correctAnswer
+                                              .menh_de as Record<
+                                              string,
+                                              boolean
+                                            >,
+                                          )
+                                            .map(
+                                              ([k, v]) =>
+                                                `${k}: ${v ? "Đúng" : "Sai"}`,
+                                            )
+                                            .join(", ")
+                                        : item.format === "tra_loi_ngan"
+                                          ? String(
+                                              item.correctAnswer.gia_tri ??
+                                                item.correctAnswer.dap_an ??
+                                                "",
+                                            )
+                                          : String(
+                                              item.correctAnswer.tom_tat ??
+                                                "Xem hướng dẫn chấm",
+                                            )
+                                  }
+                                />
+                              </span>
+                            </div>
+                          )}
                       </div>
 
-                      {serverResult.canShowSolutions !== false && item.explanation && (
-                        <div className="p-3.5 rounded-xl bg-[#080d22] border border-indigo-500/20 text-xs text-slate-300 space-y-1">
-                          <strong className="text-cyan-300 block">Lời giải chi tiết:</strong>
-                          <p className="whitespace-pre-line leading-relaxed">{item.explanation}</p>
-                        </div>
-                      )}
+                      {serverResult.canShowSolutions !== false &&
+                        item.explanation && (
+                          <div className="p-3.5 rounded-xl bg-[#080d22] border border-indigo-500/20 text-xs text-slate-300 space-y-1">
+                            <strong className="text-cyan-300 block">
+                              Lời giải chi tiết:
+                            </strong>
+                            <RichLessonContent
+                              content={item.explanation}
+                              className="whitespace-pre-line leading-relaxed"
+                            />
+                          </div>
+                        )}
 
                       <div className="flex justify-end pt-1">
                         <button
                           onClick={() =>
                             onAskAIQuestion({
                               id: item.questionId,
-                              subjectId: 'toan',
+                              subjectId: "toan",
                               grade: 12,
                               chapterId: item.topicId,
                               topic: item.topicName || item.topicId,
-                              type: 'choice',
-                              level: 'nhan_biet',
-                              content: item.content || '',
-                              explanation: item.explanation || '',
-                              accessTier: 'free',
-                              status: 'published',
+                              type: "choice",
+                              level: "nhan_biet",
+                              content: item.content || "",
+                              explanation: item.explanation || "",
+                              accessTier: "free",
+                              status: "published",
                               points: item.maxScore,
                             })
                           }
@@ -1878,16 +2301,21 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             )}
 
             {/* TAB 4: STUDENT EXAM HISTORY FROM POSTGRESQL */}
-            {activeResultTab === 'history' && (
+            {activeResultTab === "history" && (
               <div className="space-y-4">
                 <div className="p-4 rounded-xl cosmic-card border border-white/5 flex items-center justify-between">
                   <div>
-                    <h4 className="font-bold text-white text-sm">Lịch Sử Thi Thử Của Bạn (PostgreSQL)</h4>
+                    <h4 className="font-bold text-white text-sm">
+                      Lịch Sử Thi Thử Của Bạn (PostgreSQL)
+                    </h4>
                     <p className="text-xs text-slate-400">
-                      Toàn bộ các lần nộp bài thi thử của tài khoản <strong>{currentUser.name}</strong>
+                      Toàn bộ các lần nộp bài thi thử của tài khoản{" "}
+                      <strong>{currentUser.name}</strong>
                     </p>
                   </div>
-                  <span className="text-xs font-bold text-cyan-400">Tổng số: {myExamHistory.length} lượt thi</span>
+                  <span className="text-xs font-bold text-cyan-400">
+                    Tổng số: {myExamHistory.length} lượt thi
+                  </span>
                 </div>
 
                 {myExamHistory.length === 0 ? (
@@ -1902,22 +2330,35 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                         <div
                           key={h.ma_bai_lam}
                           className={`p-5 rounded-2xl cosmic-card border space-y-3 transition ${
-                            isCurrent ? 'border-cyan-400/60 bg-indigo-950/20' : 'border-white/5 hover:border-white/20'
+                            isCurrent
+                              ? "border-cyan-400/60 bg-indigo-950/20"
+                              : "border-white/5 hover:border-white/20"
                           }`}
                         >
                           <div className="flex items-center justify-between">
                             <span className="text-[11px] font-mono text-cyan-400">
                               {h.thoi_gian_nop
-                                ? new Date(h.thoi_gian_nop).toLocaleString('vi-VN')
-                                : new Date(h.thoi_gian_bat_dau).toLocaleString('vi-VN')}
+                                ? new Date(h.thoi_gian_nop).toLocaleString(
+                                    "vi-VN",
+                                  )
+                                : new Date(h.thoi_gian_bat_dau).toLocaleString(
+                                    "vi-VN",
+                                  )}
                             </span>
                             <span className="text-xl font-black text-cyan-300 font-space">
                               {Number(h.tong_diem ?? 0).toFixed(2)}đ
                             </span>
                           </div>
-                          <h5 className="font-bold text-sm text-white">{h.tieu_de_de || h.ma_de}</h5>
+                          <h5 className="font-bold text-sm text-white">
+                            {h.tieu_de_de || h.ma_de}
+                          </h5>
                           <div className="flex items-center gap-3 text-xs text-slate-400">
-                            <span>⏱ {formatDuration(Number(h.thoi_gian_lam_giay ?? 0))}</span>
+                            <span>
+                              ⏱{" "}
+                              {formatDuration(
+                                Number(h.thoi_gian_lam_giay ?? 0),
+                              )}
+                            </span>
                             <span>✓ {h.so_cau_dung} đúng</span>
                             <span>✗ {h.so_cau_sai} sai</span>
                             <span>○ {h.so_cau_bo_trong} trống</span>
@@ -1930,19 +2371,22 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                                   .then((res) => {
                                     setServerResult(res);
                                     if (res.examId) {
-                                      void loadExamStatisticsAndLeaderboard(res.examId, res.attemptId);
+                                      void loadExamStatisticsAndLeaderboard(
+                                        res.examId,
+                                        res.attemptId,
+                                      );
                                     }
-                                    setActiveResultTab('overview');
+                                    setActiveResultTab("overview");
                                   })
                                   .catch(() => {});
                               }}
                               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                                 isCurrent
-                                  ? 'bg-cyan-400 text-slate-950'
-                                  : 'bg-white/10 hover:bg-white/20 text-white'
+                                  ? "bg-cyan-400 text-slate-950"
+                                  : "bg-white/10 hover:bg-white/20 text-white"
                               }`}
                             >
-                              {isCurrent ? 'Đang Xem' : 'Xem Kết Quả Lần Này'}
+                              {isCurrent ? "Đang Xem" : "Xem Kết Quả Lần Này"}
                             </button>
                           </div>
                         </div>
@@ -1958,12 +2402,15 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             <div className="w-16 h-16 rounded-2xl bg-indigo-500/20 text-cyan-300 flex items-center justify-center mx-auto border border-indigo-500/30">
               <BarChart2 className="w-8 h-8" />
             </div>
-            <h3 className="text-xl font-bold text-white font-space">Chưa Có Kết Quả Bài Thi Thử</h3>
+            <h3 className="text-xl font-bold text-white font-space">
+              Chưa Có Kết Quả Bài Thi Thử
+            </h3>
             <p className="text-xs text-slate-300 leading-relaxed max-w-md mx-auto">
-              Hãy chọn một đề thi từ danh mục đề thi để bắt đầu làm bài và nhận phân tích kết quả chi tiết từ máy chủ!
+              Hãy chọn một đề thi từ danh mục đề thi để bắt đầu làm bài và nhận
+              phân tích kết quả chi tiết từ máy chủ!
             </p>
             <button
-              onClick={() => navigateTo('exam-catalog')}
+              onClick={() => navigateTo("exam-catalog")}
               className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-600 text-slate-950 font-bold text-xs inline-flex items-center gap-2 hover:opacity-90 transition cursor-pointer"
             >
               <Play className="w-4 h-4 fill-slate-950" />
@@ -1971,321 +2418,365 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             </button>
           </div>
         )
-      ) : (
-        /* =====================================================================
+      ) : /* =====================================================================
            SCREEN 14: ONLINE EXAM ROOM (PHÒNG THI TRỰC TUYẾN)
            ===================================================================== */
-        isExamRunning && activeExam && examQuestions.length > 0 ? (
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-            {/* Left Main Question Workspace */}
-            <div className="lg:col-span-3 space-y-4">
-              {/* Section Tabs Bar */}
-              {activeSections.length > 0 && (
-                <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-                  <button
-                    onClick={() => setActiveSectionFilter('all')}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition cursor-pointer ${
-                      activeSectionFilter === 'all'
-                        ? 'bg-indigo-600 text-white border-cyan-400/50'
-                        : 'bg-[#0a0e22] text-slate-300 border-white/5 hover:text-white'
-                    }`}
-                  >
-                    Toàn Bộ Đề ({examQuestions.length} câu)
-                  </button>
-                  {activeSections.map((sec) => {
-                    const secQuestions = examQuestions.filter((q) => q.sectionId === sec.phan_thi);
-                    return (
-                      <button
-                        key={sec.phan_thi}
-                        onClick={() => {
-                          setActiveSectionFilter(sec.phan_thi);
-                          const firstIdx = examQuestions.findIndex((q) => q.sectionId === sec.phan_thi);
-                          if (firstIdx !== -1) setCurrentQuestionIndex(firstIdx);
-                        }}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition cursor-pointer ${
-                          activeSectionFilter === sec.phan_thi
-                            ? 'bg-indigo-600 text-white border-cyan-400/50'
-                            : 'bg-[#0a0e22] text-slate-300 border-white/5 hover:text-white'
-                        }`}
-                      >
-                        {sec.ten_phan} ({secQuestions.length} câu)
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+      isExamRunning && activeExam && examQuestions.length > 0 ? (
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+          {/* Left Main Question Workspace */}
+          <div className="lg:col-span-3 space-y-4">
+            {/* Section Tabs Bar */}
+            {activeSections.length > 0 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                <button
+                  onClick={() => setActiveSectionFilter("all")}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition cursor-pointer ${
+                    activeSectionFilter === "all"
+                      ? "bg-indigo-600 text-white border-cyan-400/50"
+                      : "bg-[#0a0e22] text-slate-300 border-white/5 hover:text-white"
+                  }`}
+                >
+                  Toàn Bộ Đề ({examQuestions.length} câu)
+                </button>
+                {activeSections.map((sec) => {
+                  const secQuestions = examQuestions.filter(
+                    (q) => q.sectionId === sec.phan_thi,
+                  );
+                  return (
+                    <button
+                      key={sec.phan_thi}
+                      onClick={() => {
+                        setActiveSectionFilter(sec.phan_thi);
+                        const firstIdx = examQuestions.findIndex(
+                          (q) => q.sectionId === sec.phan_thi,
+                        );
+                        if (firstIdx !== -1) setCurrentQuestionIndex(firstIdx);
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition cursor-pointer ${
+                        activeSectionFilter === sec.phan_thi
+                          ? "bg-indigo-600 text-white border-cyan-400/50"
+                          : "bg-[#0a0e22] text-slate-300 border-white/5 hover:text-white"
+                      }`}
+                    >
+                      {sec.ten_phan} ({secQuestions.length} câu)
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-              {currentQ && (
-                <div className="p-6 rounded-2xl cosmic-card border border-indigo-500/30 space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-300 font-bold text-xs">
-                        Câu {currentQuestionIndex + 1} / {examQuestions.length}
-                      </span>
-                      <span className="text-xs text-slate-300 font-semibold">{currentQ.topic}</span>
-                      <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-white/5 text-slate-300 border border-white/10">
-                        {currentQ.type === 'choice'
-                          ? 'Trắc nghiệm 4 lựa chọn'
-                          : currentQ.type === 'true_false'
-                          ? 'Đúng / Sai (4 mệnh đề)'
-                          : currentQ.type === 'short_answer'
-                          ? 'Trả lời ngắn'
-                          : 'Đáp án trắc nghiệm'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <span className="text-xs text-amber-300 font-bold font-mono">
-                        Điểm tối đa: {currentQ.points}đ
-                      </span>
-                      <button
-                        onClick={() => handleToggleFlag(currentQ.id)}
-                        data-testid="flag-question-btn"
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer ${
-                          userAnswers[currentQ.id]?.isFlagged
-                            ? 'bg-amber-500/25 border-amber-400 text-amber-300'
-                            : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        <Flag className="w-3.5 h-3.5" />
-                        <span>
-                          {userAnswers[currentQ.id]?.isFlagged ? 'Đã đánh dấu xem lại' : 'Đánh dấu xem lại'}
-                        </span>
-                      </button>
-                    </div>
+            {currentQ && (
+              <div className="p-6 rounded-2xl cosmic-card border border-indigo-500/30 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-300 font-bold text-xs">
+                      Câu {currentQuestionIndex + 1} / {examQuestions.length}
+                    </span>
+                    <span className="text-xs text-slate-300 font-semibold">
+                      {currentQ.topic}
+                    </span>
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-white/5 text-slate-300 border border-white/10">
+                      {currentQ.type === "choice"
+                        ? "Trắc nghiệm 4 lựa chọn"
+                        : currentQ.type === "true_false"
+                          ? "Đúng / Sai (4 mệnh đề)"
+                          : currentQ.type === "short_answer"
+                            ? "Trả lời ngắn"
+                            : "Đáp án trắc nghiệm"}
+                    </span>
                   </div>
 
-                  <p className="text-base text-slate-100 font-medium whitespace-pre-line leading-relaxed">
-                    {currentQ.content}
-                  </p>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-amber-300 font-bold font-mono">
+                      Điểm tối đa: {currentQ.points}đ
+                    </span>
+                    <button
+                      onClick={() => handleToggleFlag(currentQ.id)}
+                      data-testid="flag-question-btn"
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+                        userAnswers[currentQ.id]?.isFlagged
+                          ? "bg-amber-500/25 border-amber-400 text-amber-300"
+                          : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      <Flag className="w-3.5 h-3.5" />
+                      <span>
+                        {userAnswers[currentQ.id]?.isFlagged
+                          ? "Đã đánh dấu xem lại"
+                          : "Đánh dấu xem lại"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
 
-                  {/* 1. Multiple Choice (`nhieu_lua_chon`) */}
-                  {currentQ.type === 'choice' && currentQ.options && (
-                    <div className="space-y-2.5">
-                      {currentQ.options.map((opt, idx) => {
-                        const isSelected = userAnswers[currentQ.id]?.selectedOptionIndex === idx;
-                        return (
+                <RichLessonContent
+                  content={currentQ.content}
+                  className="text-base text-slate-100 font-medium whitespace-pre-line leading-relaxed"
+                />
+
+                {/* 1. Multiple Choice (`nhieu_lua_chon`) */}
+                {currentQ.type === "choice" && currentQ.options && (
+                  <div className="space-y-2.5">
+                    {currentQ.options.map((opt, idx) => {
+                      const isSelected =
+                        userAnswers[currentQ.id]?.selectedOptionIndex === idx;
+                      return (
+                        <div
+                          key={idx}
+                          onClick={() => handleSelectOption(idx)}
+                          data-testid={`exam-option-${idx}`}
+                          className={`p-3.5 rounded-xl cursor-pointer border text-sm font-medium transition flex items-center gap-3 ${
+                            isSelected
+                              ? "bg-indigo-600/30 border-cyan-400 text-white"
+                              : "bg-[#0a0e22] border-white/5 text-slate-300 hover:border-indigo-500/40"
+                          }`}
+                        >
                           <div
-                            key={idx}
-                            onClick={() => handleSelectOption(idx)}
-                            data-testid={`exam-option-${idx}`}
-                            className={`p-3.5 rounded-xl cursor-pointer border text-sm font-medium transition flex items-center gap-3 ${
+                            className={`w-6 h-6 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 ${
                               isSelected
-                                ? 'bg-indigo-600/30 border-cyan-400 text-white'
-                                : 'bg-[#0a0e22] border-white/5 text-slate-300 hover:border-indigo-500/40'
+                                ? "border-cyan-400 bg-cyan-400 text-slate-950"
+                                : "border-slate-500 text-slate-400"
                             }`}
                           >
-                            <div
-                              className={`w-6 h-6 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 ${
-                                isSelected
-                                  ? 'border-cyan-400 bg-cyan-400 text-slate-950'
-                                  : 'border-slate-500 text-slate-400'
+                            {["A", "B", "C", "D"][idx]}
+                          </div>
+                          <RichLessonContent
+                            mode="inline"
+                            content={opt}
+                            className="flex-1"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* 2. True/False 4 Propositions (`dung_sai`) */}
+                {currentQ.type === "true_false" && currentQ.propositions && (
+                  <div className="space-y-2.5">
+                    <div className="text-xs text-slate-400 italic">
+                      Chọn Đúng hoặc Sai cho từng mệnh đề a, b, c, d (Đúng 1 ý:
+                      10%, 2 ý: 25%, 3 ý: 50%, 4 ý: 100% số điểm):
+                    </div>
+                    {currentQ.propositions.map((prop) => {
+                      const curVal =
+                        userAnswers[currentQ.id]?.selectedPropositions?.[
+                          prop.id
+                        ];
+                      return (
+                        <div
+                          key={prop.id}
+                          className="p-3.5 rounded-xl bg-[#0a0e22] border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                        >
+                          <span className="text-slate-200 font-medium flex-1 min-w-0">
+                            <strong className="text-cyan-400 uppercase mr-1.5">
+                              {prop.id})
+                            </strong>
+                            <RichLessonContent
+                              mode="inline"
+                              content={prop.text}
+                            />
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              onClick={() =>
+                                handleSelectProposition(prop.id, true)
+                              }
+                              data-testid={`exam-tf-${prop.id}-true`}
+                              className={`px-3.5 py-1.5 rounded-lg font-bold border transition cursor-pointer ${
+                                curVal === true
+                                  ? "bg-emerald-600 text-white border-emerald-400"
+                                  : "bg-white/5 text-slate-400 border-white/10 hover:text-white"
                               }`}
                             >
-                              {['A', 'B', 'C', 'D'][idx]}
-                            </div>
-                            <span>{opt}</span>
+                              Đúng
+                            </button>
+                            <button
+                              onClick={() =>
+                                handleSelectProposition(prop.id, false)
+                              }
+                              data-testid={`exam-tf-${prop.id}-false`}
+                              className={`px-3.5 py-1.5 rounded-lg font-bold border transition cursor-pointer ${
+                                curVal === false
+                                  ? "bg-rose-600 text-white border-rose-400"
+                                  : "bg-white/5 text-slate-400 border-white/10 hover:text-white"
+                              }`}
+                            >
+                              Sai
+                            </button>
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* 2. True/False 4 Propositions (`dung_sai`) */}
-                  {currentQ.type === 'true_false' && currentQ.propositions && (
-                    <div className="space-y-2.5">
-                      <div className="text-xs text-slate-400 italic">
-                        Chọn Đúng hoặc Sai cho từng mệnh đề a, b, c, d (Đúng 1 ý: 10%, 2 ý: 25%, 3 ý: 50%, 4 ý: 100% số điểm):
-                      </div>
-                      {currentQ.propositions.map((prop) => {
-                        const curVal = userAnswers[currentQ.id]?.selectedPropositions?.[prop.id];
-                        return (
-                          <div
-                            key={prop.id}
-                            className="p-3.5 rounded-xl bg-[#0a0e22] border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                          >
-                            <span className="text-slate-200 font-medium flex-1">
-                              <strong className="text-cyan-400 uppercase mr-1.5">{prop.id})</strong>
-                              {prop.text}
-                            </span>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                onClick={() => handleSelectProposition(prop.id, true)}
-                                data-testid={`exam-tf-${prop.id}-true`}
-                                className={`px-3.5 py-1.5 rounded-lg font-bold border transition cursor-pointer ${
-                                  curVal === true
-                                    ? 'bg-emerald-600 text-white border-emerald-400'
-                                    : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
-                                }`}
-                              >
-                                Đúng
-                              </button>
-                              <button
-                                onClick={() => handleSelectProposition(prop.id, false)}
-                                data-testid={`exam-tf-${prop.id}-false`}
-                                className={`px-3.5 py-1.5 rounded-lg font-bold border transition cursor-pointer ${
-                                  curVal === false
-                                    ? 'bg-rose-600 text-white border-rose-400'
-                                    : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
-                                }`}
-                              >
-                                Sai
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* 3. Short Answer (`tra_loi_ngan`) */}
-                  {currentQ.type === 'short_answer' && (
-                    <div className="space-y-2">
-                      <label className="text-xs font-semibold text-cyan-300 uppercase block">
-                        Điền đáp án trả lời ngắn (hỗ trợ cả dấu chấm hoặc dấu phẩy thập phân):
-                      </label>
-                      <input
-                        type="text"
-                        data-testid="exam-short-answer-input"
-                        value={userAnswers[currentQ.id]?.shortAnswerText || ''}
-                        onChange={(e) => handleShortAnswerChange(e.target.value)}
-                        placeholder="Ví dụ: 6 hoặc 1,33..."
-                        className="w-full sm:w-72 p-3 rounded-xl bg-[#0a0e22] border border-indigo-500/30 text-white font-mono text-base focus:border-cyan-400 focus:outline-none"
-                      />
-                    </div>
-                  )}
-
-                  {/* Prev / Next Navigation */}
-                  <div className="flex items-center justify-between pt-4 border-t border-white/10">
-                    <button
-                      disabled={currentQuestionIndex === 0}
-                      onClick={() => setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))}
-                      className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-30 text-xs font-bold text-slate-300 transition cursor-pointer"
-                    >
-                      ← Câu Trước
-                    </button>
-
-                    <span className="text-xs text-slate-400">
-                      Tiến độ: <strong className="text-cyan-300">{answeredCount}/{examQuestions.length}</strong> câu đã trả lời
-                    </span>
-
-                    {currentQuestionIndex < examQuestions.length - 1 ? (
-                      <button
-                        onClick={() =>
-                          setCurrentQuestionIndex((prev) => Math.min(examQuestions.length - 1, prev + 1))
-                        }
-                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition cursor-pointer"
-                      >
-                        Câu Tiếp Theo →
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => setShowSubmitConfirmModal(true)}
-                        className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-xs font-bold shadow-lg shadow-emerald-500/25 transition cursor-pointer"
-                      >
-                        Hoàn Tất & Nộp Bài
-                      </button>
-                    )}
+                        </div>
+                      );
+                    })}
                   </div>
-                </div>
-              )}
-            </div>
+                )}
 
-            {/* Right Sidebar: Question Palette & Completion Progress */}
-            <div className="space-y-4">
-              <div className="p-5 rounded-2xl cosmic-card border border-white/10 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-bold text-xs uppercase text-slate-200">Phiếu Trả Lời Điện Tử</h4>
-                  <span className="text-xs font-bold text-cyan-400">
-                    {Math.round((answeredCount / Math.max(1, examQuestions.length)) * 100)}%
+                {/* 3. Short Answer (`tra_loi_ngan`) */}
+                {currentQ.type === "short_answer" && (
+                  <div className="space-y-2">
+                    <label className="text-xs font-semibold text-cyan-300 uppercase block">
+                      Điền đáp án trả lời ngắn (hỗ trợ cả dấu chấm hoặc dấu phẩy
+                      thập phân):
+                    </label>
+                    <input
+                      type="text"
+                      data-testid="exam-short-answer-input"
+                      value={userAnswers[currentQ.id]?.shortAnswerText || ""}
+                      onChange={(e) => handleShortAnswerChange(e.target.value)}
+                      placeholder="Ví dụ: 6 hoặc 1,33..."
+                      className="w-full sm:w-72 p-3 rounded-xl bg-[#0a0e22] border border-indigo-500/30 text-white font-mono text-base focus:border-cyan-400 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {/* Prev / Next Navigation */}
+                <div className="flex items-center justify-between pt-4 border-t border-white/10">
+                  <button
+                    disabled={currentQuestionIndex === 0}
+                    onClick={() =>
+                      setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))
+                    }
+                    className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-30 text-xs font-bold text-slate-300 transition cursor-pointer"
+                  >
+                    ← Câu Trước
+                  </button>
+
+                  <span className="text-xs text-slate-400">
+                    Tiến độ:{" "}
+                    <strong className="text-cyan-300">
+                      {answeredCount}/{examQuestions.length}
+                    </strong>{" "}
+                    câu đã trả lời
                   </span>
+
+                  {currentQuestionIndex < examQuestions.length - 1 ? (
+                    <button
+                      onClick={() =>
+                        setCurrentQuestionIndex((prev) =>
+                          Math.min(examQuestions.length - 1, prev + 1),
+                        )
+                      }
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition cursor-pointer"
+                    >
+                      Câu Tiếp Theo →
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => setShowSubmitConfirmModal(true)}
+                      className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-xs font-bold shadow-lg shadow-emerald-500/25 transition cursor-pointer"
+                    >
+                      Hoàn Tất & Nộp Bài
+                    </button>
+                  )}
                 </div>
-
-                {/* Progress Bar */}
-                <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-cyan-400 to-indigo-500 transition-all duration-300"
-                    style={{ width: `${Math.round((answeredCount / Math.max(1, examQuestions.length)) * 100)}%` }}
-                  />
-                </div>
-
-                {/* Legend */}
-                <div className="grid grid-cols-3 gap-2 text-[10px] text-slate-400 pt-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded bg-emerald-500/40 border border-emerald-400 inline-block" />
-                    <span>Đã làm ({answeredCount})</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded bg-[#0a0e22] border border-white/15 inline-block" />
-                    <span>Chưa làm ({unansweredCount})</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded bg-amber-500/40 border border-amber-400 inline-block" />
-                    <span>Xem lại ({flaggedCount})</span>
-                  </div>
-                </div>
-
-                {/* Question Number Grid */}
-                <div className="grid grid-cols-5 gap-2 pt-2">
-                  {examQuestions.map((q, idx) => {
-                    const ans = userAnswers[q.id];
-                    const hasAnswered = isQuestionAnswered(q, ans);
-                    const isFlagged = Boolean(ans?.isFlagged);
-                    const isCurrent = idx === currentQuestionIndex;
-
-                    return (
-                      <button
-                        key={q.id}
-                        onClick={() => setCurrentQuestionIndex(idx)}
-                        data-testid={`palette-q-${idx + 1}`}
-                        className={`relative h-9 rounded-xl font-bold text-xs transition flex items-center justify-center border cursor-pointer ${
-                          isCurrent
-                            ? 'border-cyan-400 text-cyan-200 bg-cyan-950/70 ring-2 ring-cyan-500/40'
-                            : isFlagged
-                            ? 'bg-amber-500/25 text-amber-200 border-amber-400/60'
-                            : hasAnswered
-                            ? 'bg-emerald-600/35 text-emerald-200 border-emerald-500/40'
-                            : 'bg-[#0a0e22] text-slate-400 border-white/10 hover:border-white/30'
-                        }`}
-                      >
-                        <span>{idx + 1}</span>
-                        {isFlagged && (
-                          <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  onClick={() => setShowSubmitConfirmModal(true)}
-                  disabled={isSubmitting}
-                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold text-xs shadow-lg shadow-emerald-500/25 hover:opacity-90 transition flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Nộp Bài Thi Ngay</span>
-                </button>
               </div>
+            )}
+          </div>
+
+          {/* Right Sidebar: Question Palette & Completion Progress */}
+          <div className="space-y-4">
+            <div className="p-5 rounded-2xl cosmic-card border border-white/10 space-y-4">
+              <div className="flex items-center justify-between">
+                <h4 className="font-bold text-xs uppercase text-slate-200">
+                  Phiếu Trả Lời Điện Tử
+                </h4>
+                <span className="text-xs font-bold text-cyan-400">
+                  {Math.round(
+                    (answeredCount / Math.max(1, examQuestions.length)) * 100,
+                  )}
+                  %
+                </span>
+              </div>
+
+              {/* Progress Bar */}
+              <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-cyan-400 to-indigo-500 transition-all duration-300"
+                  style={{
+                    width: `${Math.round((answeredCount / Math.max(1, examQuestions.length)) * 100)}%`,
+                  }}
+                />
+              </div>
+
+              {/* Legend */}
+              <div className="grid grid-cols-3 gap-2 text-[10px] text-slate-400 pt-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-emerald-500/40 border border-emerald-400 inline-block" />
+                  <span>Đã làm ({answeredCount})</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-[#0a0e22] border border-white/15 inline-block" />
+                  <span>Chưa làm ({unansweredCount})</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-amber-500/40 border border-amber-400 inline-block" />
+                  <span>Xem lại ({flaggedCount})</span>
+                </div>
+              </div>
+
+              {/* Question Number Grid */}
+              <div className="grid grid-cols-5 gap-2 pt-2">
+                {examQuestions.map((q, idx) => {
+                  const ans = userAnswers[q.id];
+                  const hasAnswered = isQuestionAnswered(q, ans);
+                  const isFlagged = Boolean(ans?.isFlagged);
+                  const isCurrent = idx === currentQuestionIndex;
+
+                  return (
+                    <button
+                      key={q.id}
+                      onClick={() => setCurrentQuestionIndex(idx)}
+                      data-testid={`palette-q-${idx + 1}`}
+                      className={`relative h-9 rounded-xl font-bold text-xs transition flex items-center justify-center border cursor-pointer ${
+                        isCurrent
+                          ? "border-cyan-400 text-cyan-200 bg-cyan-950/70 ring-2 ring-cyan-500/40"
+                          : isFlagged
+                            ? "bg-amber-500/25 text-amber-200 border-amber-400/60"
+                            : hasAnswered
+                              ? "bg-emerald-600/35 text-emerald-200 border-emerald-500/40"
+                              : "bg-[#0a0e22] text-slate-400 border-white/10 hover:border-white/30"
+                      }`}
+                    >
+                      <span>{idx + 1}</span>
+                      {isFlagged && (
+                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                onClick={() => setShowSubmitConfirmModal(true)}
+                disabled={isSubmitting}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold text-xs shadow-lg shadow-emerald-500/25 hover:opacity-90 transition flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Nộp Bài Thi Ngay</span>
+              </button>
             </div>
           </div>
-        ) : (
-          <div className="p-8 sm:p-12 rounded-3xl cosmic-card border border-amber-500/30 text-center space-y-4 max-w-xl mx-auto my-6">
-            <div className="w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-300 flex items-center justify-center mx-auto border border-amber-500/30">
-              <FileText className="w-8 h-8" />
-            </div>
-            <h3 className="text-xl font-bold text-white font-space">Chưa Có Phiên Thi Đang Mở</h3>
-            <p className="text-xs text-slate-300 leading-relaxed max-w-md mx-auto">
-              Vui lòng chọn một đề thi từ Danh mục đề thi để xem thông tin chi tiết và khởi tạo phiên làm bài theo giờ máy chủ.
-            </p>
-            <button
-              onClick={() => navigateTo('exam-catalog')}
-              className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs inline-flex items-center gap-2 transition cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-              <span>Về Danh Sách Đề Thi</span>
-            </button>
+        </div>
+      ) : (
+        <div className="p-8 sm:p-12 rounded-3xl cosmic-card border border-amber-500/30 text-center space-y-4 max-w-xl mx-auto my-6">
+          <div className="w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-300 flex items-center justify-center mx-auto border border-amber-500/30">
+            <FileText className="w-8 h-8" />
           </div>
-        )
+          <h3 className="text-xl font-bold text-white font-space">
+            Chưa Có Phiên Thi Đang Mở
+          </h3>
+          <p className="text-xs text-slate-300 leading-relaxed max-w-md mx-auto">
+            Vui lòng chọn một đề thi từ Danh mục đề thi để xem thông tin chi
+            tiết và khởi tạo phiên làm bài theo giờ máy chủ.
+          </p>
+          <button
+            onClick={() => navigateTo("exam-catalog")}
+            className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs inline-flex items-center gap-2 transition cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+            <span>Về Danh Sách Đề Thi</span>
+          </button>
+        </div>
       )}
 
       {/* =====================================================================
@@ -2299,11 +2790,15 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold uppercase text-cyan-400 font-mono">
-                </span>
+                <span className="text-xs font-bold uppercase text-cyan-400 font-mono"></span>
                 <span className="text-slate-500">•</span>
                 <span className="text-xs text-slate-300">
-                  Môn: <strong>{selectedExamDetail.ten_mon || SUBJECT_CODE_LABELS[selectedExamDetail.ma_mon] || selectedExamDetail.ma_mon}</strong>
+                  Môn:{" "}
+                  <strong>
+                    {selectedExamDetail.ten_mon ||
+                      SUBJECT_CODE_LABELS[selectedExamDetail.ma_mon] ||
+                      selectedExamDetail.ma_mon}
+                  </strong>
                 </span>
               </div>
               <button
@@ -2315,15 +2810,30 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             </div>
 
             <div>
-              <h3 className="text-xl font-bold text-white font-space">{selectedExamDetail.tieu_de}</h3>
+              <h3 className="text-xl font-bold text-white font-space">
+                {selectedExamDetail.tieu_de}
+              </h3>
               <p className="text-xs text-slate-400 mt-1">
-                Năm thi: <strong className="text-slate-200">{selectedExamDetail.nam || 2026}</strong> • Độ khó:{' '}
+                Năm thi:{" "}
+                <strong className="text-slate-200">
+                  {selectedExamDetail.nam || 2026}
+                </strong>{" "}
+                • Độ khó:{" "}
                 <strong className="text-cyan-300">
-                  {DIFFICULTY_LABELS[selectedExamDetail.muc_do_de || 'hon_hop']?.label || 'Tổng hợp'}
-                </strong>{' '}
-                • Quyền truy cập:{' '}
-                <strong className={selectedExamDetail.muc_truy_cap === 'vip' ? 'text-amber-300' : 'text-emerald-300'}>
-                  {selectedExamDetail.muc_truy_cap === 'vip' ? 'Dành cho VIP/PRE' : 'Miễn phí (Free & VIP)'}
+                  {DIFFICULTY_LABELS[selectedExamDetail.muc_do_de || "hon_hop"]
+                    ?.label || "Tổng hợp"}
+                </strong>{" "}
+                • Quyền truy cập:{" "}
+                <strong
+                  className={
+                    selectedExamDetail.muc_truy_cap === "vip"
+                      ? "text-amber-300"
+                      : "text-emerald-300"
+                  }
+                >
+                  {selectedExamDetail.muc_truy_cap === "vip"
+                    ? "Dành cho VIP/PRE"
+                    : "Miễn phí (Free & VIP)"}
                 </strong>
               </p>
             </div>
@@ -2331,25 +2841,38 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             {/* Key Exam Specifications */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-3 rounded-xl bg-[#090d20] border border-white/10">
-                <span className="text-[10px] text-slate-400 block">Thời gian làm bài</span>
-                <strong className="text-sm text-white">{selectedExamDetail.thoi_gian_phut} phút</strong>
-              </div>
-              <div className="p-3 rounded-xl bg-[#090d20] border border-white/10">
-                <span className="text-[10px] text-slate-400 block">Tổng số câu hỏi</span>
-                <strong className="text-sm text-white">{selectedExamDetail.so_cau_thuc_te ?? 0} câu</strong>
-              </div>
-              <div className="p-3 rounded-xl bg-[#090d20] border border-white/10">
-                <span className="text-[10px] text-slate-400 block">Thang điểm / Ngưỡng đạt</span>
-                <strong className="text-sm text-cyan-400">
-                  {Number(selectedExamDetail.thang_diem || 10).toFixed(1)}đ (Đạt ≥ {Number(selectedExamDetail.nguong_dat || 5).toFixed(1)}đ)
+                <span className="text-[10px] text-slate-400 block">
+                  Thời gian làm bài
+                </span>
+                <strong className="text-sm text-white">
+                  {selectedExamDetail.thoi_gian_phut} phút
                 </strong>
               </div>
               <div className="p-3 rounded-xl bg-[#090d20] border border-white/10">
-                <span className="text-[10px] text-slate-400 block">Giới hạn lượt thi</span>
+                <span className="text-[10px] text-slate-400 block">
+                  Tổng số câu hỏi
+                </span>
+                <strong className="text-sm text-white">
+                  {selectedExamDetail.so_cau_thuc_te ?? 0} câu
+                </strong>
+              </div>
+              <div className="p-3 rounded-xl bg-[#090d20] border border-white/10">
+                <span className="text-[10px] text-slate-400 block">
+                  Thang điểm / Ngưỡng đạt
+                </span>
+                <strong className="text-sm text-cyan-400">
+                  {Number(selectedExamDetail.thang_diem || 10).toFixed(1)}đ (Đạt
+                  ≥ {Number(selectedExamDetail.nguong_dat || 5).toFixed(1)}đ)
+                </strong>
+              </div>
+              <div className="p-3 rounded-xl bg-[#090d20] border border-white/10">
+                <span className="text-[10px] text-slate-400 block">
+                  Giới hạn lượt thi
+                </span>
                 <strong className="text-sm text-amber-300">
                   {selectedExamDetail.so_lan_lam_toi_da
                     ? `Tối đa ${selectedExamDetail.so_lan_lam_toi_da} lần`
-                    : 'Không giới hạn'}
+                    : "Không giới hạn"}
                 </strong>
               </div>
             </div>
@@ -2358,7 +2881,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             <div className="p-4 rounded-xl bg-[#090d20] border border-white/10 space-y-2.5 text-xs">
               <div className="font-bold text-cyan-300 flex items-center justify-between">
                 <span>Cấu trúc các phần thi & Quy tắc tính điểm:</span>
-                {detailLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />}
+                {detailLoading && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />
+                )}
               </div>
               {selectedExamSections.length > 0 ? (
                 <div className="space-y-2">
@@ -2368,22 +2893,32 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                       className="flex flex-col sm:flex-row sm:items-center justify-between py-2 border-b border-white/5 last:border-none gap-1"
                     >
                       <div>
-                        <span className="font-semibold text-white">{sec.ten_phan}</span>
-                        {sec.phan_thi === 'phan_II' && (
+                        <span className="font-semibold text-white">
+                          {sec.ten_phan}
+                        </span>
+                        {sec.phan_thi === "phan_II" && (
                           <span className="block text-[11px] text-slate-400">
-                            Quy tắc Đúng/Sai 4 ý: đúng 1 ý = 10%, 2 ý = 25%, 3 ý = 50%, 4 ý = 100% điểm câu
+                            Quy tắc Đúng/Sai 4 ý: đúng 1 ý = 10%, 2 ý = 25%, 3 ý
+                            = 50%, 4 ý = 100% điểm câu
                           </span>
                         )}
                       </div>
                       <div className="text-right font-mono text-slate-300 shrink-0">
-                        <span className="text-cyan-300 font-bold">{sec.so_cau ?? 0} câu</span> •{' '}
-                        <span className="text-amber-300 font-bold">{Number(sec.thang_diem ?? 0).toFixed(2)}đ</span>
+                        <span className="text-cyan-300 font-bold">
+                          {sec.so_cau ?? 0} câu
+                        </span>{" "}
+                        •{" "}
+                        <span className="text-amber-300 font-bold">
+                          {Number(sec.thang_diem ?? 0).toFixed(2)}đ
+                        </span>
                       </div>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-slate-400">Đề thi tiêu chuẩn THPT Quốc gia.</p>
+                <p className="text-slate-400">
+                  Đề thi tiêu chuẩn THPT Quốc gia.
+                </p>
               )}
             </div>
 
@@ -2394,17 +2929,27 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                 <span>Điều kiện làm bài & Quy định phòng thi:</span>
               </div>
               <ul className="list-disc list-inside text-slate-300 space-y-1">
-                <li>Đồng hồ đếm ngược tính theo thời gian máy chủ (Server), tự động nộp bài khi hết giờ.</li>
-                <li>Đáp án được tự động lưu về PostgreSQL và hỗ trợ đồng bộ lại khi gián đoạn kết nối mạng.</li>
+                <li>
+                  Đồng hồ đếm ngược tính theo thời gian máy chủ (Server), tự
+                  động nộp bài khi hết giờ.
+                </li>
+                <li>
+                  Đáp án được tự động lưu về PostgreSQL và hỗ trợ đồng bộ lại
+                  khi gián đoạn kết nối mạng.
+                </li>
                 {selectedStudentStatus && (
                   <li>
-                    Số lần bạn đã hoàn thành đề này: <strong>{selectedStudentStatus.completedAttempts} lần</strong>
+                    Số lần bạn đã hoàn thành đề này:{" "}
+                    <strong>
+                      {selectedStudentStatus.completedAttempts} lần
+                    </strong>
                     {selectedStudentStatus.maxAttempts
                       ? ` (Còn lại ${selectedStudentStatus.remainingAttempts} lượt)`
-                      : ''}
+                      : ""}
                     {selectedStudentStatus.hasOpenAttempt && (
                       <span className="text-amber-300 font-bold ml-1">
-                        • Bạn đang có 1 phiên làm bài dở dang (Nhấn Bắt đầu để khôi phục).
+                        • Bạn đang có 1 phiên làm bài dở dang (Nhấn Bắt đầu để
+                        khôi phục).
                       </span>
                     )}
                   </li>
@@ -2426,7 +2971,12 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
               </button>
               <button
                 onClick={() => void handleStartExam()}
-                disabled={startingExam || (selectedStudentStatus !== null && !selectedStudentStatus.canStart && selectedExamDetail.muc_truy_cap !== 'vip')}
+                disabled={
+                  startingExam ||
+                  (selectedStudentStatus !== null &&
+                    !selectedStudentStatus.canStart &&
+                    selectedExamDetail.muc_truy_cap !== "vip")
+                }
                 data-testid="start-exam-btn"
                 className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 hover:opacity-90 disabled:opacity-40 text-slate-950 font-bold text-xs shadow-lg shadow-cyan-500/25 flex items-center gap-1.5 transition cursor-pointer"
               >
@@ -2439,7 +2989,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                   <>
                     <Play className="w-4 h-4 fill-slate-950" />
                     <span>
-                      {selectedStudentStatus?.hasOpenAttempt ? 'Tiếp Tục Phiên Thi Đang Mở' : 'Bắt Đầu Thi Ngay'}
+                      {selectedStudentStatus?.hasOpenAttempt
+                        ? "Tiếp Tục Phiên Thi Đang Mở"
+                        : "Bắt Đầu Thi Ngay"}
                     </span>
                   </>
                 )}
@@ -2465,16 +3017,28 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 
             <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
               <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30">
-                <div className="text-[10px] text-emerald-300 uppercase font-bold">Đã trả lời</div>
-                <div className="text-lg font-black text-emerald-400">{answeredCount} câu</div>
+                <div className="text-[10px] text-emerald-300 uppercase font-bold">
+                  Đã trả lời
+                </div>
+                <div className="text-lg font-black text-emerald-400">
+                  {answeredCount} câu
+                </div>
               </div>
               <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/30">
-                <div className="text-[10px] text-rose-300 uppercase font-bold">Chưa trả lời</div>
-                <div className="text-lg font-black text-rose-400">{unansweredCount} câu</div>
+                <div className="text-[10px] text-rose-300 uppercase font-bold">
+                  Chưa trả lời
+                </div>
+                <div className="text-lg font-black text-rose-400">
+                  {unansweredCount} câu
+                </div>
               </div>
               <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/30">
-                <div className="text-[10px] text-amber-300 uppercase font-bold">Đánh dấu xem lại</div>
-                <div className="text-lg font-black text-amber-400">{flaggedCount} câu</div>
+                <div className="text-[10px] text-amber-300 uppercase font-bold">
+                  Đánh dấu xem lại
+                </div>
+                <div className="text-lg font-black text-amber-400">
+                  {flaggedCount} câu
+                </div>
               </div>
             </div>
 
@@ -2482,13 +3046,16 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
               <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <span>
-                  Cảnh báo: Bạn vẫn còn <strong>{unansweredCount} câu hỏi chưa hoàn thành</strong>. Các câu bỏ trống sẽ được tính 0 điểm.
+                  Cảnh báo: Bạn vẫn còn{" "}
+                  <strong>{unansweredCount} câu hỏi chưa hoàn thành</strong>.
+                  Các câu bỏ trống sẽ được tính 0 điểm.
                 </span>
               </div>
             )}
 
             <p className="text-xs text-slate-300 leading-relaxed">
-              Sau khi xác nhận nộp bài, hệ thống sẽ khóa phiên thi, chấm điểm tự động trên máy chủ và bạn không thể sửa lại đáp án.
+              Sau khi xác nhận nộp bài, hệ thống sẽ khóa phiên thi, chấm điểm tự
+              động trên máy chủ và bạn không thể sửa lại đáp án.
             </p>
 
             <div className="flex justify-end gap-2.5 pt-2">

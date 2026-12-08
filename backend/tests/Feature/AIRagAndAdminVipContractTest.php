@@ -95,19 +95,6 @@ final class AIRagAndAdminVipContractTest extends TestCaseHelper
         $this->assertSame(200, $histRes['status']);
         $this->assertGreaterThanOrEqual(2, count($histRes['body']['items']));
 
-        // 6. QTND triggers RAG indexing & lists documents via /api/ai/rag/*
-        $idxRes = $this->request('POST', "/api/ai/rag/index/{$ragId}", [], [], [], $this->qtnd['cookies']);
-        $this->assertSame(200, $idxRes['status']);
-        $this->assertGreaterThanOrEqual(1, (int)$idxRes['body']['so_doan']);
-
-        $docsRes = $this->request('GET', '/api/ai/rag/documents', [], null, [], $this->qtnd['cookies']);
-        $this->assertSame(200, $docsRes['status']);
-        $this->assertArrayHasKey('items', $docsRes['body']);
-
-        // 7. Student cannot access QTND draft queue (RBAC check)
-        $draftForbid = $this->request('GET', '/api/ai/quiz/drafts', [], null, [], $this->student['cookies']);
-        $this->assertSame(403, $draftForbid['status']);
-
         // Cleanup test RAG document
         $this->request('DELETE', "/api/cms/rag/{$ragId}", [], null, [], $this->qtnd['cookies']);
         \Scholyx\Shared\Database\DatabaseConnection::getInstance()

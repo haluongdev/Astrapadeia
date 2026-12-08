@@ -1,27 +1,40 @@
 -- ============================================================================
--- SCHOLYX — CƠ SỞ DỮ LIỆU 7 MÔN THPT (ĐÃ TÁI CẤU TRÚC & HỢP NHẤT BẢNG)
--- Chạy một lần: psql -d scholyx -v ON_ERROR_STOP=1 -f database/scholyx_database.sql
+-- SCHOLYX — DATABASE INITIALIZATION (CANONICAL)
+-- PostgreSQL 15+; khởi tạo MỘT LẦN trên database mới, schema public trống.
+-- Chạy: psql -X -v ON_ERROR_STOP=1 -d <database_moi> -f database/scholyx_database.sql
+-- Không dùng file này để nâng cấp database đã có dữ liệu.
 -- ============================================================================
 \set ON_ERROR_STOP on
 
--- ===== SOURCE: database/migrations/000_database_roles.sql =====
--- ============================================================================
--- 000_database_roles.sql — Khởi tạo role ứng dụng `scholyx_user` (Idempotent)
--- Giải quyết Nhóm 2 (P1): Đảm bảo role `scholyx_user` luôn tồn tại trước khi
--- các migration 001..018 thực thi và cấp quyền (GRANT).
---
--- MÔ HÌNH TÀI KHOẢN DATABASE:
---   1. Migration owner (postgres / db owner): Tạo bảng, thay đổi schema, chạy migration
---   2. scholyx_user (Runtime application role): Tài khoản Backend sử dụng trong
---      DATABASE_URL. Chỉ có quyền CONNECT, USAGE schema public và DML (SELECT,
---      INSERT, UPDATE, DELETE) trên các bảng nghiệp vụ + USAGE, SELECT sequences.
---      KHÔNG có quyền SUPERUSER, CREATEDB, CREATEROLE hay DDL.
---
--- Lưu ý bảo mật: Mật khẩu của `scholyx_user` được thiết lập qua quản trị viên
--- hoặc biến môi trường (`ALTER ROLE scholyx_user WITH PASSWORD '...';`),
--- tuyệt đối không ghi cứng mật khẩu thật trong file SQL.
--- ============================================================================
 BEGIN;
+
+-- Fail fast nếu public schema đã có object ứng dụng; tuyệt đối không xóa dữ liệu cũ.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+  ) THEN
+    RAISE EXCEPTION 'Scholyx initialization requires an empty public schema. Use a new, isolated database; this script never drops or upgrades existing objects.';
+  END IF;
+END
+$$;
+
+SET search_path TO public, pg_catalog;
+
+-- ============================================================================
+-- 1. EXTENSIONS, RUNTIME ROLE, CORE IDENTITY/RBAC, AUDIT
+-- 2. COURSE/CATALOG/CONTENT, QUESTION BANK, PRACTICE/EXAM/ATTEMPTS
+-- 3. LEARNING PROGRESS, PERSONALIZATION, AI/RAG, CMS, NOTIFICATIONS
+-- 4. PRE/BILLING, VIEWS, PERMISSIONS, BASE SEEDS, INTEGRATION TEST SEEDS
+-- All columns and constraints below describe the final schema directly.
+-- ============================================================================
+
+-- ============================================================================
+-- Role runtime: scholyx_user. Mật khẩu phải được quản trị viên cấu hình ngoài file này.
 
 DO $$
 BEGIN
@@ -40,24 +53,6 @@ BEGIN
   END IF;
 END $$;
 
--- Cấp quyền kết nối vào database hiện tại và sử dụng schema public
-DO $$
-BEGIN
-  EXECUTE format('GRANT CONNECT ON DATABASE %I TO scholyx_user', current_database());
-END $$;
-
-GRANT USAGE ON SCHEMA public TO scholyx_user;
-
--- Thiết lập quyền mặc định cho các bảng và sequence được tạo sau bước này
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO scholyx_user;
-
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT USAGE, SELECT ON SEQUENCES TO scholyx_user;
-
-COMMIT;
-
--- ===== SOURCE: database/migrations/001_auth.sql =====
 -- ============================================================================
 -- 001_auth — Xác thực, tài khoản, RBAC, phiên
 -- Phân hệ 1 trong "Cơ sở dữ liệu.pdf" (bảng vai_tro, tai_khoan).
@@ -76,7 +71,7 @@ COMMIT;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
-CREATE TABLE IF NOT EXISTS accounts (
+CREATE TABLE accounts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   full_name text NOT NULL,
   email text UNIQUE,
@@ -99,9 +94,9 @@ CREATE TABLE IF NOT EXISTS accounts (
 );
 
 -- BR-ACC-01: email không phân biệt hoa/thường.
-CREATE UNIQUE INDEX IF NOT EXISTS accounts_email_lower_uidx ON accounts (LOWER(email)) WHERE email IS NOT NULL;
+CREATE UNIQUE INDEX accounts_email_lower_uidx ON accounts (LOWER(email)) WHERE email IS NOT NULL;
 
-CREATE TABLE IF NOT EXISTS roles (
+CREATE TABLE roles (
   id text PRIMARY KEY,
   is_system boolean NOT NULL DEFAULT false,
   description text NOT NULL DEFAULT '',
@@ -114,30 +109,30 @@ INSERT INTO roles(id, is_system, description) VALUES
   ('qtv',     true, 'Quản trị viên hệ thống')
 ON CONFLICT (id) DO NOTHING;
 
-CREATE TABLE IF NOT EXISTS account_roles (
+CREATE TABLE account_roles (
   account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   role_id text NOT NULL REFERENCES roles(id),
   assigned_by uuid REFERENCES accounts(id),
   assigned_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (account_id, role_id)
 );
-CREATE INDEX IF NOT EXISTS account_roles_role_idx ON account_roles(role_id);
+CREATE INDEX account_roles_role_idx ON account_roles(role_id);
 
-CREATE TABLE IF NOT EXISTS permissions (
+CREATE TABLE permissions (
   id text PRIMARY KEY,
   description text NOT NULL DEFAULT '',
   module text NOT NULL DEFAULT 'OTHER',
   action text NOT NULL DEFAULT 'access'
 );
 
-CREATE TABLE IF NOT EXISTS role_permissions (
+CREATE TABLE role_permissions (
   role_id text NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
   permission_id text NOT NULL REFERENCES permissions(id) ON DELETE CASCADE,
   PRIMARY KEY (role_id, permission_id)
 );
 
 -- BR-ACC-04: OTP 10 phút, dùng một lần, sai quá 5 lần thì vô hiệu.
-CREATE TABLE IF NOT EXISTS one_time_codes (
+CREATE TABLE one_time_codes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   purpose text NOT NULL CHECK (purpose IN ('activate', 'reset')),
@@ -147,10 +142,10 @@ CREATE TABLE IF NOT EXISTS one_time_codes (
   consumed_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS one_time_codes_lookup ON one_time_codes (account_id, purpose, created_at DESC);
-CREATE INDEX IF NOT EXISTS one_time_codes_token_idx ON one_time_codes (token_hash);
+CREATE INDEX one_time_codes_lookup ON one_time_codes (account_id, purpose, created_at DESC);
+CREATE INDEX one_time_codes_token_idx ON one_time_codes (token_hash);
 
-CREATE TABLE IF NOT EXISTS sessions (
+CREATE TABLE sessions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   token_hash text UNIQUE NOT NULL,
@@ -161,9 +156,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   revoked_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS sessions_account_idx ON sessions (account_id, created_at DESC);
+CREATE INDEX sessions_account_idx ON sessions (account_id, created_at DESC);
 
-CREATE TABLE IF NOT EXISTS student_profiles (
+CREATE TABLE student_profiles (
   account_id uuid PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
   school text,
   province text,
@@ -175,12 +170,8 @@ CREATE TABLE IF NOT EXISTS student_profiles (
   ai_personalization boolean NOT NULL DEFAULT false
 );
 
--- Idempotent upgrade for databases created before class_name was added.
-ALTER TABLE student_profiles
-  ADD COLUMN IF NOT EXISTS class_name text;
-
 -- BR-ACC-03 / BR-DATA-02: quy trình xoá & ẩn danh.
-CREATE TABLE IF NOT EXISTS deletion_requests (
+CREATE TABLE deletion_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   status text NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_review', 'done', 'rejected')),
@@ -190,7 +181,7 @@ CREATE TABLE IF NOT EXISTS deletion_requests (
   handled_at timestamptz
 );
 
-CREATE TABLE IF NOT EXISTS audit_logs (
+CREATE TABLE audit_logs (
   id bigserial PRIMARY KEY,
   actor_id uuid REFERENCES accounts(id),
   action text NOT NULL,
@@ -198,53 +189,22 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   details jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS audit_created_idx ON audit_logs (created_at DESC);
-CREATE INDEX IF NOT EXISTS audit_actor_idx ON audit_logs (actor_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS audit_action_idx ON audit_logs (action);
+CREATE INDEX audit_created_idx ON audit_logs (created_at DESC);
+CREATE INDEX audit_actor_idx ON audit_logs (actor_id, created_at DESC);
+CREATE INDEX audit_action_idx ON audit_logs (action);
 
 -- Cập nhật updated_at tự động cho accounts.
-CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS trigger AS $$
+CREATE FUNCTION touch_updated_at() RETURNS trigger AS $$
 BEGIN
   NEW.updated_at = now();
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
-DROP TRIGGER IF EXISTS accounts_touch_updated_at ON accounts;
 CREATE TRIGGER accounts_touch_updated_at BEFORE UPDATE ON accounts
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
--- ============================================================================
--- NÂNG CẤP BẢNG CŨ (idempotent, cho DB đã tồn tại)
--- ============================================================================
-ALTER TABLE accounts ADD COLUMN IF NOT EXISTS lock_reason text;
-ALTER TABLE accounts ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
-ALTER TABLE accounts ADD COLUMN IF NOT EXISTS anonymized_at timestamptz;
-ALTER TABLE roles ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
-ALTER TABLE roles ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
-ALTER TABLE account_roles ADD COLUMN IF NOT EXISTS assigned_by uuid;
-ALTER TABLE account_roles ADD COLUMN IF NOT EXISTS assigned_at timestamptz NOT NULL DEFAULT now();
-ALTER TABLE permissions ADD COLUMN IF NOT EXISTS module text NOT NULL DEFAULT 'OTHER';
-ALTER TABLE permissions ADD COLUMN IF NOT EXISTS action text NOT NULL DEFAULT 'access';
-ALTER TABLE sessions ADD COLUMN IF NOT EXISTS user_agent text;
-ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ip_address inet;
-ALTER TABLE deletion_requests ADD COLUMN IF NOT EXISTS reason text;
-ALTER TABLE deletion_requests ADD COLUMN IF NOT EXISTS handled_by uuid;
-
--- Gỡ bỏ hoàn toàn cơ chế đếm/khoá sau N lần nhập sai (yêu cầu thay đổi).
-ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_status_check;
-UPDATE accounts SET status = 'active', lock_reason = 'constrained_legacy' WHERE status = 'locked' AND lock_reason IS NULL;
-UPDATE accounts SET lock_reason = NULL WHERE status <> 'locked';
-ALTER TABLE accounts ADD CONSTRAINT accounts_status_check
-  CHECK (status IN ('pending', 'active', 'locked', 'disabled', 'anonymized'));
-ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_locked_reason_check;
-ALTER TABLE accounts ADD CONSTRAINT accounts_locked_reason_check
-  CHECK (status <> 'locked' OR lock_reason IS NOT NULL);
-ALTER TABLE accounts DROP COLUMN IF EXISTS failed_logins;
-ALTER TABLE accounts DROP COLUMN IF EXISTS locked_until;
-
--- ===== SOURCE: database/migrations/006_admin_invites.sql =====
-CREATE TABLE IF NOT EXISTS admin_account_links (
+CREATE TABLE admin_account_links (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   purpose text NOT NULL CHECK (purpose IN ('invite','reset')),
@@ -254,15 +214,10 @@ CREATE TABLE IF NOT EXISTS admin_account_links (
   created_by uuid NOT NULL REFERENCES accounts(id),
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS admin_account_links_lookup ON admin_account_links(account_id, purpose, created_at DESC);
+CREATE INDEX admin_account_links_lookup ON admin_account_links(account_id, purpose, created_at DESC);
 
--- ===== SOURCE: database/migrations/007_rbac_appendix_a.sql =====
 -- Scholyx RBAC: Appendix A baseline, 27 permissions
-BEGIN;
-ALTER TABLE roles ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
-ALTER TABLE permissions ADD COLUMN IF NOT EXISTS module text NOT NULL DEFAULT 'OTHER';
-ALTER TABLE permissions ADD COLUMN IF NOT EXISTS action text NOT NULL DEFAULT 'access';
--- Existing system roles are retained; permissions are seeded idempotently.
+-- Khởi tạo đầy đủ permission nền và ánh xạ role mặc định.
 INSERT INTO permissions(id,description,module,action) VALUES ('public.view','Xem nội dung công khai','PUBLIC','access') ON CONFLICT(id) DO UPDATE SET description=EXCLUDED.description,module=EXCLUDED.module,action=EXCLUDED.action;
 INSERT INTO permissions(id,description,module,action) VALUES ('public.try','Làm thử câu hỏi công khai','PUBLIC','access') ON CONFLICT(id) DO UPDATE SET description=EXCLUDED.description,module=EXCLUDED.module,action=EXCLUDED.action;
 INSERT INTO permissions(id,description,module,action) VALUES ('content.published.view','Xem nội dung đã xuất bản','CONTENT','access') ON CONFLICT(id) DO UPDATE SET description=EXCLUDED.description,module=EXCLUDED.module,action=EXCLUDED.action;
@@ -325,15 +280,12 @@ INSERT INTO role_permissions(role_id,permission_id) VALUES ('qtv','system.deleti
 INSERT INTO role_permissions(role_id,permission_id) VALUES ('qtv','vip.plans') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions(role_id,permission_id) VALUES ('qtv','vip.transactions') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions(role_id,permission_id) VALUES ('qtv','vip.revenue') ON CONFLICT DO NOTHING;
-COMMIT;
 
--- ===== SOURCE: database/migrations/008_sys_vip_foundation.sql =====
 -- ============================================================================
 -- 008_sys_vip_foundation — Cấu hình hệ thống & Khởi tạo bảng Gói PRE/VIP & Giao dịch thống nhất
 -- ============================================================================
-BEGIN;
 
-CREATE TABLE IF NOT EXISTS system_settings (
+CREATE TABLE system_settings (
   key text PRIMARY KEY,
   value jsonb NOT NULL,
   updated_by uuid REFERENCES accounts(id),
@@ -348,40 +300,9 @@ INSERT INTO system_settings(key,value) VALUES
   ('session_idle_minutes','30'::jsonb)
 ON CONFLICT DO NOTHING;
 
-DELETE FROM system_settings WHERE key = 'failed_login_threshold';
-
-COMMIT;
-
--- ===== SOURCE: database/migrations/009_pre_management.sql =====
--- ============================================================================
--- 009_pre_management — Đã loại bỏ các bảng không còn sử dụng:
---   - vip_promo_codes
---   - vip_manual_grants (index phụ thuộc)
--- Giữ lại file migration rỗng (no-op) để duy trì thứ tự đánh số 000..018.
--- ============================================================================
-BEGIN;
-COMMIT;
-
--- ===== SOURCE: database/migrations/010_pre_demo_payment.sql =====
--- ============================================================================
--- 010_pre_demo_payment — Đã hợp nhất vào bảng `giao_dich` thống nhất (015_billing_domain.sql).
--- Giữ lại file migration no-op để duy trì thứ tự đánh số.
--- ============================================================================
-BEGIN;
-COMMIT;
-
--- ===== SOURCE: database/migrations/011_pre_demo_bridge.sql =====
--- ============================================================================
--- 011_pre_demo_bridge — Đã hợp nhất vào bảng `giao_dich` thống nhất (015_billing_domain.sql).
--- Giữ lại file migration no-op để duy trì thứ tự đánh số.
--- ============================================================================
-BEGIN;
-COMMIT;
-
--- ===== SOURCE: database/migrations/012_cms_content.sql =====
 -- QTND CMS records. Apply as database owner/postgres in scholyx.
-BEGIN;
-CREATE TABLE IF NOT EXISTS public.cms_documents (
+
+CREATE TABLE public.cms_documents (
   kind text NOT NULL CHECK (kind IN ('lessons','questions','exams','rag')),
   content_id text NOT NULL CHECK (length(content_id) BETWEEN 1 AND 120),
   payload jsonb NOT NULL CHECK (jsonb_typeof(payload)='object'),
@@ -389,7 +310,7 @@ CREATE TABLE IF NOT EXISTS public.cms_documents (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(kind,content_id)
 );
-CREATE INDEX IF NOT EXISTS cms_documents_updated_idx ON public.cms_documents(updated_at DESC);
+CREATE INDEX cms_documents_updated_idx ON public.cms_documents(updated_at DESC);
 DO $$
 BEGIN
  IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='scholyx_user') THEN
@@ -399,9 +320,7 @@ BEGIN
    RAISE EXCEPTION 'Database role scholyx_user not found; stop to avoid unsafe grants';
  END IF;
 END $$;
-COMMIT;
 
--- ===== SOURCE: database/migrations/013_content_domain.sql =====
 -- ============================================================================
 -- 013_content_domain — Phân hệ 2, 3, 4, 5 của "Cơ sở dữ liệu.pdf"
 --   khoa_on_luyen · mon_hoc · chu_de · dang_ky_khoa_hoc
@@ -412,12 +331,11 @@ COMMIT;
 -- Mọi bảng/ cột dùng đúng tên trong từ điển dữ liệu. Các cột THÊM MỚI (so với
 -- tài liệu) được đánh dấu "-- +" kèm mã yêu cầu SRS đã tham chiếu.
 -- ============================================================================
-BEGIN;
 
 -- ---------------------------------------------------------------------------
 -- Phân hệ 2 — Khung môn học và Khóa ôn luyện
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS khoa_on_luyen (
+CREATE TABLE khoa_on_luyen (
   ma_khoa       text PRIMARY KEY,
   ten_khoa      text NOT NULL,
   -- + Class diagram (KhoaOnLuyen.khoiLop / trangThai) — FR-CMS-01
@@ -429,7 +347,7 @@ CREATE TABLE IF NOT EXISTS khoa_on_luyen (
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS mon_hoc (
+CREATE TABLE mon_hoc (
   ma_mon        text PRIMARY KEY,
   ma_khoa       text REFERENCES khoa_on_luyen(ma_khoa) ON DELETE SET NULL,
   ten_mon       text NOT NULL,
@@ -439,9 +357,9 @@ CREATE TABLE IF NOT EXISTS mon_hoc (
   la_mon_bat_buoc boolean NOT NULL DEFAULT false,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS mon_hoc_khoa_idx ON mon_hoc (ma_khoa, thu_tu);
+CREATE INDEX mon_hoc_khoa_idx ON mon_hoc (ma_khoa, thu_tu);
 
-CREATE TABLE IF NOT EXISTS chu_de (
+CREATE TABLE chu_de (
   ma_chu_de     text PRIMARY KEY,
   ma_mon        text NOT NULL REFERENCES mon_hoc(ma_mon) ON DELETE CASCADE,
   ten_chu_de    text NOT NULL,
@@ -454,10 +372,10 @@ CREATE TABLE IF NOT EXISTS chu_de (
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS chu_de_mon_idx ON chu_de (ma_mon, thu_tu);
-CREATE INDEX IF NOT EXISTS chu_de_trong_tam_idx ON chu_de (ma_mon) WHERE la_trong_tam;
+CREATE INDEX chu_de_mon_idx ON chu_de (ma_mon, thu_tu);
+CREATE INDEX chu_de_trong_tam_idx ON chu_de (ma_mon) WHERE la_trong_tam;
 
-CREATE TABLE IF NOT EXISTS dang_ky_khoa_hoc (
+CREATE TABLE dang_ky_khoa_hoc (
   ma_dang_ky    text PRIMARY KEY,
   ma_tai_khoan  uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   ma_khoa       text NOT NULL REFERENCES khoa_on_luyen(ma_khoa) ON DELETE CASCADE,
@@ -468,14 +386,14 @@ CREATE TABLE IF NOT EXISTS dang_ky_khoa_hoc (
   -- Một học sinh không đăng ký trùng cùng một khóa khi đang active.
   UNIQUE (ma_tai_khoan, ma_khoa, ngay_dang_ky)
 );
-CREATE INDEX IF NOT EXISTS dang_ky_khoa_hoc_account_idx ON dang_ky_khoa_hoc (ma_tai_khoan, trang_thai);
-CREATE UNIQUE INDEX IF NOT EXISTS dang_ky_khoa_hoc_active_uidx
+CREATE INDEX dang_ky_khoa_hoc_account_idx ON dang_ky_khoa_hoc (ma_tai_khoan, trang_thai);
+CREATE UNIQUE INDEX dang_ky_khoa_hoc_active_uidx
   ON dang_ky_khoa_hoc (ma_tai_khoan, ma_khoa) WHERE trang_thai = 'active';
 
 -- ---------------------------------------------------------------------------
 -- Phân hệ 3 — Bài giảng và Tiến độ
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS bai_giang (
+CREATE TABLE bai_giang (
   ma_bai_giang  text PRIMARY KEY,
   ma_chu_de     text NOT NULL REFERENCES chu_de(ma_chu_de) ON DELETE CASCADE,
   tieu_de       text NOT NULL,
@@ -492,12 +410,12 @@ CREATE TABLE IF NOT EXISTS bai_giang (
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS bai_giang_chu_de_idx ON bai_giang (ma_chu_de, thu_tu);
-CREATE INDEX IF NOT EXISTS bai_giang_published_idx ON bai_giang (trang_thai, muc_truy_cap);
+CREATE INDEX bai_giang_chu_de_idx ON bai_giang (ma_chu_de, thu_tu);
+CREATE INDEX bai_giang_published_idx ON bai_giang (trang_thai, muc_truy_cap);
 -- FR-CONT-05: tìm kiếm tiếng Việt không dấu / gần đúng
-CREATE INDEX IF NOT EXISTS bai_giang_tieu_de_trgm ON bai_giang USING gin (tieu_de gin_trgm_ops);
+CREATE INDEX bai_giang_tieu_de_trgm ON bai_giang USING gin (tieu_de gin_trgm_ops);
 
-CREATE TABLE IF NOT EXISTS tien_do_bai_giang (
+CREATE TABLE tien_do_bai_giang (
   ma_tien_do    text PRIMARY KEY,
   ma_tai_khoan  uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   ma_bai_giang  text NOT NULL REFERENCES bai_giang(ma_bai_giang) ON DELETE CASCADE,
@@ -510,12 +428,12 @@ CREATE TABLE IF NOT EXISTS tien_do_bai_giang (
   so_lan_hoc    integer NOT NULL DEFAULT 0 CHECK (so_lan_hoc >= 0),
   UNIQUE (ma_tai_khoan, ma_bai_giang)
 );
-CREATE INDEX IF NOT EXISTS tien_do_bai_giang_account_idx ON tien_do_bai_giang (ma_tai_khoan, lan_hoc_cuoi DESC);
+CREATE INDEX tien_do_bai_giang_account_idx ON tien_do_bai_giang (ma_tai_khoan, lan_hoc_cuoi DESC);
 
 -- ---------------------------------------------------------------------------
 -- Phân hệ 4 — Ngân hàng câu hỏi phân cấp
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS ngan_hang_cau_hoi (
+CREATE TABLE ngan_hang_cau_hoi (
   ma_ngan_hang  text PRIMARY KEY,
   ten_ngan_hang text NOT NULL,
   -- + FR-CMS-04: ngân hàng gắn môn/chủ đề, mức truy cập, trạng thái
@@ -526,7 +444,7 @@ CREATE TABLE IF NOT EXISTS ngan_hang_cau_hoi (
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS cau_hoi (
+CREATE TABLE cau_hoi (
   ma_cau_hoi        text PRIMARY KEY,
   ma_ngan_hang      text REFERENCES ngan_hang_cau_hoi(ma_ngan_hang) ON DELETE SET NULL,
   ma_chu_de         text NOT NULL REFERENCES chu_de(ma_chu_de) ON DELETE RESTRICT,
@@ -564,15 +482,15 @@ CREATE TABLE IF NOT EXISTS cau_hoi (
     OR jsonb_array_length(du_lieu_cau_hoi -> 'phuong_an') = 4
   )
 );
-CREATE INDEX IF NOT EXISTS cau_hoi_chu_de_idx ON cau_hoi (ma_chu_de, muc_do, dinh_dang_cau);
-CREATE INDEX IF NOT EXISTS cau_hoi_published_idx ON cau_hoi (trang_thai, da_duyet) WHERE trang_thai = 'published';
-CREATE INDEX IF NOT EXISTS cau_hoi_the_idx ON cau_hoi USING gin (the);
-CREATE INDEX IF NOT EXISTS cau_hoi_goc_idx ON cau_hoi (ma_cau_hoi_goc);
+CREATE INDEX cau_hoi_chu_de_idx ON cau_hoi (ma_chu_de, muc_do, dinh_dang_cau);
+CREATE INDEX cau_hoi_published_idx ON cau_hoi (trang_thai, da_duyet) WHERE trang_thai = 'published';
+CREATE INDEX cau_hoi_the_idx ON cau_hoi USING gin (the);
+CREATE INDEX cau_hoi_goc_idx ON cau_hoi (ma_cau_hoi_goc);
 
 -- ---------------------------------------------------------------------------
 -- Phân hệ 5 — Đề thi, Đánh giá đầu vào và Bài làm
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS khuon_mau_de (
+CREATE TABLE khuon_mau_de (
   ma_khuon      text PRIMARY KEY,
   ten_khuon     text NOT NULL,
   muc_dich      text NOT NULL DEFAULT '',
@@ -587,7 +505,7 @@ CREATE TABLE IF NOT EXISTS khuon_mau_de (
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS tieu_chi_ma_tran (
+CREATE TABLE tieu_chi_ma_tran (
   id            bigserial PRIMARY KEY,
   ma_khuon      text NOT NULL REFERENCES khuon_mau_de(ma_khuon) ON DELETE CASCADE,
   dinh_dang_cau text NOT NULL CHECK (dinh_dang_cau IN ('nhieu_lua_chon', 'dung_sai', 'tra_loi_ngan')),
@@ -602,13 +520,12 @@ CREATE TABLE IF NOT EXISTS tieu_chi_ma_tran (
 -- Ghi chú: KHÔNG dùng UNIQUE(...) ở đây vì ma_chu_de là nullable — trong SQL,
 -- NULL không bao giờ "bằng" NULL nên ON CONFLICT sẽ không bao giờ kích hoạt và
 -- seed chạy lại sẽ nhân đôi dữ liệu. Dùng UNIQUE NULLS NOT DISTINCT (PG 15+).
-DROP INDEX IF EXISTS tieu_chi_ma_tran_dedup_uidx;
-CREATE UNIQUE INDEX IF NOT EXISTS tieu_chi_ma_tran_dedup_uidx
+CREATE UNIQUE INDEX tieu_chi_ma_tran_dedup_uidx
   ON tieu_chi_ma_tran (ma_khuon, dinh_dang_cau, muc_do, phan_thi, ma_chu_de)
   NULLS NOT DISTINCT;
-CREATE INDEX IF NOT EXISTS tieu_chi_ma_tran_khuon_idx ON tieu_chi_ma_tran (ma_khuon);
+CREATE INDEX tieu_chi_ma_tran_khuon_idx ON tieu_chi_ma_tran (ma_khuon);
 
-CREATE TABLE IF NOT EXISTS de_thi (
+CREATE TABLE de_thi (
   ma_de             text PRIMARY KEY,
   ma_mon            text NOT NULL REFERENCES mon_hoc(ma_mon) ON DELETE RESTRICT,
   tieu_de           text NOT NULL,
@@ -637,10 +554,10 @@ CREATE TABLE IF NOT EXISTS de_thi (
   updated_at        timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT de_thi_window CHECK (mo_luc IS NULL OR dong_luc IS NULL OR dong_luc > mo_luc)
 );
-CREATE INDEX IF NOT EXISTS de_thi_mon_loai_idx ON de_thi (ma_mon, loai_de, trang_thai);
-CREATE INDEX IF NOT EXISTS de_thi_dau_vao_idx ON de_thi (loai_de) WHERE loai_de = 'kiem_tra_dau_vao';
+CREATE INDEX de_thi_mon_loai_idx ON de_thi (ma_mon, loai_de, trang_thai);
+CREATE INDEX de_thi_dau_vao_idx ON de_thi (loai_de) WHERE loai_de = 'kiem_tra_dau_vao';
 
-CREATE TABLE IF NOT EXISTS cau_hoi_trong_de (
+CREATE TABLE cau_hoi_trong_de (
   id             bigserial PRIMARY KEY,
   ma_de          text NOT NULL REFERENCES de_thi(ma_de) ON DELETE CASCADE,
   ma_cau_hoi     text NOT NULL REFERENCES cau_hoi(ma_cau_hoi) ON DELETE RESTRICT,
@@ -652,9 +569,9 @@ CREATE TABLE IF NOT EXISTS cau_hoi_trong_de (
   UNIQUE (ma_de, ma_cau_hoi),
   UNIQUE (ma_de, thu_tu)
 );
-CREATE INDEX IF NOT EXISTS cau_hoi_trong_de_de_idx ON cau_hoi_trong_de (ma_de, phan_thi, thu_tu);
+CREATE INDEX cau_hoi_trong_de_de_idx ON cau_hoi_trong_de (ma_de, phan_thi, thu_tu);
 
-CREATE TABLE IF NOT EXISTS bai_luyen_tap (
+CREATE TABLE bai_luyen_tap (
   ma_bai        text PRIMARY KEY,
   ma_chu_de     text NOT NULL REFERENCES chu_de(ma_chu_de) ON DELETE CASCADE,
   ten_bai       text NOT NULL,
@@ -669,10 +586,10 @@ CREATE TABLE IF NOT EXISTS bai_luyen_tap (
   created_by    uuid REFERENCES accounts(id),
   created_at    timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS bai_luyen_tap_chu_de_idx ON bai_luyen_tap (ma_chu_de, trang_thai);
+CREATE INDEX bai_luyen_tap_chu_de_idx ON bai_luyen_tap (ma_chu_de, trang_thai);
 
 -- + Bảng lưu bộ câu hỏi của bài luyện tập mẫu (`ma_bai`) hoặc bộ câu hỏi đã random cho từng lượt làm bài (`ma_bai_lam`).
-CREATE TABLE IF NOT EXISTS bai_lam (
+CREATE TABLE bai_lam (
   ma_bai_lam         text PRIMARY KEY,
   ma_tai_khoan       uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   ma_de              text REFERENCES de_thi(ma_de) ON DELETE SET NULL,
@@ -694,14 +611,14 @@ CREATE TABLE IF NOT EXISTS bai_lam (
   tieu_chi_luyen_tap jsonb NOT NULL DEFAULT '{}'::jsonb,
   CONSTRAINT bai_lam_mot_nguon CHECK (ma_de IS NOT NULL OR ma_bai_luyen_tap IS NOT NULL)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS bai_lam_open_exam_uidx
+CREATE UNIQUE INDEX bai_lam_open_exam_uidx
   ON bai_lam (ma_tai_khoan, ma_de) WHERE trang_thai = 'dang_lam' AND ma_de IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS bai_lam_open_practice_uidx
+CREATE UNIQUE INDEX bai_lam_open_practice_uidx
   ON bai_lam (ma_tai_khoan, ma_bai_luyen_tap) WHERE trang_thai = 'dang_lam' AND ma_bai_luyen_tap IS NOT NULL;
-CREATE INDEX IF NOT EXISTS bai_lam_account_idx ON bai_lam (ma_tai_khoan, thoi_gian_bat_dau DESC);
-CREATE INDEX IF NOT EXISTS bai_lam_de_idx ON bai_lam (ma_de, tong_diem DESC) WHERE trang_thai IN ('da_nop', 'da_cham');
+CREATE INDEX bai_lam_account_idx ON bai_lam (ma_tai_khoan, thoi_gian_bat_dau DESC);
+CREATE INDEX bai_lam_de_idx ON bai_lam (ma_de, tong_diem DESC) WHERE trang_thai IN ('da_nop', 'da_cham');
 
-CREATE TABLE IF NOT EXISTS bai_luyen_tap_cau_hoi (
+CREATE TABLE bai_luyen_tap_cau_hoi (
   id                  bigserial PRIMARY KEY,
   ma_bai              text REFERENCES bai_luyen_tap(ma_bai) ON DELETE CASCADE,
   ma_bai_lam          text REFERENCES bai_lam(ma_bai_lam) ON DELETE CASCADE,
@@ -711,22 +628,22 @@ CREATE TABLE IF NOT EXISTS bai_luyen_tap_cau_hoi (
   snapshot_cau_hoi    jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at          timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS bai_luyen_tap_cau_hoi_attempt_question_uidx
+CREATE UNIQUE INDEX bai_luyen_tap_cau_hoi_attempt_question_uidx
   ON bai_luyen_tap_cau_hoi (ma_bai_lam, ma_cau_hoi)
   WHERE ma_bai_lam IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS bai_luyen_tap_cau_hoi_attempt_order_uidx
+CREATE UNIQUE INDEX bai_luyen_tap_cau_hoi_attempt_order_uidx
   ON bai_luyen_tap_cau_hoi (ma_bai_lam, thu_tu)
   WHERE ma_bai_lam IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS bai_luyen_tap_cau_hoi_template_question_uidx
+CREATE UNIQUE INDEX bai_luyen_tap_cau_hoi_template_question_uidx
   ON bai_luyen_tap_cau_hoi (ma_bai, ma_cau_hoi)
   WHERE ma_bai IS NOT NULL AND ma_bai_lam IS NULL;
-CREATE INDEX IF NOT EXISTS bai_luyen_tap_cau_hoi_bai_lam_idx
+CREATE INDEX bai_luyen_tap_cau_hoi_bai_lam_idx
   ON bai_luyen_tap_cau_hoi (ma_bai_lam, thu_tu);
-CREATE INDEX IF NOT EXISTS cau_hoi_practice_filter_idx
+CREATE INDEX cau_hoi_practice_filter_idx
   ON cau_hoi (ma_chu_de, muc_do, dinh_dang_cau, muc_truy_cap)
   WHERE trang_thai = 'published';
 
-CREATE TABLE IF NOT EXISTS cau_tra_loi (
+CREATE TABLE cau_tra_loi (
   ma_cau_tra_loi  bigserial PRIMARY KEY,
   ma_bai_lam      text NOT NULL REFERENCES bai_lam(ma_bai_lam) ON DELETE CASCADE,
   ma_cau_hoi      text NOT NULL REFERENCES cau_hoi(ma_cau_hoi) ON DELETE RESTRICT,
@@ -741,12 +658,12 @@ CREATE TABLE IF NOT EXISTS cau_tra_loi (
   danh_dau_xem_lai boolean NOT NULL DEFAULT false,
   UNIQUE (ma_bai_lam, ma_cau_hoi)
 );
-CREATE INDEX IF NOT EXISTS cau_tra_loi_bai_lam_idx ON cau_tra_loi (ma_bai_lam);
-CREATE INDEX IF NOT EXISTS cau_tra_loi_cau_hoi_idx ON cau_tra_loi (ma_cau_hoi);
+CREATE INDEX cau_tra_loi_bai_lam_idx ON cau_tra_loi (ma_bai_lam);
+CREATE INDEX cau_tra_loi_cau_hoi_idx ON cau_tra_loi (ma_cau_hoi);
 
 -- + Sổ câu sai (FR-PRAC-09) — ngoài từ điển, suy ra từ cau_tra_loi nhưng cần
 --   bảng riêng để đánh dấu "đã khắc phục" và giới hạn 50 câu với cấp Miễn phí.
-CREATE TABLE IF NOT EXISTS so_cau_sai (
+CREATE TABLE so_cau_sai (
   id            bigserial PRIMARY KEY,
   ma_tai_khoan  uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   ma_cau_hoi    text NOT NULL REFERENCES cau_hoi(ma_cau_hoi) ON DELETE CASCADE,
@@ -756,10 +673,10 @@ CREATE TABLE IF NOT EXISTS so_cau_sai (
   lan_sai_cuoi  timestamptz NOT NULL DEFAULT now(),
   UNIQUE (ma_tai_khoan, ma_cau_hoi)
 );
-CREATE INDEX IF NOT EXISTS so_cau_sai_account_idx ON so_cau_sai (ma_tai_khoan, da_khac_phuc, lan_sai_cuoi DESC);
+CREATE INDEX so_cau_sai_account_idx ON so_cau_sai (ma_tai_khoan, da_khac_phuc, lan_sai_cuoi DESC);
 
 -- + BR-EXAM-09: nhật ký chấm lại (điểm cũ, điểm mới, lý do, người thực hiện).
-CREATE TABLE IF NOT EXISTS lich_su_cham_lai (
+CREATE TABLE lich_su_cham_lai (
   id            bigserial PRIMARY KEY,
   ma_bai_lam    text NOT NULL REFERENCES bai_lam(ma_bai_lam) ON DELETE CASCADE,
   diem_cu       numeric(4,2),
@@ -768,11 +685,8 @@ CREATE TABLE IF NOT EXISTS lich_su_cham_lai (
   nguoi_thuc_hien uuid REFERENCES accounts(id),
   created_at    timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS lich_su_cham_lai_bai_idx ON lich_su_cham_lai (ma_bai_lam, created_at DESC);
+CREATE INDEX lich_su_cham_lai_bai_idx ON lich_su_cham_lai (ma_bai_lam, created_at DESC);
 
-COMMIT;
-
--- ===== SOURCE: database/migrations/014_adaptive_ai.sql =====
 -- ============================================================================
 -- 014_adaptive_ai — Phân hệ 6: Học tập cá nhân hóa, AI Adaptive, Trợ lý AI, RAG
 --   ho_so_hoc_tap · muc_tieu_mon_hoc · lo_trinh_hoc_tap · chang_hoc_tap
@@ -781,12 +695,11 @@ COMMIT;
 --
 -- Cột "-- +" = bổ sung so với từ điển, kèm mã yêu cầu SRS.
 -- ============================================================================
-BEGIN;
 
 -- ---------------------------------------------------------------------------
 -- Hồ sơ, mục tiêu, mức thành thạo
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS ho_so_hoc_tap (
+CREATE TABLE ho_so_hoc_tap (
   ma_ho_so            text PRIMARY KEY,
   -- Từ điển ghi "FK ho_so_hoc_tap (Unique)" — hiểu là 1-1 với tai_khoan.
   ma_tai_khoan        uuid NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
@@ -802,7 +715,7 @@ CREATE TABLE IF NOT EXISTS ho_so_hoc_tap (
   updated_at          timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS muc_tieu_mon_hoc (
+CREATE TABLE muc_tieu_mon_hoc (
   ma_muc_tieu        text PRIMARY KEY,
   ma_ho_so           text NOT NULL REFERENCES ho_so_hoc_tap(ma_ho_so) ON DELETE CASCADE,
   ma_mon             text NOT NULL REFERENCES mon_hoc(ma_mon) ON DELETE CASCADE,
@@ -813,7 +726,7 @@ CREATE TABLE IF NOT EXISTS muc_tieu_mon_hoc (
   UNIQUE (ma_ho_so, ma_mon)
 );
 
-CREATE TABLE IF NOT EXISTS lo_trinh_hoc_tap (
+CREATE TABLE lo_trinh_hoc_tap (
   ma_lo_trinh        text PRIMARY KEY,
   ma_ho_so           text NOT NULL REFERENCES ho_so_hoc_tap(ma_ho_so) ON DELETE CASCADE,
   phien_ban          integer NOT NULL DEFAULT 1 CHECK (phien_ban >= 1),
@@ -829,11 +742,11 @@ CREATE TABLE IF NOT EXISTS lo_trinh_hoc_tap (
   CONSTRAINT lo_trinh_window CHECK (ngay_ket_thuc IS NULL OR ngay_ket_thuc >= ngay_bat_dau)
 );
 -- Chỉ một lộ trình đang áp dụng trên mỗi hồ sơ (từ điển: dang_ap_dung).
-CREATE UNIQUE INDEX IF NOT EXISTS lo_trinh_dang_ap_dung_uidx
+CREATE UNIQUE INDEX lo_trinh_dang_ap_dung_uidx
   ON lo_trinh_hoc_tap (ma_ho_so) WHERE dang_ap_dung;
-CREATE UNIQUE INDEX IF NOT EXISTS lo_trinh_phien_ban_uidx ON lo_trinh_hoc_tap (ma_ho_so, phien_ban);
+CREATE UNIQUE INDEX lo_trinh_phien_ban_uidx ON lo_trinh_hoc_tap (ma_ho_so, phien_ban);
 
-CREATE TABLE IF NOT EXISTS chang_hoc_tap (
+CREATE TABLE chang_hoc_tap (
   ma_chang           text PRIMARY KEY,
   ma_lo_trinh        text NOT NULL REFERENCES lo_trinh_hoc_tap(ma_lo_trinh) ON DELETE CASCADE,
   thu_tu             integer NOT NULL CHECK (thu_tu > 0),
@@ -848,9 +761,9 @@ CREATE TABLE IF NOT EXISTS chang_hoc_tap (
   ngay_ket_thuc      date,
   UNIQUE (ma_lo_trinh, thu_tu)
 );
-CREATE INDEX IF NOT EXISTS chang_hoc_tap_lo_trinh_idx ON chang_hoc_tap (ma_lo_trinh, thu_tu);
+CREATE INDEX chang_hoc_tap_lo_trinh_idx ON chang_hoc_tap (ma_lo_trinh, thu_tu);
 
-CREATE TABLE IF NOT EXISTS nhiem_vu_hoc_tap (
+CREATE TABLE nhiem_vu_hoc_tap (
   ma_nhiem_vu        text PRIMARY KEY,
   ma_chang           text NOT NULL REFERENCES chang_hoc_tap(ma_chang) ON DELETE CASCADE,
   ma_chu_de          text NOT NULL REFERENCES chu_de(ma_chu_de) ON DELETE CASCADE,
@@ -869,10 +782,10 @@ CREATE TABLE IF NOT EXISTS nhiem_vu_hoc_tap (
   hoan_thanh_luc     timestamptz,
   UNIQUE (ma_chang, ngay_hoc, thu_tu_trong_ngay)
 );
-CREATE INDEX IF NOT EXISTS nhiem_vu_hoc_tap_ngay_idx ON nhiem_vu_hoc_tap (ngay_hoc, trang_thai);
-CREATE INDEX IF NOT EXISTS nhiem_vu_hoc_tap_chang_idx ON nhiem_vu_hoc_tap (ma_chang, tuan);
+CREATE INDEX nhiem_vu_hoc_tap_ngay_idx ON nhiem_vu_hoc_tap (ngay_hoc, trang_thai);
+CREATE INDEX nhiem_vu_hoc_tap_chang_idx ON nhiem_vu_hoc_tap (ma_chang, tuan);
 
-CREATE TABLE IF NOT EXISTS tien_do_chu_de (
+CREATE TABLE tien_do_chu_de (
   id                 bigserial PRIMARY KEY,
   ma_ho_so           text NOT NULL REFERENCES ho_so_hoc_tap(ma_ho_so) ON DELETE CASCADE,
   ma_chu_de          text NOT NULL REFERENCES chu_de(ma_chu_de) ON DELETE CASCADE,
@@ -889,12 +802,12 @@ CREATE TABLE IF NOT EXISTS tien_do_chu_de (
   cap_nhat_luc       timestamptz NOT NULL DEFAULT now(),
   UNIQUE (ma_ho_so, ma_chu_de)
 );
-CREATE INDEX IF NOT EXISTS tien_do_chu_de_yeu_idx ON tien_do_chu_de (ma_ho_so, muc_thanh_thao) WHERE cap_do = 'yeu';
+CREATE INDEX tien_do_chu_de_yeu_idx ON tien_do_chu_de (ma_ho_so, muc_thanh_thao) WHERE cap_do = 'yeu';
 
 -- ---------------------------------------------------------------------------
 -- Trợ lý AI (RAG) — Phân hệ 6 phần hội thoại
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS phien_hoi_thoai (
+CREATE TABLE phien_hoi_thoai (
   ma_phien           text PRIMARY KEY,
   ma_tai_khoan       uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   tieu_de            text NOT NULL DEFAULT 'Hội thoại mới',
@@ -906,9 +819,9 @@ CREATE TABLE IF NOT EXISTS phien_hoi_thoai (
   ma_cau_hoi_ngu_canh text REFERENCES cau_hoi(ma_cau_hoi) ON DELETE SET NULL,
   so_tin_nhan        integer NOT NULL DEFAULT 0 CHECK (so_tin_nhan >= 0)
 );
-CREATE INDEX IF NOT EXISTS phien_hoi_thoai_account_idx ON phien_hoi_thoai (ma_tai_khoan, tao_luc DESC);
+CREATE INDEX phien_hoi_thoai_account_idx ON phien_hoi_thoai (ma_tai_khoan, tao_luc DESC);
 
-CREATE TABLE IF NOT EXISTS tin_nhan_ai (
+CREATE TABLE tin_nhan_ai (
   ma_tin_nhan        bigserial PRIMARY KEY,
   ma_phien           text NOT NULL REFERENCES phien_hoi_thoai(ma_phien) ON DELETE CASCADE,
   ben_gui            text NOT NULL CHECK (ben_gui IN ('hoc_sinh', 'ai')),
@@ -925,18 +838,18 @@ CREATE TABLE IF NOT EXISTS tin_nhan_ai (
   do_tre_ms          integer CHECK (do_tre_ms IS NULL OR do_tre_ms >= 0),
   so_token           integer CHECK (so_token IS NULL OR so_token >= 0)
 );
-CREATE INDEX IF NOT EXISTS tin_nhan_ai_phien_idx ON tin_nhan_ai (ma_phien, ma_tin_nhan);
-CREATE INDEX IF NOT EXISTS tin_nhan_ai_bao_cao_idx ON tin_nhan_ai (bao_cao_luc DESC) WHERE bao_cao_sai IS NOT NULL;
+CREATE INDEX tin_nhan_ai_phien_idx ON tin_nhan_ai (ma_phien, ma_tin_nhan);
+CREATE INDEX tin_nhan_ai_bao_cao_idx ON tin_nhan_ai (bao_cao_luc DESC) WHERE bao_cao_sai IS NOT NULL;
 
 -- + BR-AI-04: hạn mức lượt hỏi theo ngày (Miễn phí 10 / VIP 50).
-CREATE TABLE IF NOT EXISTS han_muc_ai_ngay (
+CREATE TABLE han_muc_ai_ngay (
   ma_tai_khoan  uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   ngay          date NOT NULL,
   so_luot       integer NOT NULL DEFAULT 0 CHECK (so_luot >= 0),
   PRIMARY KEY (ma_tai_khoan, ngay)
 );
 
-CREATE TABLE IF NOT EXISTS tai_lieu_tri_thuc (
+CREATE TABLE tai_lieu_tri_thuc (
   ma_tai_lieu        text PRIMARY KEY,
   ten_tai_lieu       text NOT NULL,
   noi_dung           text NOT NULL DEFAULT '',
@@ -962,13 +875,13 @@ CREATE TABLE IF NOT EXISTS tai_lieu_tri_thuc (
   created_at         timestamptz NOT NULL DEFAULT now(),
   updated_at         timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS tai_lieu_tri_thuc_duyet_idx ON tai_lieu_tri_thuc (da_duyet, trang_thai);
-CREATE INDEX IF NOT EXISTS tai_lieu_tri_thuc_ten_trgm ON tai_lieu_tri_thuc USING gin (ten_tai_lieu gin_trgm_ops);
+CREATE INDEX tai_lieu_tri_thuc_duyet_idx ON tai_lieu_tri_thuc (da_duyet, trang_thai);
+CREATE INDEX tai_lieu_tri_thuc_ten_trgm ON tai_lieu_tri_thuc USING gin (ten_tai_lieu gin_trgm_ops);
 
 -- + Đoạn đã lập chỉ mục cho RAG. Vector embedding lưu dạng jsonb để chạy được
 --   trên PostgreSQL không có pgvector; khi bật pgvector chỉ cần đổi kiểu cột
 --   sang vector(1536) và thêm index ivfflat/hnsw.
-CREATE TABLE IF NOT EXISTS tai_lieu_tri_thuc_doan (
+CREATE TABLE tai_lieu_tri_thuc_doan (
   id             bigserial PRIMARY KEY,
   ma_tai_lieu    text NOT NULL REFERENCES tai_lieu_tri_thuc(ma_tai_lieu) ON DELETE CASCADE,
   thu_tu_doan    integer NOT NULL CHECK (thu_tu_doan >= 0),
@@ -981,13 +894,13 @@ CREATE TABLE IF NOT EXISTS tai_lieu_tri_thuc_doan (
   created_at     timestamptz NOT NULL DEFAULT now(),
   UNIQUE (ma_tai_lieu, thu_tu_doan)
 );
-CREATE INDEX IF NOT EXISTS tai_lieu_tri_thuc_doan_ts_idx ON tai_lieu_tri_thuc_doan USING gin (ts_vector);
-CREATE INDEX IF NOT EXISTS tai_lieu_tri_thuc_doan_lieu_idx ON tai_lieu_tri_thuc_doan (ma_tai_lieu);
+CREATE INDEX tai_lieu_tri_thuc_doan_ts_idx ON tai_lieu_tri_thuc_doan USING gin (ts_vector);
+CREATE INDEX tai_lieu_tri_thuc_doan_lieu_idx ON tai_lieu_tri_thuc_doan (ma_tai_lieu);
 
 -- ---------------------------------------------------------------------------
 -- Nhật ký hoạt động học tập (FR-PROG-01) — "module duy nhất ghi nhận lịch sử"
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS hoat_dong_hoc_tap (
+CREATE TABLE hoat_dong_hoc_tap (
   id            bigserial PRIMARY KEY,
   ma_tai_khoan  uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   loai_hoat_dong text NOT NULL
@@ -999,13 +912,13 @@ CREATE TABLE IF NOT EXISTS hoat_dong_hoc_tap (
   diem_dat      numeric(4,2),
   created_at    timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS hoat_dong_hoc_tap_account_idx ON hoat_dong_hoc_tap (ma_tai_khoan, created_at DESC);
-CREATE INDEX IF NOT EXISTS hoat_dong_hoc_tap_loai_idx ON hoat_dong_hoc_tap (loai_hoat_dong, created_at DESC);
+CREATE INDEX hoat_dong_hoc_tap_account_idx ON hoat_dong_hoc_tap (ma_tai_khoan, created_at DESC);
+CREATE INDEX hoat_dong_hoc_tap_loai_idx ON hoat_dong_hoc_tap (loai_hoat_dong, created_at DESC);
 
 -- ---------------------------------------------------------------------------
 -- Thông báo & phản hồi (FR-NOTI / FR-FB)
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS thong_bao (
+CREATE TABLE thong_bao (
   ma_thong_bao  bigserial PRIMARY KEY,
   ma_tai_khoan  uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   loai          text NOT NULL
@@ -1016,9 +929,9 @@ CREATE TABLE IF NOT EXISTS thong_bao (
   da_doc        boolean NOT NULL DEFAULT false,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS thong_bao_account_idx ON thong_bao (ma_tai_khoan, da_doc, created_at DESC);
+CREATE INDEX thong_bao_account_idx ON thong_bao (ma_tai_khoan, da_doc, created_at DESC);
 
-CREATE TABLE IF NOT EXISTS phan_hoi (
+CREATE TABLE phan_hoi (
   ma_phan_hoi   bigserial PRIMARY KEY,
   ma_tai_khoan  uuid REFERENCES accounts(id) ON DELETE SET NULL,
   loai          text NOT NULL CHECK (loai IN ('loi_bai_giang', 'loi_cau_hoi', 'loi_dap_an', 'gop_y', 'ho_tro')),
@@ -1030,25 +943,17 @@ CREATE TABLE IF NOT EXISTS phan_hoi (
   created_at    timestamptz NOT NULL DEFAULT now(),
   xu_ly_luc     timestamptz
 );
-CREATE INDEX IF NOT EXISTS phan_hoi_trang_thai_idx ON phan_hoi (trang_thai, created_at DESC);
+CREATE INDEX phan_hoi_trang_thai_idx ON phan_hoi (trang_thai, created_at DESC);
 
-COMMIT;
-
--- ===== SOURCE: database/migrations/015_billing_domain.sql =====
 -- ============================================================================
--- 015_billing_domain — Phân hệ 7: Gói thành viên & Quản lý Giao dịch Thống nhất
+-- Phân hệ PRE/Thanh toán: gói thành viên và giao dịch theo schema cuối cùng.
 --   goi_pre · quyen_loi_cap · dang_ky_pre · giao_dich · payment_webhook_events
---
--- Hợp nhất hoàn toàn:
---   - `vip_plans` + `goi_pre` -> bảng duy nhất `goi_pre`
---   - `vip_transactions` + `pre_demo_transactions` + `thanh_toan` -> bảng duy nhất `giao_dich`
 -- ============================================================================
-BEGIN;
 
 -- ---------------------------------------------------------------------------
--- 1. goi_pre — Bảng danh mục gói PRE/VIP thống nhất (hợp nhất từ vip_plans và goi_pre)
+-- 1. goi_pre — Danh mục gói PRE/VIP thống nhất
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS goi_pre (
+CREATE TABLE goi_pre (
   ma_goi        text PRIMARY KEY,
   id            uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
   ten_goi       text NOT NULL,
@@ -1064,12 +969,11 @@ CREATE TABLE IF NOT EXISTS goi_pre (
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS goi_pre_id_uidx ON goi_pre (id);
 
 -- ---------------------------------------------------------------------------
 -- 2. quyen_loi_cap — Hạn mức / quyền lợi theo cấp (Khách / Miễn phí / VIP)
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS quyen_loi_cap (
+CREATE TABLE quyen_loi_cap (
   cap           text NOT NULL CHECK (cap IN ('khach', 'mien_phi', 'vip')),
   khoa_quyen    text NOT NULL,
   gia_tri       jsonb NOT NULL,
@@ -1082,7 +986,7 @@ CREATE TABLE IF NOT EXISTS quyen_loi_cap (
 -- ---------------------------------------------------------------------------
 -- 3. dang_ky_pre — Kỳ hạn VIP/PRE đã kích hoạt (nguồn sự thật về thời hạn gói)
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS dang_ky_pre (
+CREATE TABLE dang_ky_pre (
   ma_dang_ky    text PRIMARY KEY,
   ma_tai_khoan  uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   ma_goi        text NOT NULL REFERENCES goi_pre(ma_goi) ON DELETE RESTRICT,
@@ -1098,14 +1002,14 @@ CREATE TABLE IF NOT EXISTS dang_ky_pre (
   created_at    timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT dang_ky_pre_window CHECK (ngay_het_han > ngay_bat_dau)
 );
-CREATE INDEX IF NOT EXISTS dang_ky_pre_account_idx ON dang_ky_pre (ma_tai_khoan, ngay_het_han DESC);
-CREATE INDEX IF NOT EXISTS dang_ky_pre_active_idx
+CREATE INDEX dang_ky_pre_account_idx ON dang_ky_pre (ma_tai_khoan, ngay_het_han DESC);
+CREATE INDEX dang_ky_pre_active_idx
   ON dang_ky_pre (ma_tai_khoan, ngay_het_han) WHERE trang_thai = 'active';
 
 -- ---------------------------------------------------------------------------
 -- 4. giao_dich — Bảng quản lý giao dịch thống nhất (đăng ký, mua gói, gia hạn, demo, thanh toán thật)
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS giao_dich (
+CREATE TABLE giao_dich (
   id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   ma_giao_dich        text NOT NULL UNIQUE,
   ma_tai_khoan        uuid NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
@@ -1141,24 +1045,24 @@ CREATE TABLE IF NOT EXISTS giao_dich (
   UNIQUE (nha_cung_cap, ma_tham_chieu_cong)
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS giao_dich_account_client_ref_uidx
+CREATE UNIQUE INDEX giao_dich_account_client_ref_uidx
   ON giao_dich (ma_tai_khoan, ma_tham_chieu_client)
   WHERE ma_tham_chieu_client IS NOT NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS giao_dich_kich_hoat_uidx
+CREATE UNIQUE INDEX giao_dich_kich_hoat_uidx
   ON giao_dich (id)
   WHERE da_kich_hoat = true;
 
-CREATE INDEX IF NOT EXISTS giao_dich_account_created_idx
+CREATE INDEX giao_dich_account_created_idx
   ON giao_dich (ma_tai_khoan, created_at DESC);
 
-CREATE INDEX IF NOT EXISTS giao_dich_status_created_idx
+CREATE INDEX giao_dich_status_created_idx
   ON giao_dich (trang_thai, la_demo, created_at DESC);
 
 -- ---------------------------------------------------------------------------
 -- 5. payment_webhook_events — Chống phát lại (Idempotency) sự kiện Webhook cổng thanh toán
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS payment_webhook_events (
+CREATE TABLE payment_webhook_events (
   id              bigserial PRIMARY KEY,
   provider        varchar(40) NOT NULL,
   event_id        varchar(160) NOT NULL,
@@ -1171,9 +1075,6 @@ CREATE TABLE IF NOT EXISTS payment_webhook_events (
   CONSTRAINT uq_payment_webhook_provider_event UNIQUE (provider, event_id)
 );
 
-COMMIT;
-
--- ===== SOURCE: database/migrations/016_legacy_compat_views.sql =====
 -- ============================================================================
 -- 016_legacy_compat_views — Cầu nối tên bảng theo tài liệu
 --
@@ -1185,10 +1086,9 @@ COMMIT;
 --
 -- View là chỉ-đọc trên mô hình chuẩn hoá; muốn ghi thì dùng bảng gốc.
 -- ============================================================================
-BEGIN;
 
 -- tai_khoan ⇄ accounts  (ma_vai_tro: vai trò cao nhất theo thứ tự qtv > qtnd > student)
-CREATE OR REPLACE VIEW tai_khoan AS
+CREATE VIEW tai_khoan AS
 SELECT
   a.id::text                                            AS ma_tai_khoan,
   COALESCE(
@@ -1209,7 +1109,7 @@ SELECT
 FROM accounts a;
 
 -- vai_tro ⇄ roles (+ quyen_mac_dinh tổng hợp từ role_permissions)
-CREATE OR REPLACE VIEW vai_tro AS
+CREATE VIEW vai_tro AS
 SELECT
   r.id                                                  AS ma_vai_tro,
   r.description                                         AS ten_vai_tro,
@@ -1222,10 +1122,18 @@ SELECT
 FROM roles r;
 
 -- de_thi_day_du: đề + cấu trúc phần từ quy_tac_cham_diem + số câu thực tế (tiện cho CMS & báo cáo)
-CREATE OR REPLACE VIEW de_thi_day_du AS
+CREATE VIEW de_thi_day_du AS
 SELECT
-  d.ma_de, d.tieu_de, d.ma_mon, d.loai_de, d.thoi_gian_phut, d.trang_thai,
-  d.thang_diem, d.nguong_dat, d.phien_ban, d.muc_truy_cap,
+  d.ma_de,
+  d.tieu_de,
+  d.ma_mon,
+  d.loai_de,
+  d.thoi_gian_phut,
+  d.trang_thai,
+  d.thang_diem,
+  d.nguong_dat,
+  d.phien_ban,
+  d.muc_truy_cap,
   COALESCE(
     CASE
       WHEN jsonb_typeof(d.quy_tac_cham_diem -> 'phan_thi') = 'array'
@@ -1236,19 +1144,47 @@ SELECT
     0
   )::int                                                AS so_phan,
   COALESCE(c.so_cau, 0)                                 AS so_cau_thuc_te,
-  COALESCE(c.tong_diem_toi_da, 0)                       AS tong_diem_toi_da
+  COALESCE(c.tong_diem_toi_da, 0)                       AS tong_diem_toi_da,
+  m.ten_mon                                             AS ten_mon,
+  COALESCE(c.so_cau_biet, 0)                            AS so_cau_biet,
+  COALESCE(c.so_cau_hieu, 0)                            AS so_cau_hieu,
+  COALESCE(c.so_cau_van_dung, 0)                        AS so_cau_van_dung,
+  CASE
+    WHEN COALESCE(c.so_cau, 0) = 0 THEN 'hon_hop'
+    WHEN COALESCE(c.so_cau_van_dung, 0)::numeric / GREATEST(c.so_cau, 1) >= 0.45 THEN 'van_dung'
+    WHEN COALESCE(c.so_cau_biet, 0)::numeric / GREATEST(c.so_cau, 1) >= 0.60 THEN 'biet'
+    WHEN COALESCE(c.so_cau_hieu, 0)::numeric / GREATEST(c.so_cau, 1) >= 0.50 THEN 'hieu'
+    ELSE 'hon_hop'
+  END                                                   AS muc_do_de,
+  COALESCE(att.so_luot_thi, 0)                          AS so_luot_thi
 FROM de_thi d
+LEFT JOIN mon_hoc m ON m.ma_mon = d.ma_mon
 LEFT JOIN (
   SELECT
-    ma_de,
-    count(DISTINCT phan_thi)::int AS so_phan_thuc_te,
+    ctd.ma_de,
+    count(DISTINCT ctd.phan_thi)::int AS so_phan_thuc_te,
     count(*)::int AS so_cau,
-    sum(diem_toi_da) AS tong_diem_toi_da
-  FROM cau_hoi_trong_de GROUP BY ma_de
-) c ON c.ma_de = d.ma_de;
+    sum(ctd.diem_toi_da) AS tong_diem_toi_da,
+    count(*) FILTER (WHERE q.muc_do = 'biet')::int AS so_cau_biet,
+    count(*) FILTER (WHERE q.muc_do = 'hieu')::int AS so_cau_hieu,
+    count(*) FILTER (WHERE q.muc_do = 'van_dung')::int AS so_cau_van_dung
+  FROM cau_hoi_trong_de ctd
+  JOIN cau_hoi q ON q.ma_cau_hoi = ctd.ma_cau_hoi
+  GROUP BY ctd.ma_de
+) c ON c.ma_de = d.ma_de
+LEFT JOIN (
+  SELECT
+    bl.ma_de,
+    count(*)::int AS so_luot_thi
+  FROM bai_lam bl
+  WHERE bl.trang_thai = 'da_cham'
+    AND bl.tong_diem IS NOT NULL
+    AND bl.la_lam_thu = false
+  GROUP BY bl.ma_de
+) att ON att.ma_de = d.ma_de;
 
 -- vip_hien_hanh: quyền VIP còn hiệu lực tại thời điểm truy vấn (BR-VIP-04)
-CREATE OR REPLACE VIEW vip_hien_hanh AS
+CREATE VIEW vip_hien_hanh AS
 SELECT DISTINCT ON (dk.ma_tai_khoan)
   dk.ma_tai_khoan, dk.ma_dang_ky, dk.ma_goi, dk.ngay_bat_dau, dk.ngay_het_han,
   (dk.ngay_het_han > now()) AS con_hieu_luc
@@ -1257,7 +1193,7 @@ WHERE dk.trang_thai = 'active'
 ORDER BY dk.ma_tai_khoan, dk.ngay_het_han DESC;
 
 -- tien_do_hoc_tap_tong_hop: tiến độ theo môn/chủ đề cho dashboard (FR-PROG-02/03)
-CREATE OR REPLACE VIEW tien_do_hoc_tap_tong_hop AS
+CREATE VIEW tien_do_hoc_tap_tong_hop AS
 SELECT
   h.ma_tai_khoan,
   m.ma_mon,
@@ -1275,18 +1211,14 @@ JOIN mon_hoc m ON m.ma_mon = cd.ma_mon
 LEFT JOIN tien_do_chu_de td
   ON td.ma_ho_so = h.ma_ho_so AND td.ma_chu_de = cd.ma_chu_de;
 
-COMMIT;
-
--- ===== SOURCE: database/seeds/017_seed_domain.sql =====
 -- ============================================================================
 -- 017_seed_domain — Dữ liệu nền theo đúng tài liệu thiết kế
 --   6 môn học (TOAN, VAT_LI, HOA_HOC, SINH_HOC, LICH_SU, DIA_LI),
 --   khóa ôn luyện THPTQG 2026, quyền lợi 3 cấp (Phụ lục C), gói PRE,
 --   khung ma trận đề tham chiếu (Phần I/II/III),
 --   bài giảng, ngân hàng câu hỏi, đề thi thử và bài luyện tập mẫu.
--- Idempotent: chạy lại nhiều lần không lỗi.
+-- Dữ liệu seed nền không lỗi.
 -- ============================================================================
-BEGIN;
 
 -- ---------------------------------------------------------------------------
 -- Khóa ôn luyện + 6 môn học
@@ -1373,47 +1305,47 @@ INSERT INTO cau_hoi (
   ),
   (
     'CH_TOAN_03', 'NH_TOAN_2026', 'TOAN_NT',
-    'Tính tích phân I = ∫(từ 0 đến 2) của (2x + 1) dx.',
+    'Tính tích phân $I = \int_0^2 (2x + 1)\,dx$.',
     'tra_loi_ngan', 'van_dung',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "6"}'::jsonb,
-    'Nguyên hàm của (2x + 1) là x^2 + x. Thế cận từ 0 đến 2 ta được 2^2 + 2 - 0 = 6.',
+    'Nguyên hàm của $(2x + 1)$ là $x^2 + x$. Thế cận từ 0 đến 2 ta được $2^2 + 2 - 0 = 6$.',
     true, 0.01, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_04', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Giá trị cực tiểu của hàm số y = x^3 - 3x + 1 bằng bao nhiêu?',
+    'Giá trị cực tiểu của hàm số $y = x^3 - 3x + 1$ bằng bao nhiêu?',
     'nhieu_lua_chon', 'hieu',
     '{"phuong_an": ["-1", "3", "1", "-2"]}'::jsonb,
     '{"index": 0, "dap_an": "A"}'::jsonb,
-    'Ta có y'' = 3x^2 - 3 = 0 <=> x = ±1. Bảng biến thiên cho thấy x = 1 là điểm cực tiểu. Giá trị cực tiểu y(1) = 1^3 - 3(1) + 1 = -1.',
+    'Ta có $y'' = 3x^2 - 3 = 0 \Leftrightarrow x = \pm 1$. Bảng biến thiên cho thấy $x = 1$ là điểm cực tiểu. Giá trị cực tiểu $y(1) = 1^3 - 3(1) + 1 = -1$.',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_05', 'NH_TOAN_2026', 'TOAN_MULOG',
-    'Nghiệm của phương trình 2^(x - 1) = 8 là:',
+    'Nghiệm của phương trình $2^{(x - 1)} = 8$ là:',
     'nhieu_lua_chon', 'biet',
-    '{"phuong_an": ["x = 2", "x = 3", "x = 4", "x = 5"]}'::jsonb,
+    '{"phuong_an": ["$x = 2$", "$x = 3$", "$x = 4$", "$x = 5$"]}'::jsonb,
     '{"index": 2, "dap_an": "C"}'::jsonb,
-    '2^(x - 1) = 8 = 2^3 <=> x - 1 = 3 <=> x = 4.',
+    '$2^{(x - 1)} = 8 = 2^3 \Leftrightarrow x - 1 = 3 \Leftrightarrow x = 4$.',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_06', 'NH_TOAN_2026', 'TOAN_MULOG',
-    'Cho a > 0, a ≠ 1. Xét tính đúng sai của các mệnh đề sau về lôgarit:',
+    'Cho $a > 0$, $a \ne 1$. Xét tính đúng sai của các mệnh đề sau về lôgarit:',
     'dung_sai', 'biet',
-    '{"menh_de": [{"id": "a", "text": "log_a(1) = 0"}, {"id": "b", "text": "log_a(a) = 1"}, {"id": "c", "text": "log_a(a^3) = 1/3"}, {"id": "d", "text": "a^(log_a(5)) = 5"}]}'::jsonb,
+    '{"menh_de": [{"id": "a", "text": "$\\log_a(1) = 0$"}, {"id": "b", "text": "$\\log_a(a) = 1$"}, {"id": "c", "text": "$\\log_a(a^3) = 1/3$"}, {"id": "d", "text": "$a^{(\\log_a(5))} = 5$"}]}'::jsonb,
     '{"menh_de": {"a": true, "b": true, "c": false, "d": true}}'::jsonb,
-    'Theo tính chất lôgarit cơ bản: log_a(1) = 0 (Đúng), log_a(a) = 1 (Đúng), log_a(a^3) = 3 ≠ 1/3 (Sai), a^(log_a(5)) = 5 (Đúng).',
+    'Theo tính chất lôgarit cơ bản: $\log_a(1) = 0$ (Đúng), $\log_a(a) = 1$ (Đúng), $\log_a(a^3) = 3 \ne 1/3$ (Sai), $a^{(\log_a(5))} = 5$ (Đúng).',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_07', 'NH_TOAN_2026', 'TOAN_MULOG',
-    'Tìm tổng các nghiệm của phương trình log_2(x^2 - 3x + 4) = 1.',
+    'Tìm tổng các nghiệm của phương trình $\log_2(x^2 - 3x + 4) = 1$.',
     'tra_loi_ngan', 'hieu',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "3"}'::jsonb,
-    'log_2(x^2 - 3x + 4) = 1 <=> x^2 - 3x + 4 = 2 <=> x^2 - 3x + 2 = 0 <=> x = 1 hoặc x = 2. Tổng hai nghiệm là 1 + 2 = 3.',
+    '$\log_2(x^2 - 3x + 4) = 1 \Leftrightarrow x^2 - 3x + 4 = 2 \Leftrightarrow x^2 - 3x + 2 = 0 \Leftrightarrow x = 1$ hoặc $x = 2$. Tổng hai nghiệm là $1 + 2 = 3$.',
     true, 0.01, NULL, 'free', 'published'
   ),
   (
@@ -1647,13 +1579,9 @@ INSERT INTO tieu_chi_ma_tran (ma_khuon, dinh_dang_cau, muc_do, so_cau, diem_moi_
   ('KHUNG_KHTN_2026', 'tra_loi_ngan',   'van_dung', 2, 0.25, 'VAT_LI', 'phan_III')
 ON CONFLICT (ma_khuon, dinh_dang_cau, muc_do, phan_thi, ma_chu_de) DO NOTHING;
 
-COMMIT;
-
--- ===== SOURCE: database/migrations/018_grants.sql =====
 -- ============================================================================
 -- 018_grants — Cấp quyền cho application role (scholyx_user)
 -- ============================================================================
-BEGIN;
 
 DO $$
 BEGIN
@@ -1681,7 +1609,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   goi_pre, quyen_loi_cap, dang_ky_pre, giao_dich, payment_webhook_events
 TO scholyx_user;
 
--- Bảng hệ thống đã grant từ trước; nhắc lại để idempotent.
+-- Cấp quyền trên các bảng hệ thống.
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   accounts, roles, account_roles, permissions, role_permissions,
   one_time_codes, sessions, student_profiles, deletion_requests,
@@ -1691,6 +1619,7 @@ TO scholyx_user;
 
 -- audit_logs: chỉ ghi/đọc, không xoá (NFR-AUD-01).
 GRANT SELECT, INSERT ON TABLE audit_logs TO scholyx_user;
+REVOKE UPDATE, DELETE ON TABLE audit_logs FROM scholyx_user;
 
 -- Các bảng dùng bigserial cần quyền trên sequence tương ứng.
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO scholyx_user;
@@ -1706,13 +1635,9 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO scholyx_user;
 
-COMMIT;
-
--- ===== SOURCE: database/migrations/019_mock_exam_enhancements.sql =====
 -- ============================================================================
 -- 019_mock_exam_enhancements.sql — Nâng cấp cho Chức năng Thi thử (Mock Exam)
 -- ============================================================================
-BEGIN;
 
 -- Bổ sung môn Tiếng Anh. Hệ thống không hỗ trợ môn Ngữ văn.
 INSERT INTO mon_hoc (ma_mon, ma_khoa, ten_mon, thu_tu, he_so_diem, la_mon_bat_buoc) VALUES
@@ -1720,86 +1645,19 @@ INSERT INTO mon_hoc (ma_mon, ma_khoa, ten_mon, thu_tu, he_so_diem, la_mon_bat_bu
 ON CONFLICT (ma_mon) DO NOTHING;
 
 -- Index phục vụ tìm nhanh các phiên thi đang làm (`dang_lam`) đã quá hạn nộp (`han_nop_luc`)
-CREATE INDEX IF NOT EXISTS bai_lam_expired_open_exam_idx
+CREATE INDEX bai_lam_expired_open_exam_idx
   ON bai_lam (han_nop_luc)
   WHERE trang_thai = 'dang_lam' AND ma_de IS NOT NULL AND han_nop_luc IS NOT NULL;
 
 -- Index phục vụ thống kê phổ điểm & bảng xếp hạng cho lượt thi hợp lệ (`da_cham`)
-CREATE INDEX IF NOT EXISTS bai_lam_valid_exam_stats_idx
+CREATE INDEX bai_lam_valid_exam_stats_idx
   ON bai_lam (ma_de, tong_diem DESC, thoi_gian_lam_giay ASC, thoi_gian_nop ASC)
   WHERE trang_thai = 'da_cham' AND ma_de IS NOT NULL AND tong_diem IS NOT NULL AND la_lam_thu = false;
 
 -- Index phục vụ lọc đề thi theo năm, môn, loại đề, trạng thái
-CREATE INDEX IF NOT EXISTS de_thi_filter_idx
+CREATE INDEX de_thi_filter_idx
   ON de_thi (trang_thai, ma_mon, loai_de, nam, muc_truy_cap);
 
--- Nâng cấp view `de_thi_day_du`: Đọc cấu trúc phần từ `de_thi.quy_tac_cham_diem` và `cau_hoi_trong_de`.
-CREATE OR REPLACE VIEW de_thi_day_du AS
-SELECT
-  d.ma_de,
-  d.tieu_de,
-  d.ma_mon,
-  d.loai_de,
-  d.thoi_gian_phut,
-  d.trang_thai,
-  d.thang_diem,
-  d.nguong_dat,
-  d.phien_ban,
-  d.muc_truy_cap,
-  COALESCE(
-    CASE
-      WHEN jsonb_typeof(d.quy_tac_cham_diem -> 'phan_thi') = 'array'
-           AND jsonb_array_length(d.quy_tac_cham_diem -> 'phan_thi') > 0
-      THEN jsonb_array_length(d.quy_tac_cham_diem -> 'phan_thi')
-      ELSE c.so_phan_thuc_te
-    END,
-    0
-  )::int                                                AS so_phan,
-  COALESCE(c.so_cau, 0)                                 AS so_cau_thuc_te,
-  COALESCE(c.tong_diem_toi_da, 0)                       AS tong_diem_toi_da,
-  m.ten_mon                                             AS ten_mon,
-  COALESCE(c.so_cau_biet, 0)                            AS so_cau_biet,
-  COALESCE(c.so_cau_hieu, 0)                            AS so_cau_hieu,
-  COALESCE(c.so_cau_van_dung, 0)                        AS so_cau_van_dung,
-  CASE
-    WHEN COALESCE(c.so_cau, 0) = 0 THEN 'hon_hop'
-    WHEN COALESCE(c.so_cau_van_dung, 0)::numeric / GREATEST(c.so_cau, 1) >= 0.45 THEN 'van_dung'
-    WHEN COALESCE(c.so_cau_biet, 0)::numeric / GREATEST(c.so_cau, 1) >= 0.60 THEN 'biet'
-    WHEN COALESCE(c.so_cau_hieu, 0)::numeric / GREATEST(c.so_cau, 1) >= 0.50 THEN 'hieu'
-    ELSE 'hon_hop'
-  END                                                   AS muc_do_de,
-  COALESCE(att.so_luot_thi, 0)                          AS so_luot_thi
-FROM de_thi d
-LEFT JOIN mon_hoc m ON m.ma_mon = d.ma_mon
-LEFT JOIN (
-  SELECT
-    ctd.ma_de,
-    count(DISTINCT ctd.phan_thi)::int AS so_phan_thuc_te,
-    count(*)::int AS so_cau,
-    sum(ctd.diem_toi_da) AS tong_diem_toi_da,
-    count(*) FILTER (WHERE q.muc_do = 'biet')::int AS so_cau_biet,
-    count(*) FILTER (WHERE q.muc_do = 'hieu')::int AS so_cau_hieu,
-    count(*) FILTER (WHERE q.muc_do = 'van_dung')::int AS so_cau_van_dung
-  FROM cau_hoi_trong_de ctd
-  JOIN cau_hoi q ON q.ma_cau_hoi = ctd.ma_cau_hoi
-  GROUP BY ctd.ma_de
-) c ON c.ma_de = d.ma_de
-LEFT JOIN (
-  SELECT
-    bl.ma_de,
-    count(*)::int AS so_luot_thi
-  FROM bai_lam bl
-  WHERE bl.trang_thai = 'da_cham'
-    AND bl.tong_diem IS NOT NULL
-    AND bl.la_lam_thu = false
-  GROUP BY bl.ma_de
-) att ON att.ma_de = d.ma_de;
-
-GRANT SELECT ON TABLE de_thi_day_du TO scholyx_user;
-
-COMMIT;
-
--- ===== SOURCE: database/seeds/020_seed_mock_exam_and_test_data.sql =====
 -- ============================================================================
 -- 020_seed_mock_exam_and_test_data.sql — Dữ liệu thử nghiệm tích hợp toàn diện
 --
@@ -1822,9 +1680,8 @@ COMMIT;
 -- 4. Lịch sử bài làm, câu trả lời chi tiết, sổ câu sai, tiến độ chủ đề và hoạt động học tập
 --    nhất quán 100% với quy tắc chấm điểm BR-SCORE.
 --
--- Idempotent: Có thể chạy lại nhiều lần mà không gây trùng lặp hoặc lỗi khóa ngoại.
+-- Dữ liệu seed được nạp trong lần khởi tạo database mới.
 -- ============================================================================
-BEGIN;
 
 -- ---------------------------------------------------------------------------
 -- 1. Khởi tạo 10 tài khoản thử nghiệm chuẩn RBAC (Argon2id hashes)
@@ -1939,20 +1796,6 @@ ON CONFLICT (email) DO UPDATE SET
   grade = EXCLUDED.grade;
 
 -- Phân quyền RBAC cho 10 tài khoản
-DELETE FROM account_roles
-WHERE account_id IN (
-  '10000000-0000-4000-8000-000000000001',
-  '10000000-0000-4000-8000-000000000002',
-  '10000000-0000-4000-8000-000000000003',
-  '10000000-0000-4000-8000-000000000004',
-  '10000000-0000-4000-8000-000000000005',
-  '10000000-0000-4000-8000-000000000006',
-  '10000000-0000-4000-8000-000000000007',
-  '10000000-0000-4000-8000-000000000008',
-  '10000000-0000-4000-8000-000000000009',
-  '10000000-0000-4000-8000-000000000010'
-);
-
 INSERT INTO account_roles (account_id, role_id) VALUES
   ('10000000-0000-4000-8000-000000000001', 'qtv'),
   ('10000000-0000-4000-8000-000000000002', 'qtnd'),
@@ -2027,20 +1870,20 @@ INSERT INTO cau_hoi (
   -- Toán bổ sung (để có đề chuẩn 10 điểm và đề VIP)
   (
     'CH_TOAN_11', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Đồ thị hàm số y = (2x + 1)/(x - 1) có đường tiệm cận ngang là:',
+    'Đồ thị hàm số $y = (2x + 1)/(x - 1)$ có đường tiệm cận ngang là:',
     'nhieu_lua_chon', 'biet',
-    '{"phuong_an": ["x = 1", "y = 2", "y = -1", "x = 2"]}'::jsonb,
+    '{"phuong_an": ["$x = 1$", "$y = 2$", "$y = -1$", "$x = 2$"]}'::jsonb,
     '{"index": 1, "dap_an": "B"}'::jsonb,
-    'Ta có lim(x->±∞) (2x + 1)/(x - 1) = 2 nên đường thẳng y = 2 là tiệm cận ngang của đồ thị hàm số.',
+    'Ta có $\lim_{x\to\pm\infty} (2x + 1)/(x - 1) = 2$ nên đường thẳng $y = 2$ là tiệm cận ngang của đồ thị hàm số.',
     true, NULL, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_12', 'NH_TOAN_2026', 'TOAN_HHKG',
-    'Cho hình chóp S.ABC có đáy ABC là tam giác vuông tại B, AB = 3, BC = 4, SA vuông góc với đáy và SA = 5. Thể tích khối chóp S.ABC bằng bao nhiêu?',
+    'Cho hình chóp S.ABC có đáy ABC là tam giác vuông tại B, $AB = 3$, $BC = 4$, SA vuông góc với đáy và $SA = 5$. Thể tích khối chóp S.ABC bằng bao nhiêu?',
     'tra_loi_ngan', 'hieu',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "10"}'::jsonb,
-    'Diện tích đáy S_ABC = 1/2 × AB × BC = 1/2 × 3 × 4 = 6. Thể tích V = 1/3 × SA × S_ABC = 1/3 × 5 × 6 = 10.',
+    'Diện tích đáy $S_{ABC} = 1/2 \times AB \times BC = 1/2 \times 3 \times 4 = 6$. Thể tích $V = 1/3 \times SA \times S_{ABC} = 1/3 \times 5 \times 6 = 10$.',
     true, 0.01, NULL, 'free', 'published'
   ),
   (
@@ -2351,9 +2194,6 @@ ON CONFLICT (ma_bai, ma_cau_hoi) WHERE ma_bai IS NOT NULL AND ma_bai_lam IS NULL
 --    - DE_TOAN_MINH_HOA_2026: chính xác 31 lượt thi hợp lệ (vượt mốc 30 lượt)
 --    Mỗi lượt đều có đầy đủ bản ghi `cau_tra_loi` khớp 100% với `tong_diem` theo BR-SCORE!
 -- ---------------------------------------------------------------------------
-DELETE FROM hoat_dong_hoc_tap WHERE ma_bai_lam LIKE 'BL_SEED_%' OR ma_bai_lam LIKE 'BL_EXAM_%';
-DELETE FROM so_cau_sai WHERE ma_bai_lam LIKE 'BL_SEED_%' OR ma_bai_lam LIKE 'BL_EXAM_%';
-DELETE FROM bai_lam WHERE ma_bai_lam LIKE 'BL_SEED_%' OR ma_bai_lam LIKE 'BL_EXAM_%';
 
 DO $$
 DECLARE
@@ -2614,856 +2454,6 @@ ON CONFLICT (ma_tai_khoan, ma_cau_hoi) DO UPDATE SET
   so_lan_sai = EXCLUDED.so_lan_sai,
   da_khac_phuc = EXCLUDED.da_khac_phuc;
 
-COMMIT;
-
--- ===== SOURCE: database/migrations/021_remove_literature_and_essay.sql =====
--- ============================================================================
--- 021_remove_literature_and_essay.sql
--- Loại môn Ngữ văn và dạng câu tự luận khỏi database Scholyx.
--- Idempotent; chỉ xóa dữ liệu trực tiếp thuộc NGU_VAN hoặc dinh_dang_cau='tu_luan'.
--- ============================================================================
-BEGIN;
-
--- Gỡ câu hỏi tự luận khỏi bài làm trước để tránh dữ liệu treo.
-DELETE FROM cau_tra_loi ctl
-USING cau_hoi q
-WHERE ctl.ma_cau_hoi = q.ma_cau_hoi
-  AND q.dinh_dang_cau = 'tu_luan';
-
-DELETE FROM so_cau_sai sc
-USING cau_hoi q
-WHERE sc.ma_cau_hoi = q.ma_cau_hoi
-  AND q.dinh_dang_cau = 'tu_luan';
-
-DELETE FROM cau_hoi_trong_de ctd
-USING cau_hoi q
-WHERE ctd.ma_cau_hoi = q.ma_cau_hoi
-  AND q.dinh_dang_cau = 'tu_luan';
-
-DELETE FROM cau_hoi q
-WHERE q.dinh_dang_cau = 'tu_luan';
-
--- Gỡ đề thi/bài luyện tập/câu hỏi/câu sai thuộc Ngữ văn.
-DELETE FROM cau_hoi_trong_de ctd
-USING de_thi d
-WHERE ctd.ma_de = d.ma_de
-  AND d.ma_mon = 'NGU_VAN';
-
-DELETE FROM cau_tra_loi ctl
-USING bai_lam bl
-WHERE ctl.ma_bai_lam = bl.ma_bai_lam
-  AND bl.ma_de IN (SELECT ma_de FROM de_thi WHERE ma_mon = 'NGU_VAN');
-
-DELETE FROM bai_lam
-WHERE ma_de IN (SELECT ma_de FROM de_thi WHERE ma_mon = 'NGU_VAN');
-
-DELETE FROM de_thi
-WHERE ma_mon = 'NGU_VAN';
-
-DELETE FROM bai_luyen_tap
-WHERE ma_mon = 'NGU_VAN';
-
-DELETE FROM cau_hoi q
-USING chu_de c
-WHERE q.ma_chu_de = c.ma_chu_de
-  AND c.ma_mon = 'NGU_VAN';
-
-DELETE FROM chu_de
-WHERE ma_mon = 'NGU_VAN';
-
-DELETE FROM mon_hoc
-WHERE ma_mon = 'NGU_VAN';
-
--- Loại NGU_VAN khỏi mục tiêu môn/điểm mục tiêu đã lưu.
-UPDATE student_profiles
-SET selected_subjects = array_remove(selected_subjects, 'NGU_VAN'),
-    target_scores = target_scores - 'NGU_VAN';
-
--- Siết lại schema chỉ cho phép 3 dạng câu trắc nghiệm/điền số.
-ALTER TABLE cau_hoi DROP CONSTRAINT IF EXISTS cau_hoi_dinh_dang_cau_check;
-ALTER TABLE cau_hoi ADD CONSTRAINT cau_hoi_dinh_dang_cau_check
-  CHECK (dinh_dang_cau IN ('nhieu_lua_chon', 'dung_sai', 'tra_loi_ngan'));
-
-ALTER TABLE tieu_chi_ma_tran DROP CONSTRAINT IF EXISTS tieu_chi_ma_tran_dinh_dang_cau_check;
-ALTER TABLE tieu_chi_ma_tran ADD CONSTRAINT tieu_chi_ma_tran_dinh_dang_cau_check
-  CHECK (dinh_dang_cau IN ('nhieu_lua_chon', 'dung_sai', 'tra_loi_ngan'));
-
-ALTER TABLE tieu_chi_ma_tran DROP CONSTRAINT IF EXISTS tieu_chi_ma_tran_phan_thi_check;
-ALTER TABLE tieu_chi_ma_tran ADD CONSTRAINT tieu_chi_ma_tran_phan_thi_check
-  CHECK (phan_thi IN ('phan_I', 'phan_II', 'phan_III'));
-
-ALTER TABLE cau_hoi_trong_de DROP CONSTRAINT IF EXISTS cau_hoi_trong_de_phan_thi_check;
-ALTER TABLE cau_hoi_trong_de ADD CONSTRAINT cau_hoi_trong_de_phan_thi_check
-  CHECK (phan_thi IN ('phan_I', 'phan_II', 'phan_III'));
-
-ALTER TABLE bai_luyen_tap DROP CONSTRAINT IF EXISTS bai_luyen_tap_dinh_dang_cau_check;
-ALTER TABLE bai_luyen_tap ADD CONSTRAINT bai_luyen_tap_dinh_dang_cau_check
-  CHECK (dinh_dang_cau IN ('nhieu_lua_chon', 'dung_sai', 'tra_loi_ngan', 'hon_hop'));
-
-COMMIT;
-
--- ===== SOURCE: database/migrations/022_database_refactor.sql =====
--- ============================================================================
--- 022_database_refactor.sql
--- Tái cấu trúc Database Scholyx theo yêu cầu nghiệp vụ mới:
---   1. Giữ nguyên `tieu_chi_ma_tran` và `admin_account_links`.
---   2. Bổ sung cột `quy_tac_cham_diem JSONB` vào bảng `de_thi`, chuyển đổi toàn bộ
---      dữ liệu từ `de_thi_phan`, cập nhật View `de_thi_day_du` và loại bỏ `de_thi_phan`.
---   3. Giữ bảng `bai_luyen_tap_cau_hoi` và mở rộng để lưu bộ câu hỏi random độc lập
---      cho từng lượt luyện tập (`ma_bai_lam`) kèm thứ tự (`thu_tu`) và `diem_toi_da`.
---   4. Hợp nhất `vip_plans` và `goi_pre` thành bảng gói thống nhất `goi_pre`.
---   5. Hợp nhất `vip_transactions`, `pre_demo_transactions` và `thanh_toan` thành
---      bảng quản lý giao dịch thống nhất `giao_dich`.
---   6. Bổ sung Index tối ưu cho truy vấn lọc & random câu hỏi luyện tập, đề thi, giao dịch.
---
--- Idempotent & Bảo toàn dữ liệu 100%: Không làm mất lịch sử đề thi, bài làm, gói, giao dịch.
--- ============================================================================
-BEGIN;
-
--- ============================================================================
--- PHẦN 1: BỔ SUNG `de_thi.quy_tac_cham_diem` VÀ LOẠI BỎ `de_thi_phan`
--- ============================================================================
-ALTER TABLE de_thi
-  ADD COLUMN IF NOT EXISTS quy_tac_cham_diem jsonb NOT NULL DEFAULT '{}'::jsonb;
-
--- Chuyển đổi dữ liệu từ `de_thi_phan` (nếu bảng này đang tồn tại) sang `de_thi.quy_tac_cham_diem`
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = 'public' AND table_name = 'de_thi_phan'
-  ) THEN
-    UPDATE de_thi d
-    SET quy_tac_cham_diem = sub.rules
-    FROM (
-      SELECT
-        dtp.ma_de,
-        jsonb_build_object(
-          'thang_diem', MAX(d2.thang_diem),
-          'mac_dinh_theo_dang', jsonb_build_object(
-            'nhieu_lua_chon', COALESCE(
-              MAX(dtp.diem_moi_cau) FILTER (WHERE dtp.phan_thi = 'phan_I'),
-              0.25
-            ),
-            'dung_sai', COALESCE(
-              MAX(dtp.diem_moi_cau) FILTER (WHERE dtp.phan_thi = 'phan_II'),
-              1.00
-            ),
-            'tra_loi_ngan', COALESCE(
-              MAX(dtp.diem_moi_cau) FILTER (WHERE dtp.phan_thi = 'phan_III'),
-              CASE WHEN MAX(d2.ma_mon) = 'TOAN' THEN 0.50 ELSE 0.25 END
-            ),
-            'quy_tac_diem_dung_sai', COALESCE(
-              (SELECT dtp2.quy_tac_diem_dung_sai
-               FROM de_thi_phan dtp2
-               WHERE dtp2.ma_de = dtp.ma_de AND dtp2.quy_tac_diem_dung_sai IS NOT NULL
-               ORDER BY dtp2.thu_tu ASC LIMIT 1),
-              '{"1":0.1,"2":0.25,"3":0.5,"4":1.0}'::jsonb
-            )
-          ),
-          'phan_thi', jsonb_agg(
-            jsonb_build_object(
-              'id', dtp.id,
-              'phan_thi', dtp.phan_thi,
-              'ten_phan', dtp.ten_phan,
-              'thu_tu', dtp.thu_tu,
-              'so_cau', dtp.so_cau,
-              'thoi_gian_phut', dtp.thoi_gian_phut,
-              'thang_diem', dtp.thang_diem,
-              'diem_moi_cau', dtp.diem_moi_cau,
-              'quy_tac_diem_dung_sai', dtp.quy_tac_diem_dung_sai
-            ) ORDER BY dtp.thu_tu ASC, dtp.id ASC
-          )
-        ) AS rules
-      FROM de_thi_phan dtp
-      JOIN de_thi d2 ON d2.ma_de = dtp.ma_de
-      GROUP BY dtp.ma_de
-    ) sub
-    WHERE d.ma_de = sub.ma_de;
-  END IF;
-END $$;
-
--- Đảm bảo các đề thi chưa có quy_tac_cham_diem đều được khởi tạo cấu trúc chuẩn từ cau_hoi_trong_de
-UPDATE de_thi d
-SET quy_tac_cham_diem = jsonb_build_object(
-  'thang_diem', d.thang_diem,
-  'mac_dinh_theo_dang', jsonb_build_object(
-    'nhieu_lua_chon', 0.25,
-    'dung_sai', 1.00,
-    'tra_loi_ngan', CASE WHEN d.ma_mon = 'TOAN' THEN 0.50 ELSE 0.25 END,
-    'quy_tac_diem_dung_sai', '{"1":0.1,"2":0.25,"3":0.5,"4":1.0}'::jsonb
-  ),
-  'phan_thi', COALESCE(
-    (
-      SELECT jsonb_agg(
-        jsonb_build_object(
-          'id', sec.ord,
-          'phan_thi', sec.phan_thi,
-          'ten_phan', CASE sec.phan_thi
-            WHEN 'phan_I' THEN 'Phần I. Trắc nghiệm nhiều phương án lựa chọn'
-            WHEN 'phan_II' THEN 'Phần II. Trắc nghiệm Đúng/Sai (4 mệnh đề)'
-            WHEN 'phan_III' THEN 'Phần III. Trắc nghiệm trả lời ngắn'
-            ELSE sec.phan_thi
-          END,
-          'thu_tu', sec.ord,
-          'so_cau', sec.cnt,
-          'thoi_gian_phut', NULL,
-          'thang_diem', sec.total_pts,
-          'diem_moi_cau', ROUND(sec.total_pts / GREATEST(sec.cnt, 1), 2),
-          'quy_tac_diem_dung_sai', CASE
-            WHEN sec.phan_thi = 'phan_II' THEN '{"1":0.1,"2":0.25,"3":0.5,"4":1.0}'::jsonb
-            ELSE NULL
-          END
-        ) ORDER BY sec.ord ASC
-      )
-      FROM (
-        SELECT
-          ctd.phan_thi,
-          CASE ctd.phan_thi WHEN 'phan_I' THEN 1 WHEN 'phan_II' THEN 2 WHEN 'phan_III' THEN 3 ELSE 4 END AS ord,
-          COUNT(*)::int AS cnt,
-          SUM(ctd.diem_toi_da) AS total_pts
-        FROM cau_hoi_trong_de ctd
-        WHERE ctd.ma_de = d.ma_de
-        GROUP BY ctd.phan_thi
-      ) sec
-    ),
-    '[]'::jsonb
-  )
-)
-WHERE d.quy_tac_cham_diem = '{}'::jsonb OR d.quy_tac_cham_diem IS NULL;
-
--- Cập nhật View `de_thi_day_du` để không còn phụ thuộc vào bảng `de_thi_phan`
-CREATE OR REPLACE VIEW de_thi_day_du AS
-SELECT
-  d.ma_de,
-  d.tieu_de,
-  d.ma_mon,
-  d.loai_de,
-  d.thoi_gian_phut,
-  d.trang_thai,
-  d.thang_diem,
-  d.nguong_dat,
-  d.phien_ban,
-  d.muc_truy_cap,
-  COALESCE(
-    CASE
-      WHEN jsonb_typeof(d.quy_tac_cham_diem -> 'phan_thi') = 'array'
-           AND jsonb_array_length(d.quy_tac_cham_diem -> 'phan_thi') > 0
-      THEN jsonb_array_length(d.quy_tac_cham_diem -> 'phan_thi')
-      ELSE c.so_phan_thuc_te
-    END,
-    0
-  )::int                                                AS so_phan,
-  COALESCE(c.so_cau, 0)                                 AS so_cau_thuc_te,
-  COALESCE(c.tong_diem_toi_da, 0)                       AS tong_diem_toi_da,
-  m.ten_mon                                             AS ten_mon,
-  COALESCE(c.so_cau_biet, 0)                            AS so_cau_biet,
-  COALESCE(c.so_cau_hieu, 0)                            AS so_cau_hieu,
-  COALESCE(c.so_cau_van_dung, 0)                        AS so_cau_van_dung,
-  CASE
-    WHEN COALESCE(c.so_cau, 0) = 0 THEN 'hon_hop'
-    WHEN COALESCE(c.so_cau_van_dung, 0)::numeric / GREATEST(c.so_cau, 1) >= 0.45 THEN 'van_dung'
-    WHEN COALESCE(c.so_cau_biet, 0)::numeric / GREATEST(c.so_cau, 1) >= 0.60 THEN 'biet'
-    WHEN COALESCE(c.so_cau_hieu, 0)::numeric / GREATEST(c.so_cau, 1) >= 0.50 THEN 'hieu'
-    ELSE 'hon_hop'
-  END                                                   AS muc_do_de,
-  COALESCE(att.so_luot_thi, 0)                          AS so_luot_thi
-FROM de_thi d
-LEFT JOIN mon_hoc m ON m.ma_mon = d.ma_mon
-LEFT JOIN (
-  SELECT
-    ctd.ma_de,
-    count(DISTINCT ctd.phan_thi)::int AS so_phan_thuc_te,
-    count(*)::int AS so_cau,
-    sum(ctd.diem_toi_da) AS tong_diem_toi_da,
-    count(*) FILTER (WHERE q.muc_do = 'biet')::int AS so_cau_biet,
-    count(*) FILTER (WHERE q.muc_do = 'hieu')::int AS so_cau_hieu,
-    count(*) FILTER (WHERE q.muc_do = 'van_dung')::int AS so_cau_van_dung
-  FROM cau_hoi_trong_de ctd
-  JOIN cau_hoi q ON q.ma_cau_hoi = ctd.ma_cau_hoi
-  GROUP BY ctd.ma_de
-) c ON c.ma_de = d.ma_de
-LEFT JOIN (
-  SELECT
-    bl.ma_de,
-    count(*)::int AS so_luot_thi
-  FROM bai_lam bl
-  WHERE bl.trang_thai = 'da_cham'
-    AND bl.tong_diem IS NOT NULL
-    AND bl.la_lam_thu = false
-  GROUP BY bl.ma_de
-) att ON att.ma_de = d.ma_de;
-
--- Loại bỏ bảng `de_thi_phan` sau khi đã chuyển dữ liệu và cập nhật View
-DROP TABLE IF EXISTS de_thi_phan;
-
--- ============================================================================
--- PHẦN 2: TÁI CẤU TRÚC `bai_luyen_tap_cau_hoi` VÀ `bai_lam` CHO NGHIỆP VỤ LUYỆN TẬP RANDOM
--- ============================================================================
--- Mở rộng `bai_lam` để lưu tiêu chí luyện tập trực tiếp trên từng lượt làm bài
-ALTER TABLE bai_lam
-  ADD COLUMN IF NOT EXISTS tieu_chi_luyen_tap jsonb NOT NULL DEFAULT '{}'::jsonb;
-
--- Mở rộng `bai_luyen_tap_cau_hoi` để gắn trực tiếp bộ câu hỏi đã random với từng lượt luyện tập (`ma_bai_lam`)
--- và lưu trữ `snapshot_cau_hoi` tại thời điểm tạo bài làm để bảo toàn lịch sử khi câu hỏi gốc thay đổi
-ALTER TABLE bai_luyen_tap_cau_hoi
-  ADD COLUMN IF NOT EXISTS id bigserial,
-  ADD COLUMN IF NOT EXISTS ma_bai_lam text REFERENCES bai_lam(ma_bai_lam) ON DELETE CASCADE,
-  ADD COLUMN IF NOT EXISTS snapshot_cau_hoi jsonb NOT NULL DEFAULT '{}'::jsonb,
-  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
-
--- Thay khóa chính cũ (ma_bai, ma_cau_hoi) bằng khóa chính id và cho phép ma_bai nullable
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM pg_constraint
-    WHERE conrelid = 'bai_luyen_tap_cau_hoi'::regclass
-      AND conname = 'bai_luyen_tap_cau_hoi_pkey'
-  ) THEN
-    ALTER TABLE bai_luyen_tap_cau_hoi DROP CONSTRAINT bai_luyen_tap_cau_hoi_pkey;
-  END IF;
-END $$;
-
-ALTER TABLE bai_luyen_tap_cau_hoi
-  ALTER COLUMN ma_bai DROP NOT NULL;
-
-ALTER TABLE bai_luyen_tap_cau_hoi
-  ADD CONSTRAINT bai_luyen_tap_cau_hoi_pkey PRIMARY KEY (id);
-
--- Ràng buộc chống trùng câu hỏi và chống trùng thứ tự trong cùng một lượt luyện tập (`ma_bai_lam`)
-CREATE UNIQUE INDEX IF NOT EXISTS bai_luyen_tap_cau_hoi_attempt_question_uidx
-  ON bai_luyen_tap_cau_hoi (ma_bai_lam, ma_cau_hoi)
-  WHERE ma_bai_lam IS NOT NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS bai_luyen_tap_cau_hoi_attempt_order_uidx
-  ON bai_luyen_tap_cau_hoi (ma_bai_lam, thu_tu)
-  WHERE ma_bai_lam IS NOT NULL;
-
--- Ràng buộc duy nhất cho bộ câu hỏi của bài luyện tập mẫu (khi ma_bai_lam IS NULL)
-CREATE UNIQUE INDEX IF NOT EXISTS bai_luyen_tap_cau_hoi_template_question_uidx
-  ON bai_luyen_tap_cau_hoi (ma_bai, ma_cau_hoi)
-  WHERE ma_bai IS NOT NULL AND ma_bai_lam IS NULL;
-
-CREATE INDEX IF NOT EXISTS bai_luyen_tap_cau_hoi_bai_lam_idx
-  ON bai_luyen_tap_cau_hoi (ma_bai_lam, thu_tu);
-
--- Đồng bộ dữ liệu lịch sử: Với mọi lượt luyện tập cũ trong `bai_lam` đã có câu hỏi trong `cau_tra_loi`
--- nhưng chưa có trong `bai_luyen_tap_cau_hoi(ma_bai_lam)`, tự động backfill kèm snapshot câu hỏi để không mất lịch sử
-INSERT INTO bai_luyen_tap_cau_hoi (ma_bai, ma_bai_lam, ma_cau_hoi, thu_tu, diem_toi_da, snapshot_cau_hoi)
-SELECT
-  bl.ma_bai_luyen_tap,
-  bl.ma_bai_lam,
-  ctl.ma_cau_hoi,
-  COALESCE(ctl.thu_tu_hien_thi, ROW_NUMBER() OVER (PARTITION BY bl.ma_bai_lam ORDER BY ctl.ma_cau_tra_loi ASC)),
-  COALESCE(ctl.diem_toi_da, 0.25),
-  jsonb_build_object(
-    'ma_cau_hoi', q.ma_cau_hoi,
-    'ma_ngan_hang', q.ma_ngan_hang,
-    'ma_chu_de', q.ma_chu_de,
-    'ten_chu_de', c.ten_chu_de,
-    'ma_mon', c.ma_mon,
-    'khoi_lop', c.khoi_lop,
-    'noi_dung', q.noi_dung,
-    'dinh_dang_cau', q.dinh_dang_cau,
-    'muc_do', q.muc_do,
-    'du_lieu_cau_hoi', q.du_lieu_cau_hoi,
-    'dap_an_dung', q.dap_an_dung,
-    'loi_giai', q.loi_giai,
-    'sai_so_cho_phep', q.sai_so_cho_phep,
-    'huong_dan_cham', q.huong_dan_cham,
-    'the', q.the,
-    'muc_truy_cap', q.muc_truy_cap,
-    'trang_thai', q.trang_thai,
-    'phien_ban', q.phien_ban
-  )
-FROM bai_lam bl
-JOIN cau_tra_loi ctl ON ctl.ma_bai_lam = bl.ma_bai_lam
-JOIN cau_hoi q ON q.ma_cau_hoi = ctl.ma_cau_hoi
-JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
-WHERE bl.ma_de IS NULL
-  AND NOT EXISTS (
-    SELECT 1 FROM bai_luyen_tap_cau_hoi lq
-    WHERE lq.ma_bai_lam = bl.ma_bai_lam AND lq.ma_cau_hoi = ctl.ma_cau_hoi
-  );
-
--- Backfill `snapshot_cau_hoi` cho các dòng đã tồn tại trong `bai_luyen_tap_cau_hoi` nhưng snapshot đang rỗng
-UPDATE bai_luyen_tap_cau_hoi lq
-SET snapshot_cau_hoi = jsonb_build_object(
-  'ma_cau_hoi', q.ma_cau_hoi,
-  'ma_ngan_hang', q.ma_ngan_hang,
-  'ma_chu_de', q.ma_chu_de,
-  'ten_chu_de', c.ten_chu_de,
-  'ma_mon', c.ma_mon,
-  'khoi_lop', c.khoi_lop,
-  'noi_dung', q.noi_dung,
-  'dinh_dang_cau', q.dinh_dang_cau,
-  'muc_do', q.muc_do,
-  'du_lieu_cau_hoi', q.du_lieu_cau_hoi,
-  'dap_an_dung', q.dap_an_dung,
-  'loi_giai', q.loi_giai,
-  'sai_so_cho_phep', q.sai_so_cho_phep,
-  'huong_dan_cham', q.huong_dan_cham,
-  'the', q.the,
-  'muc_truy_cap', q.muc_truy_cap,
-  'trang_thai', q.trang_thai,
-  'phien_ban', q.phien_ban
-)
-FROM cau_hoi q
-JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
-WHERE lq.ma_cau_hoi = q.ma_cau_hoi
-  AND (lq.snapshot_cau_hoi = '{}'::jsonb OR lq.snapshot_cau_hoi IS NULL);
-
--- Index tối ưu hóa truy vấn lọc ngân hàng câu hỏi khi học sinh bắt đầu luyện tập
-CREATE INDEX IF NOT EXISTS cau_hoi_practice_filter_idx
-  ON cau_hoi (ma_chu_de, muc_do, dinh_dang_cau, muc_truy_cap)
-  WHERE trang_thai = 'published';
-
--- ============================================================================
--- PHẦN 3: HỢP NHẤT `vip_plans` VÀ `goi_pre` THÀNH BẢNG DUY NHẤT `goi_pre`
--- ============================================================================
-ALTER TABLE goi_pre
-  ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid(),
-  ADD COLUMN IF NOT EXISTS loai_goi text NOT NULL DEFAULT 'vip'
-    CHECK (loai_goi IN ('free', 'vip', 'premium', 'trial')),
-  ADD COLUMN IF NOT EXISTS quyen_loi jsonb NOT NULL DEFAULT '{}'::jsonb,
-  ADD COLUMN IF NOT EXISTS gioi_han jsonb NOT NULL DEFAULT '{}'::jsonb;
-
--- Chuyển đổi toàn bộ dữ liệu từ `vip_plans` sang `goi_pre` (nếu bảng `vip_plans` còn tồn tại)
--- Không phụ thuộc vào cột không tồn tại `legacy_plan_id` trong `goi_pre` (015_billing_domain.sql).
-DO $$
-DECLARE
-  v_has_legacy_col boolean;
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = 'public' AND table_name = 'vip_plans'
-  ) THEN
-    SELECT EXISTS (
-      SELECT 1 FROM information_schema.columns
-      WHERE table_schema = 'public'
-        AND table_name = 'goi_pre'
-        AND column_name = 'legacy_plan_id'
-    ) INTO v_has_legacy_col;
-
-    -- Nếu DB cũ từng có cột `legacy_plan_id`, đồng bộ sang `id` trước bằng Dynamic SQL an toàn
-    IF v_has_legacy_col THEN
-      EXECUTE 'UPDATE goi_pre SET id = legacy_plan_id WHERE legacy_plan_id IS NOT NULL';
-      EXECUTE 'ALTER TABLE goi_pre DROP CONSTRAINT IF EXISTS goi_pre_legacy_plan_id_fkey';
-      EXECUTE 'ALTER TABLE goi_pre DROP COLUMN IF EXISTS legacy_plan_id';
-    END IF;
-
-    -- 1. Đồng bộ thông tin cho các gói khớp chính xác theo ID hoặc khớp theo (ten_goi, so_ngay, gia_vnd).
-    -- Không ghi đè nếu tên gói trùng nhưng cấu hình thời hạn/giá khác nhau.
-    UPDATE goi_pre g
-    SET id = CASE
-          WHEN NOT EXISTS (SELECT 1 FROM goi_pre g2 WHERE g2.id = vp.id AND g2.ma_goi <> g.ma_goi)
-          THEN vp.id
-          ELSE g.id
-        END,
-        quyen_loi = CASE
-          WHEN (g.quyen_loi = '{}'::jsonb OR g.quyen_loi IS NULL)
-               AND vp.benefits IS NOT NULL AND vp.benefits <> '{}'::jsonb
-          THEN vp.benefits
-          ELSE g.quyen_loi
-        END,
-        mo_ta = CASE
-          WHEN (g.mo_ta IS NULL OR btrim(g.mo_ta) = '') AND vp.description IS NOT NULL
-          THEN vp.description
-          ELSE g.mo_ta
-        END,
-        dang_ban = COALESCE(vp.active, g.dang_ban),
-        updated_at = GREATEST(g.updated_at, vp.updated_at)
-    FROM vip_plans vp
-    WHERE g.id = vp.id
-       OR (
-         LOWER(BTRIM(g.ten_goi)) = LOWER(BTRIM(vp.name))
-         AND g.so_ngay = vp.duration_days
-         AND g.gia_vnd = vp.price_vnd
-       );
-
-    -- 2. Chèn các gói trong `vip_plans` chưa có trong `goi_pre` (kể cả gói trùng tên nhưng khác giá/thời hạn)
-    INSERT INTO goi_pre (
-      id, ma_goi, ten_goi, so_ngay, gia_vnd, mo_ta, thu_tu, dang_ban, loai_goi, quyen_loi, created_at, updated_at
-    )
-    SELECT
-      CASE
-        WHEN EXISTS (SELECT 1 FROM goi_pre g WHERE g.id = vp.id) THEN gen_random_uuid()
-        ELSE vp.id
-      END,
-      CASE
-        WHEN NOT EXISTS (
-          SELECT 1 FROM goi_pre g
-          WHERE g.ma_goi = 'VIP_' || UPPER(SUBSTRING(REPLACE(vp.id::text, '-', ''), 1, 8))
-        )
-        THEN 'VIP_' || UPPER(SUBSTRING(REPLACE(vp.id::text, '-', ''), 1, 8))
-        ELSE 'VIP_' || UPPER(REPLACE(vp.id::text, '-', ''))
-      END,
-      vp.name,
-      vp.duration_days,
-      vp.price_vnd,
-      COALESCE(vp.description, ''),
-      COALESCE((SELECT MAX(thu_tu) FROM goi_pre), 0) + ROW_NUMBER() OVER (ORDER BY vp.price_vnd ASC, vp.created_at ASC)::int,
-      vp.active,
-      CASE WHEN vp.price_vnd = 0 THEN 'free' ELSE 'vip' END,
-      COALESCE(vp.benefits, '{}'::jsonb),
-      vp.created_at,
-      vp.updated_at
-    FROM vip_plans vp
-    WHERE NOT EXISTS (
-      SELECT 1 FROM goi_pre g
-      WHERE g.id = vp.id
-         OR (
-           LOWER(BTRIM(g.ten_goi)) = LOWER(BTRIM(vp.name))
-           AND g.so_ngay = vp.duration_days
-           AND g.gia_vnd = vp.price_vnd
-         )
-    )
-    ON CONFLICT (ma_goi) DO NOTHING;
-  END IF;
-END $$;
-
-UPDATE goi_pre SET id = gen_random_uuid() WHERE id IS NULL;
-ALTER TABLE goi_pre ALTER COLUMN id SET NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS goi_pre_id_uidx ON goi_pre (id);
-
--- Cập nhật quyền lợi & giới hạn mặc định cho 3 gói PRE_30, PRE_90, PRE_365 nếu đang rỗng
-UPDATE goi_pre
-SET quyen_loi = '{"features":{"unlimitedPractice":true,"fullMockExams":true,"aiTutorVip":true,"personalizedRoadmap":true,"scoreDistribution":true},"limits":{"dailyPractice":0,"mistakeNotebook":0,"aiQuestionsPerDay":50}}'::jsonb,
-    gioi_han = '{"luyen_tap_cau_ngay":null,"so_cau_sai_toi_da":null,"tro_ly_ai_luot_ngay":50}'::jsonb
-WHERE ma_goi IN ('PRE_30', 'PRE_90', 'PRE_365')
-  AND (quyen_loi = '{}'::jsonb OR quyen_loi IS NULL);
-
--- ============================================================================
--- PHẦN 4: HỢP NHẤT `vip_transactions`, `pre_demo_transactions`, `thanh_toan` THÀNH `giao_dich`
--- ============================================================================
-CREATE TABLE IF NOT EXISTS giao_dich (
-  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  ma_giao_dich        text NOT NULL UNIQUE,
-  ma_tai_khoan        uuid NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
-  goi_id              uuid REFERENCES goi_pre(id) ON DELETE SET NULL,
-  ma_goi              text REFERENCES goi_pre(ma_goi) ON DELETE SET NULL,
-  ten_goi             text,
-  ma_dang_ky          text REFERENCES dang_ky_pre(ma_dang_ky) ON DELETE SET NULL,
-  loai_giao_dich      text NOT NULL DEFAULT 'mua_goi'
-    CHECK (loai_giao_dich IN ('dang_ky_goi', 'mua_goi', 'gia_han', 'nang_cap', 'demo')),
-  la_demo             boolean NOT NULL DEFAULT false,
-  phuong_thuc         text,
-  nha_cung_cap        text NOT NULL DEFAULT 'scholyx',
-  ma_tham_chieu_cong  text,
-  ma_tham_chieu_client text,
-  so_tien_goc_vnd     bigint CHECK (so_tien_goc_vnd IS NULL OR so_tien_goc_vnd >= 0),
-  so_tien_giam_vnd    bigint NOT NULL DEFAULT 0 CHECK (so_tien_giam_vnd >= 0),
-  so_tien_vnd         bigint NOT NULL CHECK (so_tien_vnd >= 0),
-  ma_giam_gia         text,
-  trang_thai          text NOT NULL DEFAULT 'pending'
-    CHECK (trang_thai IN (
-      'pending', 'processing', 'paid', 'simulated', 'failed', 'cancelled', 'expired', 'refunded',
-      'khoi_tao', 'cho_thanh_toan', 'thanh_cong', 'that_bai', 'da_huy', 'het_han', 'da_hoan_tien'
-    )),
-  da_kich_hoat        boolean NOT NULL DEFAULT false,
-  du_lieu_doi_soat    jsonb NOT NULL DEFAULT '{}'::jsonb,
-  ghi_chu             text,
-  created_at          timestamptz NOT NULL DEFAULT now(),
-  updated_at          timestamptz NOT NULL DEFAULT now(),
-  paid_at             timestamptz,
-  completed_at        timestamptz,
-  expired_at          timestamptz,
-  refunded_at         timestamptz,
-  UNIQUE (nha_cung_cap, ma_tham_chieu_cong)
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS giao_dich_account_client_ref_uidx
-  ON giao_dich (ma_tai_khoan, ma_tham_chieu_client)
-  WHERE ma_tham_chieu_client IS NOT NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS giao_dich_kich_hoat_uidx
-  ON giao_dich (id)
-  WHERE da_kich_hoat = true;
-
-CREATE INDEX IF NOT EXISTS giao_dich_account_created_idx
-  ON giao_dich (ma_tai_khoan, created_at DESC);
-
-CREATE INDEX IF NOT EXISTS giao_dich_status_created_idx
-  ON giao_dich (trang_thai, la_demo, created_at DESC);
-
--- 4.1. Chuyển đổi dữ liệu từ `vip_transactions` (nếu tồn tại) sang `giao_dich`
-DO $$
-DECLARE
-  v_src_cnt int;
-  v_dst_cnt int;
-  v_has_vip_plans boolean;
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = 'public' AND table_name = 'vip_transactions'
-  ) THEN
-    SELECT EXISTS (
-      SELECT 1 FROM information_schema.tables
-      WHERE table_schema = 'public' AND table_name = 'vip_plans'
-    ) INTO v_has_vip_plans;
-
-    IF v_has_vip_plans THEN
-      INSERT INTO giao_dich (
-        id, ma_giao_dich, ma_tai_khoan, goi_id, ma_goi, ten_goi,
-        loai_giao_dich, la_demo, phuong_thuc, nha_cung_cap, ma_tham_chieu_cong,
-        so_tien_goc_vnd, so_tien_vnd, trang_thai, da_kich_hoat, du_lieu_doi_soat,
-        created_at, updated_at, paid_at, completed_at, refunded_at
-      )
-      SELECT
-        vt.id,
-        'GD_' || UPPER(REPLACE(vt.id::text, '-', '')),
-        vt.account_id,
-        g.id,
-        g.ma_goi,
-        COALESCE(g.ten_goi, vp.name),
-        CASE WHEN vt.status = 'simulated' OR vt.provider = 'scholyx_demo' THEN 'demo' ELSE 'mua_goi' END,
-        (vt.status = 'simulated' OR vt.provider = 'scholyx_demo'),
-        vt.provider,
-        vt.provider,
-        vt.provider_transaction_id,
-        vt.amount_vnd,
-        vt.amount_vnd,
-        vt.status,
-        (vt.status = 'paid'),
-        jsonb_build_object(
-          'source_table', 'vip_transactions',
-          'source_plan_id', vt.plan_id,
-          'duration_days', COALESCE(g.so_ngay, vp.duration_days, 30)
-        ),
-        vt.created_at,
-        COALESCE(vt.paid_at, vt.demo_completed_at, vt.created_at),
-        vt.paid_at,
-        COALESCE(vt.paid_at, vt.demo_completed_at),
-        vt.refunded_at
-      FROM vip_transactions vt
-      LEFT JOIN vip_plans vp ON vp.id = vt.plan_id
-      LEFT JOIN LATERAL (
-        SELECT gp.id, gp.ma_goi, gp.ten_goi, gp.so_ngay
-        FROM goi_pre gp
-        WHERE gp.id = vt.plan_id
-           OR (
-             vp.id IS NOT NULL
-             AND LOWER(BTRIM(gp.ten_goi)) = LOWER(BTRIM(vp.name))
-             AND gp.so_ngay = vp.duration_days
-             AND gp.gia_vnd = vp.price_vnd
-           )
-        ORDER BY (gp.id = vt.plan_id) DESC, gp.thu_tu ASC
-        LIMIT 1
-      ) g ON true
-      ON CONFLICT (id) DO NOTHING;
-    ELSE
-      INSERT INTO giao_dich (
-        id, ma_giao_dich, ma_tai_khoan, goi_id, ma_goi, ten_goi,
-        loai_giao_dich, la_demo, phuong_thuc, nha_cung_cap, ma_tham_chieu_cong,
-        so_tien_goc_vnd, so_tien_vnd, trang_thai, da_kich_hoat, du_lieu_doi_soat,
-        created_at, updated_at, paid_at, completed_at, refunded_at
-      )
-      SELECT
-        vt.id,
-        'GD_' || UPPER(REPLACE(vt.id::text, '-', '')),
-        vt.account_id,
-        g.id,
-        g.ma_goi,
-        g.ten_goi,
-        CASE WHEN vt.status = 'simulated' OR vt.provider = 'scholyx_demo' THEN 'demo' ELSE 'mua_goi' END,
-        (vt.status = 'simulated' OR vt.provider = 'scholyx_demo'),
-        vt.provider,
-        vt.provider,
-        vt.provider_transaction_id,
-        vt.amount_vnd,
-        vt.amount_vnd,
-        vt.status,
-        (vt.status = 'paid'),
-        jsonb_build_object(
-          'source_table', 'vip_transactions',
-          'source_plan_id', vt.plan_id,
-          'duration_days', COALESCE(g.so_ngay, 30)
-        ),
-        vt.created_at,
-        COALESCE(vt.paid_at, vt.demo_completed_at, vt.created_at),
-        vt.paid_at,
-        COALESCE(vt.paid_at, vt.demo_completed_at),
-        vt.refunded_at
-      FROM vip_transactions vt
-      LEFT JOIN goi_pre g ON g.id = vt.plan_id
-      ON CONFLICT (id) DO NOTHING;
-    END IF;
-
-    -- Đối soát an toàn trước khi xóa bảng nguồn
-    SELECT COUNT(*)::int FROM vip_transactions INTO v_src_cnt;
-    SELECT COUNT(*)::int FROM vip_transactions vt
-      WHERE EXISTS (SELECT 1 FROM giao_dich gd WHERE gd.id = vt.id) INTO v_dst_cnt;
-    IF v_src_cnt <> v_dst_cnt THEN
-      RAISE EXCEPTION 'Data reconciliation failed for vip_transactions: % source rows vs % migrated rows', v_src_cnt, v_dst_cnt;
-    END IF;
-  END IF;
-END $$;
-
--- 4.2. Chuyển đổi dữ liệu từ `pre_demo_transactions` (nếu tồn tại) sang `giao_dich`
-DO $$
-DECLARE
-  v_src_cnt int;
-  v_dst_cnt int;
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = 'public' AND table_name = 'pre_demo_transactions'
-  ) THEN
-    INSERT INTO giao_dich (
-      id, ma_giao_dich, ma_tai_khoan, goi_id, ma_goi, ten_goi,
-      loai_giao_dich, la_demo, phuong_thuc, nha_cung_cap,
-      ma_tham_chieu_client, so_tien_goc_vnd, so_tien_vnd, trang_thai, da_kich_hoat,
-      du_lieu_doi_soat, created_at, updated_at, completed_at
-    )
-    SELECT
-      pdt.id,
-      'DEMO_' || pdt.client_reference || '_' || SUBSTRING(REPLACE(pdt.id::text, '-', ''), 1, 6),
-      pdt.account_id,
-      g.id,
-      g.ma_goi,
-      pdt.plan_name,
-      'demo',
-      true,
-      pdt.payment_method,
-      'pre_demo',
-      pdt.client_reference,
-      pdt.amount_vnd,
-      pdt.amount_vnd,
-      pdt.status,
-      false,
-      jsonb_build_object(
-        'source_table', 'pre_demo_transactions',
-        'plan_code', pdt.plan_code,
-        'plan_name', pdt.plan_name
-      ),
-      pdt.created_at,
-      COALESCE(pdt.completed_at, pdt.created_at),
-      pdt.completed_at
-    FROM pre_demo_transactions pdt
-    LEFT JOIN goi_pre g ON g.ma_goi = CASE pdt.plan_code
-      WHEN 'plan-comet' THEN 'PRE_30'
-      WHEN 'plan-galaxy' THEN 'PRE_90'
-      WHEN 'plan-cosmos' THEN 'PRE_365'
-      ELSE pdt.plan_code
-    END
-    ON CONFLICT (id) DO NOTHING;
-
-    -- Đối soát an toàn trước khi xóa bảng nguồn
-    SELECT COUNT(*)::int FROM pre_demo_transactions INTO v_src_cnt;
-    SELECT COUNT(*)::int FROM pre_demo_transactions pdt
-      WHERE EXISTS (
-        SELECT 1 FROM giao_dich gd
-        WHERE gd.id = pdt.id
-           OR (gd.ma_tai_khoan = pdt.account_id AND gd.ma_tham_chieu_client = pdt.client_reference)
-      ) INTO v_dst_cnt;
-    IF v_src_cnt <> v_dst_cnt THEN
-      RAISE EXCEPTION 'Data reconciliation failed for pre_demo_transactions: % source rows vs % migrated rows', v_src_cnt, v_dst_cnt;
-    END IF;
-  END IF;
-END $$;
-
--- 4.3. Chuyển đổi dữ liệu từ `thanh_toan` (nếu tồn tại) sang `giao_dich`
-DO $$
-DECLARE
-  v_src_cnt int;
-  v_dst_cnt int;
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = 'public' AND table_name = 'thanh_toan'
-  ) THEN
-    INSERT INTO giao_dich (
-      ma_giao_dich, ma_dang_ky, ma_tai_khoan, goi_id, ma_goi, ten_goi,
-      loai_giao_dich, la_demo, phuong_thuc, nha_cung_cap, ma_tham_chieu_cong,
-      so_tien_goc_vnd, so_tien_giam_vnd, so_tien_vnd, ma_giam_gia,
-      trang_thai, da_kich_hoat, du_lieu_doi_soat, ghi_chu,
-      created_at, updated_at, paid_at, completed_at, expired_at, refunded_at
-    )
-    SELECT
-      tt.ma_thanh_toan,
-      tt.ma_dang_ky,
-      tt.ma_tai_khoan,
-      g.id,
-      tt.ma_goi,
-      g.ten_goi,
-      'dang_ky_goi',
-      false,
-      tt.phuong_thuc,
-      COALESCE(tt.cong_thanh_toan, tt.phuong_thuc, 'scholyx'),
-      tt.ma_giao_dich_cong,
-      COALESCE(tt.so_tien_goc_vnd, tt.so_tien_vnd),
-      COALESCE(tt.so_tien_giam_vnd, 0),
-      tt.so_tien_vnd,
-      tt.ma_giam_gia,
-      CASE tt.trang_thai
-        WHEN 'thanh_cong' THEN 'paid'
-        WHEN 'that_bai' THEN 'failed'
-        WHEN 'da_huy' THEN 'cancelled'
-        WHEN 'het_han' THEN 'expired'
-        WHEN 'da_hoan_tien' THEN 'refunded'
-        ELSE 'pending'
-      END,
-      tt.da_kich_hoat,
-      jsonb_build_object(
-        'source_table', 'thanh_toan',
-        'legacy_status', tt.trang_thai
-      ),
-      tt.ghi_chu,
-      tt.tao_luc,
-      COALESCE(tt.thanh_toan_luc, tt.tao_luc),
-      tt.thanh_toan_luc,
-      tt.thanh_toan_luc,
-      tt.het_han_luc,
-      tt.hoan_tien_luc
-    FROM thanh_toan tt
-    LEFT JOIN goi_pre g ON g.ma_goi = tt.ma_goi
-    ON CONFLICT (ma_giao_dich) DO NOTHING;
-
-    -- Đối soát an toàn trước khi xóa bảng nguồn
-    SELECT COUNT(*)::int FROM thanh_toan INTO v_src_cnt;
-    SELECT COUNT(*)::int FROM thanh_toan tt
-      WHERE EXISTS (SELECT 1 FROM giao_dich gd WHERE gd.ma_giao_dich = tt.ma_thanh_toan) INTO v_dst_cnt;
-    IF v_src_cnt <> v_dst_cnt THEN
-      RAISE EXCEPTION 'Data reconciliation failed for thanh_toan: % source rows vs % migrated rows', v_src_cnt, v_dst_cnt;
-    END IF;
-  END IF;
-END $$;
-
--- Loại bỏ 4 bảng cũ sau khi đã chuyển đổi và đối soát dữ liệu đầy đủ 100%
-DROP TABLE IF EXISTS vip_transactions;
-DROP TABLE IF EXISTS pre_demo_transactions;
-DROP TABLE IF EXISTS thanh_toan;
-DROP TABLE IF EXISTS vip_plans;
-
--- Đảm bảo bảng idempotency webhook tồn tại chuẩn trong schema
-CREATE TABLE IF NOT EXISTS payment_webhook_events (
-  id              bigserial PRIMARY KEY,
-  provider        varchar(40) NOT NULL,
-  event_id        varchar(160) NOT NULL,
-  transaction_ref varchar(160),
-  amount_vnd      bigint NOT NULL DEFAULT 0,
-  signature_hash  varchar(128) NOT NULL,
-  payload         jsonb NOT NULL DEFAULT '{}'::jsonb,
-  status          varchar(40) NOT NULL DEFAULT 'processed',
-  processed_at    timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT uq_payment_webhook_provider_event UNIQUE (provider, event_id)
-);
-
--- Cấp quyền cho role `scholyx_user` trên bảng và sequence mới
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'scholyx_user') THEN
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
-      de_thi, bai_luyen_tap, bai_luyen_tap_cau_hoi, bai_lam, cau_tra_loi,
-      goi_pre, quyen_loi_cap, dang_ky_pre, giao_dich, payment_webhook_events,
-      tieu_chi_ma_tran, admin_account_links
-    TO scholyx_user;
-    GRANT SELECT ON TABLE de_thi_day_du TO scholyx_user;
-    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO scholyx_user;
-  END IF;
-END $$;
-
--- ============================================================================
 -- PHẦN 5: MỞ RỘNG NGÂN HÀNG CÂU HỎI LUYỆN TẬP PHONG PHÚ CHO CÁC CHỦ ĐỀ / MỨC ĐỘ / DẠNG CÂU
 -- Đảm bảo khi học sinh chọn 5 - 10 câu hỏi theo chủ đề/mức độ/dạng câu thì
 -- ngân hàng có đủ câu hỏi đa dạng để random nhiều lượt khác nhau.
@@ -3474,11 +2464,11 @@ INSERT INTO cau_hoi (
 ) VALUES
   (
     'CH_TOAN_KSHS_06', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Cho hàm số y = x³ - 3x + 2. Giá trị cực đại của hàm số đã cho bằng bao nhiêu?',
+    'Cho hàm số $y = x^3 - 3x + 2$. Giá trị cực đại của hàm số đã cho bằng bao nhiêu?',
     'nhieu_lua_chon', 'biet',
     '{"phuong_an": ["0", "4", "2", "-1"]}'::jsonb,
     '{"index": 1, "dap_an": "B"}'::jsonb,
-    'y'' = 3x² - 3 = 0 ⇔ x = ±1. Tại x = -1 hàm số đạt cực đại y(-1) = 4.',
+    '$y'' = 3x^2 - 3 = 0 \Leftrightarrow x = \pm 1$. Tại $x = -1$ hàm số đạt cực đại $y(-1) = 4$.',
     true, NULL, 'free', 'published'
   ),
   (
@@ -3501,20 +2491,20 @@ INSERT INTO cau_hoi (
   ),
   (
     'CH_TOAN_KSHS_09', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Hàm số y = x⁴ - 2x² + 1 có bao nhiêu điểm cực trị?',
+    'Hàm số $y = x^4 - 2x^2 + 1$ có bao nhiêu điểm cực trị?',
     'nhieu_lua_chon', 'biet',
     '{"phuong_an": ["1", "2", "3", "0"]}'::jsonb,
     '{"index": 2, "dap_an": "C"}'::jsonb,
-    'y'' = 4x³ - 4x = 4x(x² - 1) có 3 nghiệm phân biệt x = 0, x = ±1 nên hàm số có 3 điểm cực trị.',
+    '$y'' = 4x^3 - 4x = 4x(x^2 - 1)$ có 3 nghiệm phân biệt $x = 0$, $x = \pm 1$ nên hàm số có 3 điểm cực trị.',
     true, NULL, 'free', 'published'
   ),
   (
     'CH_TOAN_KSHS_10', 'NH_TOAN_2026', 'TOAN_KSHS',
-    'Giá trị lớn nhất của hàm số f(x) = -x² + 4x - 1 trên đoạn [0; 3] bằng:',
+    'Giá trị lớn nhất của hàm số $f(x) = -x^2 + 4x - 1$ trên đoạn $[0; 3]$ bằng:',
     'nhieu_lua_chon', 'biet',
     '{"phuong_an": ["2", "3", "-1", "4"]}'::jsonb,
     '{"index": 1, "dap_an": "B"}'::jsonb,
-    'Đỉnh parabol tại x = 2 ∈ [0; 3], f(2) = 3 là GTLN.',
+    'Đỉnh parabol tại $x = 2 \in [0; 3]$, $f(2) = 3$ là GTLN.',
     true, NULL, 'free', 'published'
   ),
   (
@@ -3555,11 +2545,11 @@ INSERT INTO cau_hoi (
   ),
   (
     'CH_TOAN_NT_05', 'NH_TOAN_2026', 'TOAN_NT',
-    'Tính tích phân I = ∫(từ 0 đến 1) (3x² + 1)dx.',
+    'Tính tích phân $I = \int_0^1 (3x^2 + 1)\,dx$.',
     'tra_loi_ngan', 'hieu',
     '{"don_vi": ""}'::jsonb,
     '{"gia_tri": "2"}'::jsonb,
-    'I = (x³ + x)|_0^1 = 1 + 1 = 2.',
+    '$I = (x^3 + x)|_0^1 = 1 + 1 = 2$.',
     true, 0, 'free', 'published'
   ),
   (
@@ -3587,5 +2577,51 @@ ON CONFLICT (ma_cau_hoi) DO UPDATE SET
   loi_giai = EXCLUDED.loi_giai,
   da_duyet = true,
   trang_thai = 'published';
+
+-- Kiểm tra schema cuối cùng ngay trong lần khởi tạo; rollback toàn bộ nếu lệch.
+DO $$
+DECLARE
+  v_table_count integer;
+  v_view_count integer;
+BEGIN
+  SELECT count(*) INTO v_table_count
+  FROM pg_tables
+  WHERE schemaname = 'public';
+
+  SELECT count(*) INTO v_view_count
+  FROM information_schema.views
+  WHERE table_schema = 'public';
+
+  IF v_table_count <> 50 THEN
+    RAISE EXCEPTION 'Expected 50 Scholyx tables, found %', v_table_count;
+  END IF;
+
+  IF v_view_count <> 5 THEN
+    RAISE EXCEPTION 'Expected 5 Scholyx views, found %', v_view_count;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relname IN ('de_thi_phan', 'vip_plans', 'vip_transactions', 'pre_demo_transactions', 'thanh_toan')
+  ) THEN
+    RAISE EXCEPTION 'A superseded legacy table exists in the canonical schema';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'de_thi' AND column_name = 'quy_tac_cham_diem'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'bai_lam' AND column_name = 'tieu_chi_luyen_tap'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'bai_luyen_tap_cau_hoi' AND column_name = 'snapshot_cau_hoi'
+  ) THEN
+    RAISE EXCEPTION 'A required final-domain column is missing';
+  END IF;
+END
+$$;
 
 COMMIT;

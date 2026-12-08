@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\Admin\Services;
 
+use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Modules\Admin\Repositories\AdminAccountRepository;
 use Scholyx\Modules\Auth\Repositories\SessionRepository;
@@ -73,7 +74,7 @@ final class AdminAccountService
     {
         $reason = isset($body['reason']) && is_string($body['reason']) ? trim($body['reason']) : '';
 
-        if (!Guards::isUuid($accountId) || !in_array($action, self::ACCOUNT_ACTIONS, true)) {
+        if (!ScholyxFormat::matches($accountId, ScholyxFormat::UUID) || !in_array($action, self::ACCOUNT_ACTIONS, true)) {
             throw new BadRequestException('Thao tác không hợp lệ');
         }
         if (in_array($action, ['lock', 'unlock', 'disable'], true) && (mb_strlen($reason) < 5 || mb_strlen($reason) > 500)) {

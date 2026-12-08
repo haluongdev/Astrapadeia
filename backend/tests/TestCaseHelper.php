@@ -11,10 +11,10 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 use Scholyx\Modules\Auth\Repositories\AccountRepository;
 use Scholyx\Modules\Auth\Repositories\SessionRepository;
-use Scholyx\Shared\Config\Env;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Security\Hash;
 use Symfony\Component\HttpFoundation\Cookie as SymfonyCookie;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Base TestCaseHelper for Scholyx Laravel 13 Backend Tests.
@@ -27,7 +27,7 @@ abstract class TestCaseHelper extends TestCase
 
     public static function ensureBooted(): Application
     {
-        Env::load(dirname(__DIR__) . '/.env');
+
         if (self::$laravelApp === null) {
             /** @var Application $app */
             $app = require dirname(__DIR__) . '/bootstrap/app.php';
@@ -61,6 +61,54 @@ abstract class TestCaseHelper extends TestCase
         array $headers = [],
         array $cookies = []
     ): array {
+        $response = $this->httpResponse($method, $uri, $query, $body, $headers, $cookies);
+
+        $rawBody = (string)$response->getContent();
+        $decoded = json_decode($rawBody, true);
+
+        $normalizedHeaders = [];
+        foreach ($response->headers->allPreserveCaseWithoutCookies() as $hName => $hValues) {
+            if (is_array($hValues) && isset($hValues[0])) {
+                $normalizedHeaders[(string)$hName] = (string)$hValues[0];
+            }
+        }
+
+        $normalizedCookies = [];
+        /** @var SymfonyCookie $c */
+        foreach ($response->headers->getCookies() as $c) {
+            $sameSite = (string)($c->getSameSite() ?? 'Lax');
+            $normalizedCookies[] = [
+                'name' => $c->getName(),
+                'value' => (string)$c->getValue(),
+                'options' => [
+                    'expires' => $c->getExpiresTime(),
+                    'path' => $c->getPath(),
+                    'domain' => (string)$c->getDomain(),
+                    'secure' => $c->isSecure(),
+                    'httponly' => $c->isHttpOnly(),
+                    'samesite' => ucfirst(strtolower($sameSite)),
+                ],
+            ];
+        }
+
+        return [
+            'status' => $response->getStatusCode(),
+            'body' => is_array($decoded) ? $decoded : [],
+            'rawBody' => $rawBody,
+            'headers' => $normalizedHeaders,
+            'cookies' => $normalizedCookies,
+        ];
+    }
+
+    /** Dispatches through the full kernel without flattening headers or consuming a stream. */
+    protected function httpResponse(
+        string $method,
+        string $uri,
+        array $query = [],
+        ?array $body = null,
+        array $headers = [],
+        array $cookies = []
+    ): Response {
         $app = self::ensureBooted();
 
         $defaultHeaders = [
@@ -109,42 +157,7 @@ abstract class TestCaseHelper extends TestCase
         $kernel = $app->make(HttpKernel::class);
         $response = $kernel->handle($illuminateRequest);
         $kernel->terminate($illuminateRequest, $response);
-
-        $rawBody = (string)$response->getContent();
-        $decoded = json_decode($rawBody, true);
-
-        $normalizedHeaders = [];
-        foreach ($response->headers->allPreserveCaseWithoutCookies() as $hName => $hValues) {
-            if (is_array($hValues) && isset($hValues[0])) {
-                $normalizedHeaders[(string)$hName] = (string)$hValues[0];
-            }
-        }
-
-        $normalizedCookies = [];
-        /** @var SymfonyCookie $c */
-        foreach ($response->headers->getCookies() as $c) {
-            $sameSite = (string)($c->getSameSite() ?? 'Lax');
-            $normalizedCookies[] = [
-                'name' => $c->getName(),
-                'value' => (string)$c->getValue(),
-                'options' => [
-                    'expires' => $c->getExpiresTime(),
-                    'path' => $c->getPath(),
-                    'domain' => (string)$c->getDomain(),
-                    'secure' => $c->isSecure(),
-                    'httponly' => $c->isHttpOnly(),
-                    'samesite' => ucfirst(strtolower($sameSite)),
-                ],
-            ];
-        }
-
-        return [
-            'status' => $response->getStatusCode(),
-            'body' => is_array($decoded) ? $decoded : [],
-            'rawBody' => $rawBody,
-            'headers' => $normalizedHeaders,
-            'cookies' => $normalizedCookies,
-        ];
+        return $response;
     }
 
     /**
@@ -214,7 +227,7 @@ abstract class TestCaseHelper extends TestCase
             'email' => $email,
             'sessionToken' => $sessionToken,
             'cookies' => [
-                Env::sessionCookieName() => $sessionToken,
+                (string) config('scholyx.session_cookie') => $sessionToken,
             ],
         ];
     }

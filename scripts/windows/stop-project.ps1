@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # stop-project.ps1 — Dừng các tiến trình dev của Scholyx được khởi tạo bởi start-project.ps1
 # Lưu ý an toàn: Chỉ dừng tiến trình được lưu trong file PID, không kill tiến trình hệ thống.
 # ==============================================================================
@@ -8,7 +8,7 @@ $LogDir = Join-Path $RootDir "backend\storage\logs"
 
 Write-Host "=== DỪNG TIẾN TRÌNH DEV SCHOLYX ===" -ForegroundColor Cyan
 
-foreach ($pidFile in @("backend-php.pid", "frontend-vite.pid", "ai-service.pid")) {
+foreach ($pidFile in @("backend-php.pid", "frontend-vite.pid")) {
     $fullPath = Join-Path $LogDir $pidFile
     if (Test-Path $fullPath) {
         $procId = Get-Content $fullPath -ErrorAction SilentlyContinue

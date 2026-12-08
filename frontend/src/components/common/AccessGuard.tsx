@@ -1,7 +1,14 @@
-import React from 'react';
-import { AlertCircle, Crown, LogIn, Play, ShieldCheck, UserPlus } from 'lucide-react';
-import type { ScreenId, ScreenMetadata } from '../../types';
-import type { ScreenAccessResult } from '../../routes/screenRegistry';
+import React from "react";
+import {
+  AlertCircle,
+  Crown,
+  LogIn,
+  Play,
+  ShieldCheck,
+  UserPlus,
+} from "lucide-react";
+import type { ScreenId, ScreenMetadata } from "../../types";
+import type { ScreenAccessResult } from "../../routes/screenRegistry";
 
 export interface AccessGuardProps {
   activeScreenId: ScreenId;
@@ -30,7 +37,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
   return (
     <div className="p-8 sm:p-12 rounded-3xl cosmic-card border text-center space-y-4 max-w-2xl mx-auto my-12 animate-fadeIn shadow-2xl">
       {/* Case A: Guest needs to Login or Register */}
-      {accessResult.reason === 'not_logged_in' && (
+      {accessResult.reason === "not_logged_in" && (
         <>
           <div className="w-16 h-16 rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center mx-auto">
             <LogIn className="w-8 h-8" />
@@ -42,18 +49,23 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
             Vui Lòng Đăng Nhập Để Tiếp Tục
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-lg mx-auto">
-            Màn hình <span className="font-bold text-white">[{screenMeta?.title || activeScreenId}]</span> yêu cầu tài khoản học sinh Astrapeidia để lưu trữ tiến trình học, điểm số và dữ liệu câu sai cá nhân.
+            Màn hình{" "}
+            <span className="font-bold text-white">
+              [{screenMeta?.title || activeScreenId}]
+            </span>{" "}
+            yêu cầu tài khoản học sinh Astrapeidia để lưu trữ tiến trình học,
+            điểm số và dữ liệu câu sai cá nhân.
           </p>
           <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
             <button
-              onClick={() => navigateTo('auth-login')}
+              onClick={() => navigateTo("auth-login")}
               className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-600 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition interactive-bounce shadow-lg shadow-cyan-500/25"
             >
               <LogIn className="w-4 h-4 text-slate-950" />
               <span>Đăng Nhập Tài Khoản</span>
             </button>
             <button
-              onClick={() => navigateTo('auth-register')}
+              onClick={() => navigateTo("auth-register")}
               className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center gap-1.5 transition interactive-bounce"
             >
               <UserPlus className="w-4 h-4 text-cyan-300" />
@@ -67,7 +79,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
               <span>Làm Thử 10 Câu (Khách)</span>
             </button>
             <button
-              onClick={() => navigateTo('home')}
+              onClick={() => navigateTo("home")}
               className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold text-xs transition interactive-bounce"
             >
               <span>Về Trang Chủ</span>
@@ -77,7 +89,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
       )}
 
       {/* Case B: VIP Required */}
-      {accessResult.reason === 'vip_required' && (
+      {accessResult.reason === "vip_required" && (
         <>
           <div className="w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center justify-center mx-auto">
             <Crown className="w-8 h-8" />
@@ -89,7 +101,12 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
             Nâng Cấp Gói VIP Để Mở Khóa Màn Hình Này
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-lg mx-auto">
-            Màn hình <span className="font-bold text-white">[{screenMeta?.title || activeScreenId}]</span> bao gồm các tính năng nâng cao: lộ trình thích ứng tuần, ngân hàng câu hỏi mở rộng và 50 lượt hỏi Trợ lý AI Cosmos/ngày.
+            Màn hình{" "}
+            <span className="font-bold text-white">
+              [{screenMeta?.title || activeScreenId}]
+            </span>{" "}
+            bao gồm các tính năng nâng cao: lộ trình thích ứng tuần, ngân hàng
+            câu hỏi mở rộng và 50 lượt hỏi Trợ lý AI Cosmos/ngày.
           </p>
           <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -100,13 +117,13 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
               <span>Nâng Cấp VIP Ngay (Chỉ từ 79k)</span>
             </button>
             <button
-              onClick={() => navigateTo('vip-pricing')}
+              onClick={() => navigateTo("vip-pricing")}
               className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition interactive-bounce"
             >
               <span>Xem Bảng Giá & So Sánh Quyền Lợi</span>
             </button>
             <button
-              onClick={() => navigateTo('home')}
+              onClick={() => navigateTo("home")}
               className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold text-xs transition interactive-bounce"
             >
               <span>Về Trang Chủ</span>
@@ -116,7 +133,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
       )}
 
       {/* Case C: Role Restricted (RBAC 403) */}
-      {accessResult.reason === 'role_restricted' && (
+      {accessResult.reason === "role_restricted" && (
         <>
           <div className="w-16 h-16 rounded-2xl bg-rose-500/20 text-rose-400 border border-rose-500/40 flex items-center justify-center mx-auto">
             <ShieldCheck className="w-8 h-8" />
@@ -128,14 +145,22 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
             Không Có Quyền Truy Cập Màn Hình Này
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-lg mx-auto">
-            Màn hình <span className="font-bold text-white">[{screenMeta?.title || activeScreenId}]</span> yêu cầu vai trò <span className="font-bold text-cyan-300">[{screenMeta?.allowedRoles.join(', ')}]</span> theo quy định phân quyền.
+            Màn hình{" "}
+            <span className="font-bold text-white">
+              [{screenMeta?.title || activeScreenId}]
+            </span>{" "}
+            yêu cầu vai trò{" "}
+            <span className="font-bold text-cyan-300">
+              [{screenMeta?.allowedRoles.join(", ")}]
+            </span>{" "}
+            theo quy định phân quyền.
           </p>
-          <div className="p-3 bg-white/5 rounded-xl text-xs text-slate-400 max-w-md mx-auto">Please sign in with an authorized account to access this screen.</div>
+          <div className="p-3 bg-white/5 rounded-xl text-xs text-slate-400 max-w-md mx-auto">
+            Please sign in with an authorized account to access this screen.
+          </div>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-
-
             <button
-              onClick={() => navigateTo('home')}
+              onClick={() => navigateTo("home")}
               className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition interactive-bounce"
             >
               <span>Quay Về Trang Chủ</span>
@@ -145,7 +170,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
       )}
 
       {/* Case D: Screen Not Found (HTTP 404) */}
-      {accessResult.reason === 'not_found' && (
+      {accessResult.reason === "not_found" && (
         <>
           <div className="w-16 h-16 rounded-2xl bg-rose-500/20 text-rose-400 border border-rose-500/40 flex items-center justify-center mx-auto">
             <AlertCircle className="w-8 h-8" />
@@ -157,11 +182,16 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
             Không Tìm Thấy Màn Hình Yêu Cầu
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-lg mx-auto">
-            Mã màn hình <span className="font-mono text-cyan-300 font-bold bg-white/5 px-2 py-0.5 rounded">[{activeScreenId}]</span> không hợp lệ hoặc không có trong hệ thống 30 màn hình của Astrapeidia.
+            Mã màn hình{" "}
+            <span className="font-mono text-cyan-300 font-bold bg-white/5 px-2 py-0.5 rounded">
+              [{activeScreenId}]
+            </span>{" "}
+            không hợp lệ hoặc không có trong hệ thống 30 màn hình của
+            Astrapeidia.
           </p>
           <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
             <button
-              onClick={() => navigateTo('home')}
+              onClick={() => navigateTo("home")}
               className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-600 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition interactive-bounce shadow-lg shadow-cyan-500/25"
             >
               <span>Quay Về Trang Chủ (01)</span>

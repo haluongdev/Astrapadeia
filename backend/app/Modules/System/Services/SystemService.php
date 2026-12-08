@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\System\Services;
 
+use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Modules\System\Repositories\SystemRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
@@ -148,7 +149,7 @@ final class SystemService
         $status = $body['status'] ?? null;
         $reason = isset($body['reason']) && is_string($body['reason']) ? trim($body['reason']) : '';
 
-        if (!Guards::isUuid($id) || !in_array($status, ['in_review', 'rejected'], true)) {
+        if (!ScholyxFormat::matches($id, ScholyxFormat::UUID) || !in_array($status, ['in_review', 'rejected'], true)) {
             throw new BadRequestException('Chỉ cho phép đánh dấu đang xem xét hoặc từ chối; không giả lập xóa dữ liệu');
         }
         if (mb_strlen($reason) < 5) {

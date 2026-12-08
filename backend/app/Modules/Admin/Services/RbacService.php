@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\Admin\Services;
 
+use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Modules\Admin\Repositories\RbacRepository;
 use Scholyx\Modules\Auth\Repositories\SessionRepository;
@@ -40,7 +41,7 @@ final class RbacService
      */
     public function effectivePermissions(string $accountId): array
     {
-        if (!Guards::isUuid($accountId)) {
+        if (!ScholyxFormat::matches($accountId, ScholyxFormat::UUID)) {
             throw new BadRequestException('ID không hợp lệ');
         }
         $permissions = (new RbacRepository(DatabaseConnection::getInstance()))->effectivePermissions($accountId);
@@ -58,7 +59,7 @@ final class RbacService
         $id = is_string($rawId) ? strtolower(trim($rawId)) : '';
         $description = Guards::optionalString($rawDescription, self::MAX_ROLE_DESCRIPTION);
 
-        if (!Guards::isRoleId($id) || in_array($id, self::LOCKED_ROLES, true) || mb_strlen($description) < 2) {
+        if (!ScholyxFormat::matches($id, ScholyxFormat::ROLE_ID) || in_array($id, self::LOCKED_ROLES, true) || mb_strlen($description) < 2) {
             throw new BadRequestException('Mã vai trò (a-z0-9_-) hoặc mô tả không hợp lệ');
         }
 
@@ -79,7 +80,7 @@ final class RbacService
     public function updateRole(string $actorId, string $roleId, mixed $rawDescription): array
     {
         $description = Guards::optionalString($rawDescription, self::MAX_ROLE_DESCRIPTION);
-        if (!Guards::isRoleId($roleId) || mb_strlen($description) < 2) {
+        if (!ScholyxFormat::matches($roleId, ScholyxFormat::ROLE_ID) || mb_strlen($description) < 2) {
             throw new BadRequestException('Mô tả vai trò không hợp lệ');
         }
 
@@ -109,7 +110,7 @@ final class RbacService
      */
     public function deleteRole(string $actorId, string $roleId): array
     {
-        if (!Guards::isRoleId($roleId)) {
+        if (!ScholyxFormat::matches($roleId, ScholyxFormat::ROLE_ID)) {
             throw new BadRequestException('Mã vai trò không hợp lệ');
         }
 
@@ -137,13 +138,13 @@ final class RbacService
      */
     public function setPermissions(string $actorId, string $roleId, mixed $rawPermissions): array
     {
-        if (!Guards::isRoleId($roleId) || !is_array($rawPermissions) || count($rawPermissions) > self::MAX_PERMISSIONS_PER_ROLE) {
+        if (!ScholyxFormat::matches($roleId, ScholyxFormat::ROLE_ID) || !is_array($rawPermissions) || count($rawPermissions) > self::MAX_PERMISSIONS_PER_ROLE) {
             throw new BadRequestException('Danh sách quyền không hợp lệ');
         }
 
         $permissions = array_values(array_unique(array_filter(
             $rawPermissions,
-            static fn($x): bool => Guards::isNonEmptyString($x, 80)
+            static fn($x): bool => ScholyxFormat::isNonEmptyString($x, 80)
         )));
 
         if ($roleId === 'qtv') {
@@ -188,7 +189,7 @@ final class RbacService
         $roleId = is_string($rawRole) ? trim($rawRole) : '';
         $action = is_string($rawMode) ? trim($rawMode) : '';
 
-        if (!Guards::isUuid($accountId) || !Guards::isRoleId($roleId) || !in_array($action, ['grant', 'revoke'], true)) {
+        if (!ScholyxFormat::matches($accountId, ScholyxFormat::UUID) || !ScholyxFormat::matches($roleId, ScholyxFormat::ROLE_ID) || !in_array($action, ['grant', 'revoke'], true)) {
             throw new BadRequestException('Thông tin gán vai trò không hợp lệ');
         }
         if ($accountId === $actorId && $roleId === 'qtv' && $action === 'revoke') {

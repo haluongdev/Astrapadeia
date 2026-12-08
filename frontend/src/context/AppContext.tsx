@@ -453,7 +453,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       sources: ['Hệ tri thức Astrapeidia THPT 2018']
     }
   ]);
-  const [aiSessionId, setAiSessionId] = useState<string | null>(null);
   const [aiDailyUsage, setAiDailyUsage] = useState<number>(3);
 
   // E-Commerce & Transactions
@@ -602,7 +601,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             code: subject.ma_mon,
             icon: subjectStyles[id]?.icon ?? 'BookOpen',
             color: subjectStyles[id]?.color ?? 'from-slate-500 to-slate-700',
-            isCompulsory: false, // Không còn hiển thị nhãn bắt buộc cho môn nào
+            isCompulsory: subject.la_mon_bat_buoc,
             description: subject.ten_mon,
           };
         }));
@@ -1095,13 +1094,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const res = await aiApi.chat({
           message: text,
-          sessionId: aiSessionId || undefined,
           questionId: contextQuestion?.id,
           subjectId: contextQuestion?.subjectId,
         });
-        if (res.sessionId) {
-          setAiSessionId(res.sessionId);
-        }
         if (res.quota && typeof res.quota.usedToday === 'number') {
           setAiDailyUsage(res.quota.usedToday);
         }
@@ -1112,7 +1107,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
           sources: Array.isArray(res.sources) && res.sources.length > 0
             ? res.sources
-            : [res.providerConfigured ? 'AI RAG & Kho tri thức đã duyệt' : 'Kho tri thức RAG nội bộ (Chế độ Demo)'],
+            : [res.providerConfigured ? 'Gemini API & Kho tri thức RAG' : 'Kho tri thức RAG nội bộ (Chế độ Demo)'],
         };
         setAiMessages(prev => [...prev, botMsg]);
         return;
@@ -1191,24 +1186,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAiMessages(prev =>
       prev.map(m => m.id === messageId ? { ...m, feedback } : m)
     );
-    const numericId = Number(messageId.replace(/^ai-/, ''));
-    if (currentUser.id !== 'guest' && Number.isInteger(numericId) && numericId > 0 && numericId < 2147483647) {
-      void aiApi.feedback(numericId, { helpful: feedback === 'helpful' }).catch(() => {});
-    }
   };
 
   const reportAIMessage = (messageId: string) => {
     setAiMessages(prev =>
       prev.map(m => m.id === messageId ? { ...m, reported: true } : m)
     );
-    const numericId = Number(messageId.replace(/^ai-/, ''));
-    if (currentUser.id !== 'guest' && Number.isInteger(numericId) && numericId > 0 && numericId < 2147483647) {
-      void aiApi.feedback(numericId, { reportReason: 'Người dùng báo cáo câu trả lời chưa chính xác hoặc không phù hợp.' }).catch(() => {});
-    }
   };
 
   const clearAIChat = () => {
-    setAiSessionId(null);
     setAiMessages([
       {
         id: `ai-${Date.now()}`,
@@ -1616,9 +1602,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const uploadRAGDoc = (doc: Partial<RAGDocument>) => {
-    const localId = doc.id || `rag-${Date.now()}`;
     const newDoc: RAGDocument = {
-      id: localId,
+      id: `rag-${Date.now()}`,
       title: doc.title || 'Tài liệu giáo dục mới',
       subjectId: doc.subjectId || 'toan',
       grade: doc.grade || 12,
@@ -1626,41 +1611,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       license: doc.license || 'Nội bộ',
       status: 'pending',
       uploadedAt: new Date().toLocaleDateString('vi-VN'),
-      snippetCount: doc.snippetCount || 0,
+      snippetCount: doc.snippetCount || 100,
       contentSnippet: doc.contentSnippet || 'Nội dung trích đoạn...'
     };
     setRagDocs(prev => [newDoc, ...prev]);
     addAuditLog('TẢI_LÊN_RAG_DOC', `Tài liệu: ${newDoc.title}`, 'Chờ kiểm duyệt');
-
-    if (currentUser.id !== 'guest' && (currentUser.role === 'qtnd' || currentUser.role === 'qtv')) {
-      void aiApi.saveRagDocument({
-        id: localId,
-        title: newDoc.title,
-        subjectId: newDoc.subjectId,
-        grade: newDoc.grade,
-        source: newDoc.source,
-        license: newDoc.license,
-        content: newDoc.contentSnippet,
-        status: 'draft',
-      }).then((res) => {
-        if (res.document) {
-          setRagDocs(prev => prev.map(d => d.id === localId ? { ...d, snippetCount: res.document.so_doan || d.snippetCount } : d));
-        }
-      }).catch(() => {});
-    }
   };
 
   const toggleRAGDocStatus = (id: string, status: 'approved' | 'revoked') => {
     setRagDocs(prev => prev.map(d => d.id === id ? { ...d, status } : d));
     addAuditLog('ĐỔI_TRẠNG_THÁI_RAG', `Tài liệu ${id}`, `Chuyển sang: ${status}`);
-
-    if (currentUser.id !== 'guest' && (currentUser.role === 'qtnd' || currentUser.role === 'qtv')) {
-      void aiApi.updateRagStatus(id, status).then((res) => {
-        if (res.document && typeof res.document.so_doan === 'number') {
-          setRagDocs(prev => prev.map(d => d.id === id ? { ...d, snippetCount: res.document.so_doan } : d));
-        }
-      }).catch(() => {});
-    }
   };
 
 

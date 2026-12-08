@@ -4,84 +4,63 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Scholyx\Modules\Practice\Controllers\PracticeController;
 
 final class PracticeApiController
 {
-    public function __construct(private readonly PracticeController $controller = new PracticeController())
+    public function __construct(private readonly PracticeController $controller)
     {
     }
 
-    public function listExercises(Request $request): Response
+    public function listExercises(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->listExercises(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->listExercises($request);
     }
 
-    public function getQuota(Request $request): Response
+    public function getQuota(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->getQuota(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->getQuota($request);
     }
 
-    public function getActiveSession(Request $request): Response
+    public function getActiveSession(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->getActiveSession(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->getActiveSession($request);
     }
 
-    public function getSessionById(Request $request): Response
+    public function getSessionById(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->getSessionById(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->getSessionById($request);
     }
 
-    public function abandonSession(Request $request): Response
+    public function abandonSession(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->abandonSession(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->abandonSession($request);
     }
 
-    public function startSession(Request $request): Response
+    public function startSession(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->startSession(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->startSession($request);
     }
 
-    public function saveAnswers(Request $request): Response
+    public function saveAnswers(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->saveAnswers(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->saveAnswers($request);
     }
 
-    public function submitSession(Request $request): Response
+    public function submitSession(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->submitSession(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->submitSession($request);
     }
 
-    public function listMistakes(Request $request): Response
+    public function listMistakes(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->listMistakes(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->listMistakes($request);
     }
 
-    public function resolveMistake(Request $request): Response
+    public function resolveMistake(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->resolveMistake(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->resolveMistake($request);
     }
 }

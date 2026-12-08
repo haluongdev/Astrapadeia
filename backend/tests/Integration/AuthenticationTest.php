@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Scholyx\Tests\Integration;
 
-use Scholyx\Shared\Config\Env;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Security\Hash;
 use Scholyx\Tests\TestCaseHelper;
@@ -40,7 +39,7 @@ final class AuthenticationTest extends TestCaseHelper
         // Verify sx_session cookie was set with HttpOnly & SameSite=Lax
         $this->assertNotEmpty($loginRes['cookies']);
         $cookie = $loginRes['cookies'][0];
-        $this->assertSame(Env::sessionCookieName(), $cookie['name']);
+        $this->assertSame((string) config('scholyx.session_cookie'), $cookie['name']);
         $this->assertTrue((bool)$cookie['options']['httponly']);
         $this->assertSame('Lax', $cookie['options']['samesite']);
 
@@ -56,21 +55,42 @@ final class AuthenticationTest extends TestCaseHelper
 
         // Verify GET /api/auth/me with cookie returns authenticated user
         $meRes = $this->request('GET', '/api/auth/me', [], null, [], [
-            Env::sessionCookieName() => $cookie['value'],
+            (string) config('scholyx.session_cookie') => $cookie['value'],
         ]);
         $this->assertSame(200, $meRes['status']);
         $this->assertSame($this->user['accountId'], $meRes['body']['user']['id']);
 
         // Verify POST /api/auth/logout revokes session in PostgreSQL
         $logoutRes = $this->request('POST', '/api/auth/logout', [], [], [], [
-            Env::sessionCookieName() => $cookie['value'],
+            (string) config('scholyx.session_cookie') => $cookie['value'],
         ]);
         $this->assertSame(200, $logoutRes['status']);
 
         $afterLogoutRes = $this->request('GET', '/api/auth/me', [], null, [], [
-            Env::sessionCookieName() => $cookie['value'],
+            (string) config('scholyx.session_cookie') => $cookie['value'],
         ]);
         $this->assertSame(401, $afterLogoutRes['status']);
+    }
+
+    public function testRejectedLoginPersistsAuditWithoutCreatingSession(): void
+    {
+        $pdo = DatabaseConnection::getInstance();
+        $sessions = $pdo->prepare('SELECT count(*) FROM sessions WHERE account_id = :id');
+        $sessions->execute([':id' => $this->user['accountId']]);
+        $before = $sessions->fetchColumn();
+
+        $response = $this->request('POST', '/api/auth/login', [], [
+            'identifier' => $this->user['email'],
+            'password' => 'not-the-fixture-password',
+        ]);
+        $this->assertSame(401, $response['status']);
+        $this->assertEmpty($response['cookies']);
+        $sessions->execute([':id' => $this->user['accountId']]);
+        $this->assertSame($before, $sessions->fetchColumn());
+
+        $audit = $pdo->prepare("SELECT count(*) FROM audit_logs WHERE actor_id = :id AND action = 'LOGIN_FAILED'");
+        $audit->execute([':id' => $this->user['accountId']]);
+        $this->assertSame(1, (int) $audit->fetchColumn());
     }
 
     public function testProtectedEndpointRejectsMissingOrInvalidSessionWith401(): void
@@ -80,7 +100,7 @@ final class AuthenticationTest extends TestCaseHelper
         $this->assertSame('UNAUTHORIZED', $unauthRes['body']['code']);
 
         $badCookieRes = $this->request('GET', '/api/profile', [], null, [], [
-            Env::sessionCookieName() => 'invalid_random_token_value',
+            (string) config('scholyx.session_cookie') => 'invalid_random_token_value',
         ]);
         $this->assertSame(401, $badCookieRes['status']);
         $this->assertSame('UNAUTHORIZED', $badCookieRes['body']['code']);
