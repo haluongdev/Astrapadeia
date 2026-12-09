@@ -1,25 +1,23 @@
 import React, { useState } from 'react';
 import {
-  LogIn,
   Mail,
   Lock,
   ArrowRight,
-  Sparkles,
-  ShieldCheck,
   AlertCircle,
   Eye,
-  EyeOff,
-  UserCheck
+  EyeOff
 } from 'lucide-react';
 import { ScreenId } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { GoogleAuthModal, GoogleLogoSvg } from '../common/GoogleAuthModal';
+import type { GoogleAccountInput } from '../../services/localAuthStore';
 
 interface AuthLoginScreenProps {
   onNavigate: (screenId: ScreenId) => void;
 }
 
 export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) => {
-  const { loginWithCredentials } = useApp();
+  const { loginWithCredentials, loginWithGoogle } = useApp();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -27,14 +25,21 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  // SCHOLYX_REAL_LOGIN_V1: send credentials to the backend.
+  // Google Quick Login state
+  const [googleModalOpen, setGoogleModalOpen] = useState(false);
+  const [googleError, setGoogleError] = useState('');
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
     setIsLoading(true);
     try {
-      const res = await loginWithCredentials(identifier, password);
+      const res = await loginWithCredentials(identifier, password, rememberMe);
       if (!res.success) {
+        if (res.needsOtp) {
+          onNavigate('auth-otp');
+          return;
+        }
         setErrorMessage(res.message);
         return;
       }
@@ -45,26 +50,40 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
     }
   };
 
+  const handleGoogleLoginSelect = (account: GoogleAccountInput) => {
+    setGoogleError('');
+    setErrorMessage('');
+    const res = loginWithGoogle(account);
+    if (!res.success) {
+      setGoogleError(res.message);
+      return;
+    }
+    setGoogleModalOpen(false);
+    onNavigate(res.targetScreen || 'home');
+  };
+
   return (
-    <div className="max-w-md mx-auto my-6 p-6 sm:p-8 rounded-3xl cosmic-card border border-indigo-500/30 relative shadow-2xl">
+    <div className="max-w-md mx-auto my-6 p-6 sm:p-8 rounded-xl cosmic-card border border-indigo-500/30 relative shadow-2xl">
       {/* Decorative gradient glow */}
       <div className="absolute -top-12 -left-12 w-48 h-48 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-10 -right-10 w-44 h-44 bg-cyan-500/15 rounded-full blur-2xl pointer-events-none" />
 
-      <div className="relative z-10 space-y-6">
+      <div className="relative z-10 space-y-5">
         {/* Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex p-3 rounded-2xl bg-gradient-to-tr from-indigo-600/30 via-purple-600/30 to-cyan-500/30 border border-indigo-500/40 text-cyan-300 shadow-inner">
-            <LogIn className="w-7 h-7" />
-          </div>
-          <div className="flex items-center justify-center gap-1.5 text-xs uppercase font-bold text-cyan-400">
-            <span>Xác thực Astrapeidia</span>
+          <img
+            src="/astrapeidia-logo.png"
+            alt="Logo Astrapeidia"
+            className="w-14 h-14 mx-auto rounded-2xl object-cover shadow-lg shadow-indigo-500/20 ring-1 ring-indigo-500/30"
+          />
+          <div className="text-xs uppercase font-bold text-cyan-400">
+            Xác thực Astrapeidia
           </div>
           <h2 className="text-2xl font-extrabold text-white font-space">
             Đăng Nhập Tài Khoản
           </h2>
           <p className="text-xs text-slate-400">
-            Học tập, luyện thi THPT và kết nối Trợ lý AI theo chuẩn GDPT 2018
+            Học tập, luyện thi THPT và kết nối Trợ lý AI theo chương trình lớp 12
           </p>
         </div>
 
@@ -87,7 +106,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
                 type="text"
                 value={identifier}
                 onChange={e => setIdentifier(e.target.value)}
-                placeholder="name@scholyx.edu.vn hoặc 0981234567"
+                placeholder="tenban@gmail.com hoặc vip1.hocsinh@scholyx.edu.vn"
                 className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#0a0e22] border border-white/10 text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none transition"
               />
             </div>
@@ -117,6 +136,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -138,19 +158,38 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 via-indigo-500 to-purple-600 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20 hover:brightness-110 transition interactive-bounce disabled:opacity-50"
+            className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/20 transition interactive-bounce disabled:opacity-50"
           >
             {isLoading ? (
               <span>Đang xác thực thông tin...</span>
             ) : (
               <>
-                <LogIn className="w-4 h-4" />
                 <span>Đăng Nhập Vào Astrapeidia</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
           </button>
         </form>
+
+        {/* Divider */}
+        <div className="flex items-center gap-3 text-[11px] text-slate-400">
+          <div className="flex-1 h-px bg-white/10" />
+          <span>hoặc đăng nhập nhanh</span>
+          <div className="flex-1 h-px bg-white/10" />
+        </div>
+
+        {/* Google Quick Login Button */}
+        <button
+          type="button"
+          onClick={() => {
+            setGoogleError('');
+            setGoogleModalOpen(true);
+          }}
+          className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-md transition"
+        >
+          <GoogleLogoSvg className="w-4 h-4" />
+          <span>Đăng nhập nhanh với Google</span>
+        </button>
 
         {/* Links to Register & OTP */}
         <div className="text-center space-y-2 pt-2 border-t border-white/5 text-xs text-slate-400">
@@ -174,6 +213,14 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
           </div>
         </div>
       </div>
+
+      <GoogleAuthModal
+        open={googleModalOpen}
+        mode="login"
+        externalError={googleError}
+        onClose={() => setGoogleModalOpen(false)}
+        onSelectAccount={handleGoogleLoginSelect}
+      />
     </div>
   );
 };

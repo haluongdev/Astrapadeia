@@ -227,4 +227,135 @@ final class SystemRepository
             ':actor' => $actorId,
         ]);
     }
+
+    public function isStaffAccount(string $accountId): bool
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT 1 FROM account_roles WHERE account_id = :id AND role_id IN ('qtv', 'qtnd') LIMIT 1"
+        );
+        $stmt->execute([':id' => $accountId]);
+        return (bool)$stmt->fetchColumn();
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function listNotifications(string $accountId, int $limit = 30): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT ma_thong_bao, ma_tai_khoan, loai, tieu_de, noi_dung, lien_ket, da_doc, created_at
+             FROM thong_bao
+             WHERE ma_tai_khoan = :uid
+             ORDER BY created_at DESC
+             LIMIT :lim'
+        );
+        $stmt->bindValue(':uid', $accountId);
+        $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function markNotificationRead(string $accountId, ?int $notificationId): int
+    {
+        if ($notificationId === null) {
+            $stmt = $this->pdo->prepare(
+                'UPDATE thong_bao SET da_doc = true WHERE ma_tai_khoan = :uid AND da_doc = false'
+            );
+            $stmt->execute([':uid' => $accountId]);
+            return $stmt->rowCount();
+        }
+
+        $stmt = $this->pdo->prepare(
+            'UPDATE thong_bao SET da_doc = true WHERE ma_thong_bao = :id AND ma_tai_khoan = :uid'
+        );
+        $stmt->execute([':id' => $notificationId, ':uid' => $accountId]);
+        return $stmt->rowCount();
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function listFeedback(?string $onlyAccountId = null, int $limit = 100): array
+    {
+        $sql = 'SELECT p.ma_phan_hoi, p.ma_tai_khoan, p.loai, p.doi_tuong, p.mo_ta, p.trang_thai,
+                       p.phan_hoi_lai, p.xu_ly_boi, p.created_at, p.xu_ly_luc,
+                       a.full_name AS nguoi_gui_ten, a.email AS nguoi_gui_email
+                FROM phan_hoi p
+                LEFT JOIN accounts a ON a.id = p.ma_tai_khoan';
+        if ($onlyAccountId !== null) {
+            $sql .= ' WHERE p.ma_tai_khoan = :uid';
+        }
+        $sql .= ' ORDER BY p.created_at DESC LIMIT :lim';
+
+        $stmt = $this->pdo->prepare($sql);
+        if ($onlyAccountId !== null) {
+            $stmt->bindValue(':uid', $onlyAccountId);
+        }
+        $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function insertFeedback(string $accountId, string $loai, ?string $doiTuong, string $moTa): array
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO phan_hoi (ma_tai_khoan, loai, doi_tuong, mo_ta)
+             VALUES (:uid, :loai, :doi_tuong, :mo_ta)
+             RETURNING ma_phan_hoi, ma_tai_khoan, loai, doi_tuong, mo_ta, trang_thai, phan_hoi_lai, created_at'
+        );
+        $stmt->execute([
+            ':uid' => $accountId,
+            ':loai' => $loai,
+            ':doi_tuong' => $doiTuong !== '' ? $doiTuong : null,
+            ':mo_ta' => $moTa,
+        ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: [];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findFeedbackForUpdate(int $id): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT ma_phan_hoi, ma_tai_khoan, loai, doi_tuong, trang_thai FROM phan_hoi WHERE ma_phan_hoi = :id FOR UPDATE'
+        );
+        $stmt->execute([':id' => $id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    public function updateFeedbackReply(int $id, string $trangThai, string $phanHoiLai, string $actorId): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE phan_hoi
+             SET trang_thai = :status, phan_hoi_lai = :reply, xu_ly_boi = :actor, xu_ly_luc = NOW()
+             WHERE ma_phan_hoi = :id'
+        );
+        $stmt->execute([
+            ':status' => $trangThai,
+            ':reply' => $phanHoiLai,
+            ':actor' => $actorId,
+            ':id' => $id,
+        ]);
+    }
+
+    public function insertNotification(string $accountId, string $loai, string $tieuDe, string $noiDung, ?string $lienKet = null): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO thong_bao (ma_tai_khoan, loai, tieu_de, noi_dung, lien_ket)
+             VALUES (:uid, :loai, :tieu_de, :noi_dung, :lien_ket)'
+        );
+        $stmt->execute([
+            ':uid' => $accountId,
+            ':loai' => $loai,
+            ':tieu_de' => $tieuDe,
+            ':noi_dung' => $noiDung,
+            ':lien_ket' => $lienKet,
+        ]);
+    }
 }

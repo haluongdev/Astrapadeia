@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\PersonalizedLearning\Controllers;
 
+use App\Http\Support\ScholyxJsonResponse;
+use App\Http\Support\ScholyxRequestInput;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Scholyx\Modules\PersonalizedLearning\Services\ComprehensiveReviewService;
 use Scholyx\Modules\PersonalizedLearning\Services\PersonalizedLearningService;
-use Scholyx\Shared\Http\Request;
-use Scholyx\Shared\Http\Response;
 
 final class PersonalizedLearningController
 {
@@ -17,36 +19,36 @@ final class PersonalizedLearningController
     ) {
     }
 
-    public function getRoadmap(Request $req): Response
+    public function getRoadmap(Request $req): JsonResponse
     {
-        return Response::json($this->service->getMyRoadmap($req->actorId()));
+        return ScholyxJsonResponse::make($this->service->getMyRoadmap(ScholyxRequestInput::actorId($req)));
     }
 
-    public function generateRoadmap(Request $req): Response
+    public function generateRoadmap(Request $req): JsonResponse
     {
-        $result = $this->service->generateOrRefreshRoadmap($req->actorId(), $req->body);
-        return Response::json($result, 201);
+        $result = $this->service->generateOrRefreshRoadmap(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req));
+        return ScholyxJsonResponse::make($result, 201);
     }
 
-    public function updateTaskStatus(Request $req): Response
+    public function updateTaskStatus(Request $req): JsonResponse
     {
         $result = $this->service->updateTaskStatus(
-            $req->actorId(),
-            $req->param('taskId'),
-            $req->body['status'] ?? null
+            ScholyxRequestInput::actorId($req),
+            ScholyxRequestInput::route($req, 'taskId'),
+            ScholyxRequestInput::body($req)['status'] ?? null
         );
-        return Response::json($result);
+        return ScholyxJsonResponse::make($result);
     }
 
-    public function getComprehensiveReview(Request $req): Response
+    public function getComprehensiveReview(Request $req): JsonResponse
     {
-        return Response::noStoreJson(
-            $this->reviewService->getComprehensiveReviewOverview($req->actorId(), $req->query)
+        return ScholyxJsonResponse::noStore(
+            $this->reviewService->getComprehensiveReviewOverview(ScholyxRequestInput::actorId($req), $req->query())
         );
     }
 
-    public function getCountdown(Request $req): Response
+    public function getCountdown(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->reviewService->buildExamCountdown());
+        return ScholyxJsonResponse::noStore($this->reviewService->buildExamCountdown());
     }
 }

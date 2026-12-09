@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # start-project.ps1 — Khởi chạy hệ thống Scholyx (Laravel 13 Backend + React 19 Frontend)
 # Lưu ý an toàn: Không bao giờ xóa hay reset Database hiện có.
 # ==============================================================================
@@ -10,7 +10,6 @@ $ErrorActionPreference = "Continue"
 $RootDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $BackendDir = Join-Path $RootDir "backend"
 $FrontendDir = Join-Path $RootDir "frontend"
-$AiServiceDir = Join-Path $RootDir "ai_service"
 
 Write-Host "==============================================================" -ForegroundColor Cyan
 Write-Host "   KHỞI ĐỘNG HỆ THỐNG SCHOLYX (LARAVEL 13 + REACT 19)" -ForegroundColor Cyan
@@ -52,33 +51,7 @@ try {
     Write-Host "[WARN] API Health trả về cảnh báo hoặc chưa kết nối DB: $($_.Exception.Message)" -ForegroundColor Yellow
 }
 
-# 5. Khởi chạy Python AI Service trên cổng 8001 nếu đã cài uvicorn
-if (Test-Path $AiServiceDir) {
-    $aiEnv = Join-Path $AiServiceDir ".env"
-    $aiEnvEx = Join-Path $AiServiceDir ".env.example"
-    if (-not (Test-Path $aiEnv) -and (Test-Path $aiEnvEx)) {
-        Copy-Item $aiEnvEx $aiEnv
-    }
-    $aiPortConn = Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -eq $aiPortConn) {
-        $pyCmd = Get-Command python -ErrorAction SilentlyContinue
-        if ($pyCmd) {
-            & python -c "import uvicorn" 2>$null
-            if ($LASTEXITCODE -eq 0) {
-                Write-Host "[INFO] Đang khởi động Python AI Service tại http://127.0.0.1:8001 ..." -ForegroundColor Cyan
-                $aiProcess = Start-Process -FilePath "python" -ArgumentList "-m uvicorn app.main:app --host 127.0.0.1 --port 8001" -WorkingDirectory $AiServiceDir -PassThru -WindowStyle Minimized
-                Set-Content -Path (Join-Path $BackendDir "storage\logs\ai-service.pid") -Value $aiProcess.Id
-                Write-Host "[OK]   Python AI Service đã khởi động (PID: $($aiProcess.Id))." -ForegroundColor Green
-            } else {
-                Write-Host "[INFO] Chưa cài uvicorn cho ai_service (chạy: cd ai_service && pip install -r requirements.txt). Backend vẫn chạy với Gemini/Local RAG fallback." -ForegroundColor Yellow
-            }
-        }
-    } else {
-        Write-Host "[OK]   Cổng 8001 đã có Python AI Service lắng nghe." -ForegroundColor Green
-    }
-}
-
-# 6. Khởi chạy React Frontend (Vite Dev Server) trên cổng 3000 nếu chưa chạy
+# 5. Khởi chạy React Frontend (Vite Dev Server) trên cổng 3000 nếu chưa chạy
 $fePortConn = Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($null -eq $fePortConn) {
     Write-Host "[INFO] Đang khởi động React Frontend (Vite) tại http://localhost:3000 ..." -ForegroundColor Cyan

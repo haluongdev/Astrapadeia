@@ -1,5 +1,5 @@
 /**
- * Single HTTP client for the Scholyx backend.
+ * Single HTTP client for the Astrapeidia backend.
  *
  * - One place for base URL, credentials, JSON handling and error normalisation.
  * - Every feature service (auth, cms, admin, ...) is built on top of this client;

@@ -130,9 +130,11 @@ export const CosmicSidebar: React.FC<CosmicSidebarProps> = ({
         {/* Top Header of Sidebar */}
         <div className="h-16 px-4 border-b border-indigo-900/40 flex items-center justify-between gap-3 bg-[#0a0f24]">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-400 to-indigo-600 flex items-center justify-center text-slate-950 font-black">
-              <Sparkles className="w-4 h-4 text-slate-950" />
-            </div>
+            <img
+              src="/astrapeidia-logo.png"
+              alt="Logo Astrapeidia"
+              className="w-8 h-8 rounded-lg object-cover shadow-sm ring-1 ring-indigo-500/30"
+            />
             <div>
               <div className="font-extrabold text-sm font-space text-white tracking-wide flex items-center gap-1.5">
                 <span>ASTRAPEIDIA SITEMAP</span>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, Sparkles, Orbit, Info } from 'lucide-react';
+import { Calendar } from 'lucide-react';
 import { ACADEMIC_CONFIG, BRAND_CONFIG } from '../config/examConfig';
 
 interface CountdownProps {
@@ -58,27 +58,25 @@ export const CosmicCountdown: React.FC<CountdownProps> = ({
 
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 relative z-10">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-indigo-600/40 to-cyan-500/30 flex items-center justify-center border border-indigo-500/30 text-cyan-300 shadow-inner">
-            <Orbit className="w-6 h-6 animate-spin" style={{ animationDuration: '18s' }} />
+          <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-indigo-600/35 to-cyan-500/25 flex items-center justify-center border border-indigo-500/30 text-cyan-300 shadow-inner shrink-0">
+            <Calendar className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs uppercase tracking-wider font-semibold text-cyan-400 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Đếm Ngược Thiên Hà {BRAND_CONFIG.name}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs uppercase tracking-wider font-semibold text-cyan-400">
+                Đếm Ngược Kỳ Thi {BRAND_CONFIG.name}
               </span>
               <span className="text-[10px] bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-500/30">
-                GDPT 2018 • Năm học {ACADEMIC_CONFIG.academicYear}
+                THPT Lớp 12 • {ACADEMIC_CONFIG.academicYear}
               </span>
             </div>
-            <h4 className="text-base font-bold text-slate-100 font-space flex items-center gap-2">
+            <h4 className="text-base font-bold text-slate-100 font-space mt-0.5">
               Kỳ Thi Tốt Nghiệp THPT {targetYear}
             </h4>
-            <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-400">
-              <p className="flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-slate-500" /> Dự kiến: {targetFormatted}
-              </p>
-              <span className="text-[10px] text-amber-400/80 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/20 flex items-center gap-1" title={ACADEMIC_CONFIG.officialDisclaimer}>
-                <Info className="w-2.5 h-2.5" /> Chờ lịch chính thức Bộ GD&ĐT
+            <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-400">
+              <span>Dự kiến: {targetFormatted}</span>
+              <span className="text-[10px] text-amber-400/90 bg-amber-400/10 px-2 py-0.5 rounded border border-amber-400/20" title={ACADEMIC_CONFIG.officialDisclaimer}>
+                Chờ lịch chính thức Bộ GD&ĐT
               </span>
             </div>
           </div>

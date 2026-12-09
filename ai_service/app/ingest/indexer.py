@@ -95,3 +95,25 @@ def index_document(req: IndexRequest):
         db.rollback(); raise HTTPException(500, f"Index error: {e}")
     finally:
         db.close()
+
+
+@router.post("/reindex-all")
+def reindex_all_approved():
+    """Lập chỉ mục lại toàn bộ tài liệu đã duyệt theo MODEL_NAME hiện hành."""
+    db = SessionLocal()
+    try:
+        rows = db.execute(
+            text("SELECT ma_tai_lieu FROM tai_lieu_tri_thuc WHERE da_duyet = true AND trang_thai = 'approved'")
+        ).fetchall()
+    finally:
+        db.close()
+    indexed = []
+    errors = []
+    for r in rows:
+        doc_id = r[0]
+        try:
+            res = index_document(IndexRequest(ma_tai_lieu=doc_id))
+            indexed.append(res)
+        except Exception as exc:
+            errors.append({"ma_tai_lieu": doc_id, "error": str(exc)})
+    return {"embedding_model": MODEL_NAME, "indexed_count": len(indexed), "indexed": indexed, "errors": errors}

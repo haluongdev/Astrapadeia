@@ -677,4 +677,181 @@ final class AIRepository
         $stmt->execute([':id' => $questionId]);
         return $stmt->rowCount() > 0;
     }
+
+    public function getSystemSettingValue(string $key): mixed
+    {
+        try {
+            $stmt = $this->pdo->prepare('SELECT value FROM system_settings WHERE key = :k LIMIT 1');
+            $stmt->execute([':k' => $key]);
+            $raw = $stmt->fetchColumn();
+            if ($raw === false || $raw === null) {
+                return null;
+            }
+            return DatabaseConnection::decodeJson((string)$raw, null);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    public function upsertSystemSettingValue(string $key, mixed $value, ?string $actorId = null): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO system_settings (key, value, updated_by, updated_at)
+             VALUES (:k, CAST(:v AS jsonb), :actor, NOW())
+             ON CONFLICT (key) DO UPDATE SET
+               value = EXCLUDED.value,
+               updated_by = EXCLUDED.updated_by,
+               updated_at = NOW()'
+        );
+        $stmt->execute([
+            ':k' => $key,
+            ':v' => json_encode($value, JSON_UNESCAPED_UNICODE) ?: 'null',
+            ':actor' => $actorId,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function getQuestionDetailForExplain(string $questionId): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT q.ma_cau_hoi, q.noi_dung, q.dinh_dang_cau, q.muc_do,
+                    q.du_lieu_cau_hoi, q.dap_an_dung, q.loi_giai,
+                    c.ma_chu_de, c.ten_chu_de, c.ma_mon, m.ten_mon
+             FROM cau_hoi q
+             JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             LEFT JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             WHERE q.ma_cau_hoi = :qid
+             LIMIT 1'
+        );
+        $stmt->execute([':qid' => $questionId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return null;
+        }
+        $row['du_lieu_cau_hoi'] = DatabaseConnection::decodeJson($row['du_lieu_cau_hoi'] ?? '{}', []);
+        $row['dap_an_dung'] = DatabaseConnection::decodeJson($row['dap_an_dung'] ?? '{}', []);
+        return $row;
+    }
+
+    /**
+     * @param string[] $excludeIds
+     * @return array<int, array<string, mixed>>
+     */
+    public function selectApprovedQuestionsForMatrix(
+        string $subjectId,
+        string $format,
+        ?string $level,
+        int $limit,
+        array $excludeIds = []
+    ): array {
+        $params = [':subj' => $subjectId, ':fmt' => $format];
+        $clauses = [
+            'q.da_duyet = true',
+            "q.trang_thai = 'published'",
+            'c.ma_mon = :subj',
+            'q.dinh_dang_cau = :fmt',
+        ];
+        if ($level !== null && $level !== '') {
+            $clauses[] = 'q.muc_do = :lvl';
+            $params[':lvl'] = $level;
+        }
+        if (count($excludeIds) > 0) {
+            $placeholders = [];
+            foreach ($excludeIds as $i => $eid) {
+                $k = ":ex{$i}";
+                $placeholders[] = $k;
+                $params[$k] = $eid;
+            }
+            $clauses[] = 'q.ma_cau_hoi NOT IN (' . implode(', ', $placeholders) . ')';
+        }
+        $whereSql = implode(' AND ', $clauses);
+        $stmt = $this->pdo->prepare(
+            "SELECT q.ma_cau_hoi, q.ma_chu_de, q.dinh_dang_cau, q.muc_do, q.phien_ban
+             FROM cau_hoi q
+             JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             WHERE {$whereSql}
+             ORDER BY RANDOM()
+             LIMIT :lim"
+        );
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue(':lim', max(1, $limit), PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $pickedQuestions
+     * @return array<string, mixed>
+     */
+    public function insertMatrixDraftExam(
+        string $subjectId,
+        string $title,
+        string $examType,
+        int $durationMinutes,
+        array $pickedQuestions,
+        ?string $actorId
+    ): array {
+        $examId = 'DE_AI_' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
+        $scoringRules = [
+            'phan_I' => 0.25,
+            'phan_II' => ['1' => 0.1, '2' => 0.25, '3' => 0.5, '4' => 1.0],
+            'phan_III' => $subjectId === 'TOAN' ? 0.5 : 0.25,
+        ];
+
+        $insExam = $this->pdo->prepare(
+            "INSERT INTO de_thi (
+               ma_de, ma_mon, tieu_de, ten_de, loai_de, thoi_gian_phut,
+               trang_thai, muc_truy_cap, quy_tac_cham_diem, created_by
+             )
+             VALUES (
+               :id, :subj, :title, :title, :type, :mins,
+               'draft', 'free', CAST(:rules AS jsonb), :actor
+             )
+             RETURNING ma_de, ma_mon, tieu_de, loai_de, thoi_gian_phut, trang_thai, created_at"
+        );
+        $insExam->execute([
+            ':id' => $examId,
+            ':subj' => $subjectId,
+            ':title' => $title,
+            ':type' => $examType,
+            ':mins' => $durationMinutes,
+            ':rules' => json_encode($scoringRules, JSON_UNESCAPED_UNICODE) ?: '{}',
+            ':actor' => $actorId,
+        ]);
+        $exam = $insExam->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $insItem = $this->pdo->prepare(
+            'INSERT INTO cau_hoi_trong_de (ma_de, ma_cau_hoi, phan_thi, thu_tu, diem_toi_da, phien_ban_cau_hoi)
+             VALUES (:de, :qid, :part, :ord, :max_pts, :ver)'
+        );
+
+        foreach ($pickedQuestions as $idx => $q) {
+            $fmt = (string)($q['dinh_dang_cau'] ?? 'nhieu_lua_chon');
+            $part = match ($fmt) {
+                'dung_sai' => 'phan_II',
+                'tra_loi_ngan' => 'phan_III',
+                default => 'phan_I',
+            };
+            $maxPts = match ($part) {
+                'phan_II' => 1.00,
+                'phan_III' => $subjectId === 'TOAN' ? 0.50 : 0.25,
+                default => 0.25,
+            };
+            $insItem->execute([
+                ':de' => $examId,
+                ':qid' => $q['ma_cau_hoi'],
+                ':part' => $part,
+                ':ord' => $idx + 1,
+                ':max_pts' => $maxPts,
+                ':ver' => (int)($q['phien_ban'] ?? 1),
+            ]);
+        }
+
+        $exam['questionCount'] = count($pickedQuestions);
+        return $exam;
+    }
 }

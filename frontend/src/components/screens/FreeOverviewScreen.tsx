@@ -110,7 +110,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
             <div className="text-2xl font-black text-cyan-300 font-space">
               {aiDailyUsage} <span className="text-sm font-normal text-slate-400">/ {maxAIDailyUsage} lượt</span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">Hỏi đáp theo SGK chuẩn 2018</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">Hỏi đáp theo SGK lớp 12</p>
           </div>
           <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
             <div

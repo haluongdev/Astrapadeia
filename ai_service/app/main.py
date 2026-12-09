@@ -1,4 +1,10 @@
 import os, secrets
+from pathlib import Path
+from dotenv import load_dotenv
+
+# Nạp .env trước khi import router để embedding.py và llm.py đọc đúng GEMINI_API_KEY / EMBED_PROVIDER
+load_dotenv(dotenv_path=Path(__file__).resolve().parents[1] / ".env")
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from .rag.rag import router as rag_router
@@ -7,7 +13,7 @@ from .ingest.indexer import router as index_router
 from .quiz.quiz_generate_router import router as quiz_generate_router
 from .quiz.document_quiz import router as doc_quiz_router
 
-app = FastAPI(title="Scholyx AI Service", version="1.0.0")   # không bật CORS: chỉ PHP backend gọi nội bộ
+app = FastAPI(title="Astrapeidia AI Service", version="1.1.0")   # không bật CORS: chỉ PHP backend gọi nội bộ
 
 
 @app.middleware("http")

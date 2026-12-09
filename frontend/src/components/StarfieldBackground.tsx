@@ -74,10 +74,60 @@ export const StarfieldBackground: React.FC = () => {
       });
     };
 
+    // Snowflakes for Day Mode (rơi nhẹ nhàng dưới nền, tuyệt đối không chèn lên khối nội dung)
+    const numSnowflakes = 85;
+    const snowflakes: Array<{
+      x: number;
+      y: number;
+      r: number;
+      speedY: number;
+      drift: number;
+      phase: number;
+      alpha: number;
+    }> = [];
+    for (let i = 0; i < numSnowflakes; i++) {
+      snowflakes.push({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: 1.6 + Math.random() * 3.0,
+        speedY: 0.45 + Math.random() * 0.95,
+        drift: 0.25 + Math.random() * 0.55,
+        phase: Math.random() * Math.PI * 2,
+        alpha: 0.38 + Math.random() * 0.42,
+      });
+    }
+
     let shootingTimer = 0;
 
     const render = () => {
       ctx.clearRect(0, 0, width, height);
+
+      // Chế độ Ban ngày: Hiệu ứng tuyết rơi mềm mại dưới nền (z-0, pointer-events-none)
+      const isDayMode = document.documentElement.getAttribute('data-theme') === 'day';
+      if (isDayMode) {
+        for (const f of snowflakes) {
+          f.phase += 0.015;
+          f.y += f.speedY;
+          f.x += Math.sin(f.phase) * f.drift;
+          if (f.y > height + 8) {
+            f.y = -8;
+            f.x = Math.random() * width;
+          }
+          if (f.x > width + 8) f.x = -8;
+          if (f.x < -8) f.x = width + 8;
+
+          const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 1.6);
+          grad.addColorStop(0, `rgba(255, 255, 255, ${Math.min(0.95, f.alpha + 0.15)})`);
+          grad.addColorStop(0.55, `rgba(186, 230, 253, ${f.alpha * 0.85})`);
+          grad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r * 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        animationFrameId = requestAnimationFrame(render);
+        return;
+      }
 
       // Draw subtle cosmic dust
       const gradient = ctx.createRadialGradient(

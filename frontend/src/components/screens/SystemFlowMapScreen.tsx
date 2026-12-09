@@ -69,7 +69,7 @@ export const SystemFlowMapScreen: React.FC<SystemFlowMapScreenProps> = ({ onNavi
       id: 'student_core',
       title: '2. Luồng Học Sinh: Học Tập & Luyện Đề (Core Student)',
       color: 'border-indigo-500/30 bg-indigo-950/40 text-indigo-300',
-      description: 'Khởi tạo mục tiêu điểm số, học bài giảng GDPT 2018, luyện tập 3 dạng câu chuẩn 764, thu thập sổ lỗi.',
+      description: 'Khởi tạo mục tiêu điểm số, học bài giảng THPT Lớp 12, luyện tập 3 dạng câu chuẩn 764, thu thập sổ lỗi.',
       screenIds: ['onboarding', 'overview-free', 'lessons', 'lesson-detail', 'practice-setup', 'practice-room', 'practice-result'] as ScreenId[]
     },
     {
@@ -105,7 +105,7 @@ export const SystemFlowMapScreen: React.FC<SystemFlowMapScreenProps> = ({ onNavi
   return (
     <div className="space-y-8 pb-16">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-3xl cosmic-card border border-indigo-500/25 relative overflow-hidden box-lift">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-xl cosmic-card border border-indigo-500/25 relative overflow-hidden box-lift">
         <div className="relative z-10">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400 mb-2">
             <Network className="w-4 h-4" />

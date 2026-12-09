@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\Admin\Controllers;
 
+use App\Http\Support\ScholyxJsonResponse;
+use App\Http\Support\ScholyxRequestInput;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Scholyx\Modules\Admin\Services\AdminAccountService;
 use Scholyx\Modules\Admin\Services\InvitationService;
 use Scholyx\Modules\Admin\Services\RbacService;
-use Scholyx\Shared\Http\Request;
-use Scholyx\Shared\Http\Response;
 
 final class AdminController
 {
@@ -19,80 +21,80 @@ final class AdminController
     ) {
     }
 
-    public function listAccounts(Request $req): Response
+    public function listAccounts(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->accountService->list($req->query));
+        return ScholyxJsonResponse::noStore($this->accountService->list($req->query()));
     }
 
-    public function recentAudit(Request $req): Response
+    public function recentAudit(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->accountService->recentAudit());
+        return ScholyxJsonResponse::noStore($this->accountService->recentAudit());
     }
 
-    public function manageAccount(Request $req): Response
+    public function manageAccount(Request $req): JsonResponse
     {
-        return Response::json(
+        return ScholyxJsonResponse::make(
             $this->accountService->manage(
-                $req->actorId(),
-                (string)$req->param('id', ''),
-                (string)$req->param('action', ''),
-                $req->body
+                ScholyxRequestInput::actorId($req),
+                (string)ScholyxRequestInput::route($req, 'id', ''),
+                (string)ScholyxRequestInput::route($req, 'action', ''),
+                ScholyxRequestInput::body($req)
             )
         );
     }
 
-    public function inviteInternal(Request $req): Response
+    public function inviteInternal(Request $req): JsonResponse
     {
-        return Response::json($this->invitationService->inviteInternal($req->actorId(), $req->body));
+        return ScholyxJsonResponse::make($this->invitationService->inviteInternal(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req)));
     }
 
-    public function requestReset(Request $req): Response
+    public function requestReset(Request $req): JsonResponse
     {
-        return Response::json($this->invitationService->requestReset($req->actorId(), (string)$req->param('id', '')));
+        return ScholyxJsonResponse::make($this->invitationService->requestReset(ScholyxRequestInput::actorId($req), (string)ScholyxRequestInput::route($req, 'id', '')));
     }
 
-    public function rbacOverview(Request $req): Response
+    public function rbacOverview(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->rbacService->overview());
+        return ScholyxJsonResponse::noStore($this->rbacService->overview());
     }
 
-    public function rbacEffective(Request $req): Response
+    public function rbacEffective(Request $req): JsonResponse
     {
-        return Response::json($this->rbacService->effectivePermissions((string)$req->param('id', '')));
+        return ScholyxJsonResponse::make($this->rbacService->effectivePermissions((string)ScholyxRequestInput::route($req, 'id', '')));
     }
 
-    public function createRole(Request $req): Response
+    public function createRole(Request $req): JsonResponse
     {
-        return Response::json(
-            $this->rbacService->createRole($req->actorId(), $req->body['id'] ?? null, $req->body['description'] ?? null),
+        return ScholyxJsonResponse::make(
+            $this->rbacService->createRole(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req)['id'] ?? null, ScholyxRequestInput::body($req)['description'] ?? null),
             201
         );
     }
 
-    public function updateRole(Request $req): Response
+    public function updateRole(Request $req): JsonResponse
     {
-        return Response::json(
-            $this->rbacService->updateRole($req->actorId(), (string)$req->param('id', ''), $req->body['description'] ?? null)
+        return ScholyxJsonResponse::make(
+            $this->rbacService->updateRole(ScholyxRequestInput::actorId($req), (string)ScholyxRequestInput::route($req, 'id', ''), ScholyxRequestInput::body($req)['description'] ?? null)
         );
     }
 
-    public function deleteRole(Request $req): Response
+    public function deleteRole(Request $req): JsonResponse
     {
-        return Response::json($this->rbacService->deleteRole($req->actorId(), (string)$req->param('id', '')));
+        return ScholyxJsonResponse::make($this->rbacService->deleteRole(ScholyxRequestInput::actorId($req), (string)ScholyxRequestInput::route($req, 'id', '')));
     }
 
-    public function setPermissions(Request $req): Response
+    public function setPermissions(Request $req): JsonResponse
     {
-        return Response::json(
-            $this->rbacService->setPermissions($req->actorId(), (string)$req->param('id', ''), $req->body['permissions'] ?? null)
+        return ScholyxJsonResponse::make(
+            $this->rbacService->setPermissions(ScholyxRequestInput::actorId($req), (string)ScholyxRequestInput::route($req, 'id', ''), ScholyxRequestInput::body($req)['permissions'] ?? null)
         );
     }
 
-    public function changeAccountRole(Request $req): Response
+    public function changeAccountRole(Request $req): JsonResponse
     {
-        $accountId = $req->param('id') ?? ($req->body['accountId'] ?? null);
-        $role = $req->body['role'] ?? ($req->body['roleId'] ?? null);
-        $mode = $req->body['mode'] ?? ($req->body['action'] ?? null);
-        return Response::json($this->rbacService->changeAssignment($req->actorId(), $accountId, $role, $mode));
+        $accountId = ScholyxRequestInput::route($req, 'id') ?? (ScholyxRequestInput::body($req)['accountId'] ?? null);
+        $role = ScholyxRequestInput::body($req)['role'] ?? (ScholyxRequestInput::body($req)['roleId'] ?? null);
+        $mode = ScholyxRequestInput::body($req)['mode'] ?? (ScholyxRequestInput::body($req)['action'] ?? null);
+        return ScholyxJsonResponse::make($this->rbacService->changeAssignment(ScholyxRequestInput::actorId($req), $accountId, $role, $mode));
     }
 }

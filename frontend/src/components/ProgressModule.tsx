@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { learningApi } from '../services/learningApi';
+import { loadUserPlacement, type PlacementSubjectResult } from '../services/studyPreferencesStore';
+import { PlacementAssessmentPanel } from './learning/PlacementAssessmentPanel';
 
 interface ProgressModuleProps {
   focusRoadmapOnly?: boolean;
@@ -47,15 +49,31 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
     weakTopics,
     weeklyPlan,
     subjects,
+    questions,
+    updateProfile,
     toggleTaskCompletion,
     updateStudyHours,
   } = useApp();
+
+  const [placementState, setPlacementState] = useState(() => loadUserPlacement(currentUser.id));
+  const [showPlacementModal, setShowPlacementModal] = useState(false);
+
+  useEffect(() => {
+    setPlacementState(loadUserPlacement(currentUser.id));
+  }, [currentUser.id]);
 
   const [hoursInput, setHoursInput] = useState<number>(currentUser.studyHoursPerDay);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [dashboardData, setDashboardData] = useState<any | null>(null);
   const [analyticsData, setAnalyticsData] = useState<any | null>(null);
+  const [serverRoadmap, setServerRoadmap] = useState<{
+    profile: any;
+    roadmap: any;
+    stages: any[];
+    tasks: any[];
+  } | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const [generatingRoadmap, setGeneratingRoadmap] = useState<boolean>(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -66,16 +84,25 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
     if (currentUser.id === 'guest') {
       setDashboardData(null);
       setAnalyticsData(null);
+      setServerRoadmap(null);
       return;
     }
     setLoading(true);
     try {
-      const [dash, ana] = await Promise.all([
+      const [dash, ana, rm] = await Promise.all([
         learningApi.getProgressDashboard(),
         learningApi.getAnalytics(),
+        learningApi.getRoadmap().catch(() => null),
       ]);
       setDashboardData(dash);
       setAnalyticsData(ana);
+      if (rm) {
+        setServerRoadmap(rm);
+        const mins = Number(rm.profile?.so_phut_hoc_moi_ngay ?? 0);
+        if (mins > 0) {
+          setHoursInput(Math.round((mins / 60) * 2) / 2);
+        }
+      }
     } catch (err) {
       console.warn('Could not load progress dashboard from server:', err);
     } finally {
@@ -144,9 +171,37 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
     ? overview.subjectBreakdown
     : [];
 
+  const handleGenerateRoadmap = async (customHours?: number) => {
+    const hrs = customHours ?? hoursInput;
+    updateStudyHours(hrs);
+    showToast(`Đã cập nhật lộ trình mới theo ${hrs} giờ học/ngày (< 1s)!`);
+    if (currentUser.id !== 'guest') {
+      void learningApi.generateRoadmap({ dailyStudyMinutes: Math.max(30, Math.round(hrs * 60)), allowAiPersonalization: true }).then((rm) => { if (rm) setServerRoadmap(rm); }).catch(() => {});
+    }
+  };
+
   const handleSaveHours = () => {
-    updateStudyHours(hoursInput);
-    showToast(`Đã cập nhật mục tiêu ${hoursInput} giờ học/ngày! Lộ trình Astrapeidia sẽ tự động phân bổ lại.`);
+    void handleGenerateRoadmap(hoursInput);
+  };
+
+  const handleToggleServerTask = async (task: any) => {
+    const nextStatus = task.trang_thai === 'hoan_thanh' ? 'chua_lam' : 'hoan_thanh';
+    try {
+      await learningApi.updateRoadmapTaskStatus(task.ma_nhiem_vu, nextStatus);
+      setServerRoadmap(prev =>
+        prev
+          ? {
+              ...prev,
+              tasks: prev.tasks.map((t: any) =>
+                t.ma_nhiem_vu === task.ma_nhiem_vu ? { ...t, trang_thai: nextStatus } : t
+              ),
+            }
+          : prev
+      );
+    } catch (err) {
+      console.warn('Failed to update roadmap task status:', err);
+      showToast('Không thể cập nhật trạng thái nhiệm vụ lúc này.');
+    }
   };
 
   const handleExportPDF = () => {
@@ -226,7 +281,7 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
           <div className="p-4 rounded-2xl cosmic-card border border-white/5">
             <div className="text-xs text-slate-400 mb-1">Bài Học Đã Hoàn Thành</div>
             <div className="text-2xl sm:text-3xl font-black text-indigo-400 font-space">{lessonsCompletedCount}</div>
-            <div className="text-[10px] text-slate-500 mt-1">Chuẩn GDPT 2018</div>
+            <div className="text-[10px] text-slate-500 mt-1">Chương trình lớp 12</div>
           </div>
 
           <div className="p-4 rounded-2xl cosmic-card border border-white/5">
@@ -452,13 +507,69 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
 
         {/* Personalized Adaptive Roadmap (FR-PERS-04, 06) */}
         <div className="p-6 rounded-2xl cosmic-card border border-white/5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-bold text-base text-white flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-purple-400" />
-              Lộ Trình Tuần Cá Nhân Hóa (Tuần {weeklyPlan.weekNumber})
-            </h3>
-            <span className="text-xs text-cyan-300 font-semibold">{weeklyPlan.startDate} - {weeklyPlan.endDate}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-base text-white flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-purple-400" />
+                {serverRoadmap?.roadmap
+                  ? `Lộ Trình Cá Nhân Hóa (Phiên bản v${serverRoadmap.roadmap.phien_ban})`
+                  : `Lộ Trình Tuần Cá Nhân Hóa (Tuần ${weeklyPlan.weekNumber})`}
+              </h3>
+              <span className="text-[11px] text-cyan-300 font-semibold">
+                {serverRoadmap?.roadmap
+                  ? `${serverRoadmap.roadmap.ngay_bat_dau} - ${serverRoadmap.roadmap.ngay_ket_thuc}`
+                  : `${weeklyPlan.startDate} - ${weeklyPlan.endDate}`}
+              </span>
+            </div>
+            <button
+              onClick={() => void handleGenerateRoadmap()}
+              disabled={generatingRoadmap}
+              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white font-bold text-[11px] flex items-center gap-1.5 transition disabled:opacity-50"
+            >
+              {generatingRoadmap ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>{serverRoadmap?.roadmap ? 'AI Làm Mới Lộ Trình' : 'Tạo Lộ Trình AI'}</span>
+            </button>
           </div>
+
+          {/* AI Roadmap Diagnosis & Summary */}
+          {serverRoadmap?.roadmap && (
+            <div className="p-3.5 rounded-xl bg-indigo-950/40 border border-indigo-500/30 text-xs space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-cyan-300 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                  Phân Tích & Nhận Xét Lộ Trình AI
+                </span>
+                {serverRoadmap.roadmap.canh_bao_thieu_thoi_gian && (
+                  <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
+                    Quỹ thời gian eo hẹp — nên tăng giờ/ngày
+                  </span>
+                )}
+              </div>
+              <p className="text-slate-200 leading-relaxed whitespace-pre-line">
+                {serverRoadmap.roadmap.danh_gia_diem_yeu?.aiSummary || serverRoadmap.roadmap.ghi_chu}
+              </p>
+              {Array.isArray(serverRoadmap.stages) && serverRoadmap.stages.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {serverRoadmap.stages.map((st: any) => (
+                    <span
+                      key={st.ma_chang}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] border ${
+                        st.trang_thai === 'dang_hoc'
+                          ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200 font-semibold'
+                          : 'bg-white/5 border-white/10 text-slate-400'
+                      }`}
+                    >
+                      Chặng {st.thu_tu}: {st.muc_tieu_can_dat}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Daily Study Hours Slider (FR-PERS-06) */}
           <div className="p-3.5 rounded-xl bg-[#090d20] border border-white/5 space-y-2">
@@ -480,7 +591,8 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
               />
               <button
                 onClick={handleSaveHours}
-                className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg whitespace-nowrap transition"
+                disabled={generatingRoadmap}
+                className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg whitespace-nowrap transition disabled:opacity-50"
               >
                 Cập nhật
               </button>
@@ -489,39 +601,162 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
 
           {/* Task list with checkboxes */}
           <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-            {weeklyPlan.tasks.map(task => (
-              <div
-                key={task.id}
-                onClick={() => toggleTaskCompletion(task.id)}
-                className={`p-3 rounded-xl cursor-pointer border transition flex items-start gap-3 ${
-                  task.completed
-                    ? 'bg-emerald-950/20 border-emerald-500/30 opacity-70'
-                    : 'bg-[#090d20] border-white/5 hover:border-indigo-500/30'
-                }`}
-              >
-                <CheckCircle2
-                  className={`w-4 h-4 mt-0.5 transition ${
-                    task.completed ? 'text-emerald-400' : 'text-slate-500'
-                  }`}
-                />
-                <div className="flex-1">
-                  <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span className="font-bold uppercase text-cyan-400">{task.dayOfWeek} ({task.dateStr})</span>
-                    <span>{task.durationMinutes} phút</span>
-                  </div>
-                  <p
-                    className={`text-xs mt-0.5 leading-snug ${
-                      task.completed ? 'line-through text-slate-400' : 'text-slate-200'
+            {currentUser.id !== 'guest' &&
+            Array.isArray(serverRoadmap?.tasks) &&
+            serverRoadmap.tasks.length > 0 ? (
+              serverRoadmap.tasks.map((task: any) => {
+                const isDone = task.trang_thai === 'hoan_thanh';
+                return (
+                  <div
+                    key={task.ma_nhiem_vu}
+                    onClick={() => void handleToggleServerTask(task)}
+                    className={`p-3 rounded-xl cursor-pointer border transition flex items-start gap-3 ${
+                      isDone
+                        ? 'bg-emerald-950/20 border-emerald-500/30 opacity-70'
+                        : 'bg-[#090d20] border-white/5 hover:border-indigo-500/30'
                     }`}
                   >
-                    {task.title}
-                  </p>
+                    <CheckCircle2
+                      className={`w-4 h-4 mt-0.5 transition ${
+                        isDone ? 'text-emerald-400' : 'text-slate-500'
+                      }`}
+                    />
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                        <span className="font-bold uppercase text-cyan-400">
+                          Tuần {task.tuan} ({task.ngay_hoc}) · {task.ma_mon}
+                        </span>
+                        <span>{task.so_phut_du_kien} phút</span>
+                      </div>
+                      <p
+                        className={`text-xs mt-0.5 leading-snug font-medium ${
+                          isDone ? 'line-through text-slate-400' : 'text-slate-200'
+                        }`}
+                      >
+                        {task.ten_chu_de}
+                      </p>
+                      {task.ly_do_de_xuat && (
+                        <p className="text-[10px] text-slate-400 mt-0.5">{task.ly_do_de_xuat}</p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              weeklyPlan.tasks.map(task => (
+                <div
+                  key={task.id}
+                  onClick={() => toggleTaskCompletion(task.id)}
+                  className={`p-3 rounded-xl cursor-pointer border transition flex items-start gap-3 ${
+                    task.completed
+                      ? 'bg-emerald-950/20 border-emerald-500/30 opacity-70'
+                      : 'bg-[#090d20] border-white/5 hover:border-indigo-500/30'
+                  }`}
+                >
+                  <CheckCircle2
+                    className={`w-4 h-4 mt-0.5 transition ${
+                      task.completed ? 'text-emerald-400' : 'text-slate-500'
+                    }`}
+                  />
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span className="font-bold uppercase text-cyan-400">{task.dayOfWeek} ({task.dateStr})</span>
+                      <span>{task.durationMinutes} phút</span>
+                    </div>
+                    <p
+                      className={`text-xs mt-0.5 leading-snug ${
+                        task.completed ? 'line-through text-slate-400' : 'text-slate-200'
+                      }`}
+                    >
+                      {task.title}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       </div>
+
+      {/* Khối Đánh giá năng lực 10 câu & Lộ trình AI theo từng môn (thêm môn mới bất kỳ lúc nào) */}
+      <div className="p-5 rounded-xl cosmic-card border border-indigo-500/30 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold uppercase text-cyan-400 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4" />
+              <span>Lộ trình AI theo bài kiểm tra năng lực 10 câu</span>
+            </div>
+            <h3 className="text-base sm:text-lg font-bold text-white mt-0.5">
+              Đánh Giá Đầu Vào & Mở Rộng Môn Học Mới
+            </h3>
+            <p className="text-xs text-slate-400">
+              Mỗi môn học đều có bài kiểm tra 10 câu (Dễ → Khó) làm dữ liệu để AI xây dựng lộ trình riêng cho bạn.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPlacementModal(true)}
+            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs flex items-center gap-2 shadow-md shrink-0"
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>+ Thêm môn / Làm bài kiểm tra 10 câu</span>
+          </button>
+        </div>
+
+        {Object.keys(placementState.subjects).length === 0 ? (
+          <div className="p-4 rounded-xl bg-[#090d20] border border-dashed border-white/15 text-xs text-slate-300">
+            Bạn chưa làm bài kiểm tra đầu vào môn nào. Hãy bấm <strong>"+ Thêm môn / Làm bài kiểm tra 10 câu"</strong> để AI phân tích trình độ và sinh lộ trình học tập cá nhân hóa!
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {Object.values(placementState.subjects).map((item: PlacementSubjectResult) => (
+              <div key={item.subjectId} className="p-4 rounded-xl bg-[#090d20] border border-white/10 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-white text-sm">{item.subjectName}</div>
+                  <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 font-mono font-bold">
+                    {item.score10}/10 ({item.correctCount}/{item.totalQuestions})
+                  </span>
+                </div>
+                <p className="text-slate-300 leading-relaxed">{item.aiRoadmapSummary}</p>
+                <ul className="space-y-1.5 pt-1 border-t border-white/5">
+                  {item.recommendedSteps.map((st, idx) => (
+                    <li key={idx} className="flex items-start gap-1.5 text-slate-300">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
+                      <span>{st}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {showPlacementModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="w-full max-w-3xl my-auto p-6 rounded-xl cosmic-card border border-indigo-500/40 max-h-[92vh] overflow-y-auto">
+            <PlacementAssessmentPanel
+              userId={currentUser.id}
+              subjects={subjects}
+              allQuestions={questions}
+              onCompleted={(res) => {
+                setPlacementState(loadUserPlacement(currentUser.id));
+                if (!currentUser.targetSubjects?.includes(res.subjectId)) {
+                  updateProfile({
+                    targetSubjects: [...(currentUser.targetSubjects || []), res.subjectId],
+                    targetScores: {
+                      ...(currentUser.targetScores || {}),
+                      [res.subjectId]: Math.min(10, Math.max(8, Number((res.score10 + 1.5).toFixed(1)))),
+                    },
+                  });
+                }
+                showToast(`AI đã cập nhật lộ trình mới cho môn ${res.subjectName}!`);
+              }}
+              onClose={() => setShowPlacementModal(false)}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

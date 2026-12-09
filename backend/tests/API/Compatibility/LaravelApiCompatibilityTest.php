@@ -44,6 +44,7 @@ final class LaravelApiCompatibilityTest extends TestCaseHelper
     public function testPaymentWebhookSignatureIdempotencyAmountAndPreActivation(): void
     {
         $student = $this->createAuthenticatedUser(['student']);
+        $originalSecret = config('services.payment.payos.checksum_key');
 
         try {
             // 1. Fetch available PRE plans
@@ -59,7 +60,8 @@ final class LaravelApiCompatibilityTest extends TestCaseHelper
             self::assertSame(201, $txRes['status']);
             $txId = (string)$txRes['body']['transaction']['id'];
 
-            $secret = 'scholyx-dev-webhook-secret-key-2026';
+            $secret = bin2hex(random_bytes(32));
+            config(['services.payment.payos.checksum_key' => $secret]);
 
             // 3. Invalid signature must be rejected with 403
             $badPayload = [
@@ -143,10 +145,64 @@ final class LaravelApiCompatibilityTest extends TestCaseHelper
             ]);
             self::assertSame(200, $dupRes['status']);
             self::assertTrue($dupRes['body']['idempotentReplay']);
+
+            $pdo = DatabaseConnection::getInstance();
+            $subscriptions = $pdo->prepare('SELECT ngay_bat_dau, ngay_het_han FROM dang_ky_pre WHERE ma_tai_khoan=:id ORDER BY ngay_bat_dau');
+            $subscriptions->execute([':id' => $student['accountId']]);
+            $firstWindow = $subscriptions->fetchAll();
+            self::assertCount(1, $firstWindow);
+
+            $renewal = $this->request('POST', '/api/pre/transactions', [], ['planId' => $planId], [], $student['cookies']);
+            self::assertSame(201, $renewal['status']);
+            $renewalId = $renewal['body']['transaction']['id'];
+            $renewalPayload = ['eventId' => 'EVT_RENEW_' . bin2hex(random_bytes(8)), 'transactionId' => $renewalId,
+                'amountVnd' => $expectedAmount, 'status' => 'paid', 'timestamp' => time()];
+            $renewalSig = PaymentWebhookService::computeSignature(json_encode($renewalPayload, JSON_UNESCAPED_UNICODE), $secret);
+            $renewed = $this->request('POST', '/api/payments/webhooks/payos', [], $renewalPayload, ['x-webhook-signature' => $renewalSig]);
+            self::assertSame(200, $renewed['status'], $renewed['rawBody']);
+            $subscriptions->execute([':id' => $student['accountId']]);
+            $windows = $subscriptions->fetchAll();
+            self::assertCount(2, $windows);
+            self::assertSame($firstWindow[0]['ngay_het_han'], $windows[1]['ngay_bat_dau']);
+            $txKind = $pdo->prepare('SELECT loai_giao_dich FROM giao_dich WHERE id=:id');
+            $txKind->execute([':id' => $renewalId]);
+            self::assertSame('gia_han', $txKind->fetchColumn());
         } finally {
+            config(['services.payment.payos.checksum_key' => $originalSecret]);
             $pdo = DatabaseConnection::getInstance();
             $pdo->prepare('DELETE FROM dang_ky_pre WHERE ma_tai_khoan = CAST(:id AS uuid)')->execute([':id' => $student['accountId']]);
             $this->cleanupTestAccount($student['accountId']);
+        }
+    }
+
+    public function testLessonProgressPersistsAndIsScopedToTheStudent(): void
+    {
+        $student = $this->createAuthenticatedUser(['student']);
+        $other = $this->createAuthenticatedUser(['student']);
+        try {
+            $list = $this->request('GET', '/api/lessons', [], null, [], $student['cookies']);
+            self::assertSame(200, $list['status']);
+            self::assertNotEmpty($list['body']['items']);
+            $lessonId = $list['body']['items'][0]['ma_bai_giang'];
+            $progress = $this->request('PATCH', "/api/lessons/{$lessonId}/progress", [],
+                ['progressPercent' => 42, 'note' => 'Ghi chú kiểm thử'], [], $student['cookies']);
+            self::assertSame(200, $progress['status'], $progress['rawBody']);
+            $booleanRejected = $this->request('PATCH', "/api/lessons/{$lessonId}/progress", [],
+                ['completed' => '1'], [], $student['cookies']);
+            self::assertSame(400, $booleanRejected['status']);
+            self::assertSame('Trạng thái hoàn thành không hợp lệ', $booleanRejected['body']['error']);
+            $booleanAccepted = $this->request('PATCH', "/api/lessons/{$lessonId}/progress", [],
+                ['completed' => false, 'favorite' => true], [], $student['cookies']);
+            self::assertSame(200, $booleanAccepted['status']);
+            $mine = $this->request('GET', '/api/lessons/progress/me', [], null, [], $student['cookies']);
+            self::assertSame(200, $mine['status']);
+            self::assertContains($lessonId, array_column($mine['body']['items'], 'ma_bai_giang'));
+            $theirs = $this->request('GET', '/api/lessons/progress/me', [], null, [], $other['cookies']);
+            self::assertSame(200, $theirs['status']);
+            self::assertSame([], $theirs['body']['items']);
+        } finally {
+            $this->cleanupTestAccount($student['accountId']);
+            $this->cleanupTestAccount($other['accountId']);
         }
     }
 

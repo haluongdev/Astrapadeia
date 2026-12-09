@@ -4,42 +4,33 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Scholyx\Modules\Attempt\Controllers\AttemptController;
 
 final class AttemptApiController
 {
-    public function __construct(private readonly AttemptController $controller = new AttemptController())
+    public function __construct(private readonly AttemptController $controller)
     {
     }
 
-    public function myAttempts(Request $request): Response
+    public function myAttempts(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->myAttempts(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->myAttempts($request);
     }
 
-    public function detail(Request $request): Response
+    public function detail(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->detail(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->detail($request);
     }
 
-    public function saveAnswers(Request $request): Response
+    public function saveAnswers(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->saveAnswers(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->saveAnswers($request);
     }
 
-    public function submit(Request $request): Response
+    public function submit(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->submit(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->submit($request);
     }
 }

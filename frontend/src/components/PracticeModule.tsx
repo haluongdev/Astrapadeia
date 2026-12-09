@@ -25,6 +25,9 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Question, CognitiveLevel, QuestionType, UserExamAnswer, ExamSubmission } from '../types';
+import { RichLessonContent } from './common/RichLessonContent';
+import { SubjectQuestionIllustration } from './common/SubjectQuestionIllustration';
+import { assemblePractice7030FromQTND } from '../services/questionPoolService';
 import {
   learningApi,
   type ApiSubject,
@@ -128,6 +131,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 }) => {
   const {
     subjects: contextSubjects,
+    questions: contextQuestions,
     currentUser,
     submitExamOrPractice,
     submitFeedback,
@@ -436,12 +440,43 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     setIsStartingSession(true);
     try {
       const isRetry = Boolean(overrideParams?.retryMistakes);
+      const targetSubjectCode = overrideParams?.subjectId ?? selectedSubjectCode;
+      const uiSubId = SUBJECT_CODE_TO_UI[targetSubjectCode] || targetSubjectCode.toLowerCase();
+      const targetCount = overrideParams?.questionIds?.length ?? Math.max(5, questionCount);
+
+      // Lắp ghép siêu nhanh (< 50ms) từ kho đề QTND chuẩn tỷ lệ 70% bài giảng + 30% mở rộng
+      const qtndSet = assemblePractice7030FromQTND(uiSubId, targetCount, contextQuestions);
+      if (qtndSet.items.length > 0) {
+        const localAttemptId = `local-prac-${Date.now()}`;
+        setActiveAttemptId(localAttemptId);
+        setActivePracticeMeta({
+          ma_bai_luyen: localAttemptId,
+          ten_bai: `Luyện tập 70/30 — ${contextSubjects.find(s => s.id === uiSubId)?.name || uiSubId} (${qtndSet.lessonCount} bài giảng + ${qtndSet.extendedCount} mở rộng)`,
+        } as any);
+        setSessionQuestions(qtndSet.items);
+        setCurrentIndex(0);
+        setUserAnswers({});
+        pendingAnswersRef.current = {};
+        setSecondsElapsed(0);
+        setIsSubmitted(false);
+        setSubmissionResult(null);
+        setServerResultDetail(null);
+        setIsSessionActive(true);
+        setSaveStatus('saved');
+        setLastSavedAt(new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        if (activeScreenId !== 'practice-room') {
+          navigateTo('practice-room');
+        }
+        showToast(`Đã tạo nhanh ${qtndSet.items.length} câu từ kho đề QTND (${qtndSet.lessonCount} bài giảng / ${qtndSet.extendedCount} mở rộng).`);
+        return;
+      }
+
       const res = await learningApi.startPracticeSession({
-        subjectId: overrideParams?.subjectId ?? selectedSubjectCode,
+        subjectId: targetSubjectCode,
         topicId: !isRetry && selectedTopicId !== 'all' ? selectedTopicId : undefined,
         level: !isRetry ? selectedLevelFilter : 'hon_hop',
         format: !isRetry ? selectedFormatFilter : 'hon_hop',
-        questionCount: overrideParams?.questionIds?.length ?? Math.max(1, questionCount),
+        questionCount: targetCount,
         studyMode: isStudyMode,
         retryMistakes: isRetry,
         questionIds: overrideParams?.questionIds,
@@ -636,6 +671,70 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     }
 
     try {
+      // Chấm điểm tức thì (< 50ms) cho phiên luyện tập lấy từ kho đề QTND local
+      if (activeAttemptId.startsWith('local-prac-')) {
+        let correctCount = 0;
+        let wrongCount = 0;
+        let unansweredCount = 0;
+        const topicBreakdownSimple: Record<string, { total: number; correct: number }> = {};
+
+        for (const q of sessionQuestions) {
+          const ans = userAnswers[q.id];
+          const topic = q.topic || 'Chuyên đề lớp 12';
+          if (!topicBreakdownSimple[topic]) topicBreakdownSimple[topic] = { total: 0, correct: 0 };
+          topicBreakdownSimple[topic].total += 1;
+
+          const answered = isQuestionAnswered(q, ans);
+          if (!answered) {
+            unansweredCount += 1;
+            continue;
+          }
+          let isRight = false;
+          if (q.type === 'choice') {
+            isRight = ans?.selectedOptionIndex === q.correctOptionIndex;
+          } else if (q.type === 'short_answer') {
+            isRight =
+              String(ans?.shortAnswerText || '').trim().replace(',', '.') ===
+              String(q.shortAnswerKey || '').trim().replace(',', '.');
+          } else if (q.type === 'true_false' && q.propositions) {
+            isRight = q.propositions.every(p => Boolean(ans?.selectedPropositions?.[p.id]) === p.isCorrect);
+          }
+          if (isRight) {
+            correctCount += 1;
+            topicBreakdownSimple[topic].correct += 1;
+          } else {
+            wrongCount += 1;
+          }
+        }
+
+        const total = Math.max(1, sessionQuestions.length);
+        const score = Number(((correctCount / total) * 10).toFixed(2));
+        const uiSubjectId = SUBJECT_CODE_TO_UI[selectedSubjectCode] || selectedSubjectCode.toLowerCase();
+        const sub: ExamSubmission = {
+          id: activeAttemptId,
+          examId: activeAttemptId,
+          examTitle: activePracticeMeta?.ten_bai || `Luyện tập ${uiSubjectId}`,
+          subjectId: uiSubjectId,
+          userId: currentUser.id,
+          startedAt: new Date(Date.now() - secondsElapsed * 1000).toISOString(),
+          submittedAt: new Date().toISOString(),
+          durationSeconds: secondsElapsed,
+          score,
+          maxScore: 10,
+          correctCount,
+          wrongCount,
+          unansweredCount,
+          answers: userAnswers,
+          partScores: { p1: score, p2: 0, p3: 0 },
+          topicBreakdown: topicBreakdownSimple,
+        };
+        submitExamOrPractice(sub);
+        setSubmissionResult(sub);
+        setIsSubmitted(true);
+        setShowSubmitModal(false);
+        return;
+      }
+
       const payload: Record<string, SubmittedAnswerPayload> = {};
       for (const [qId, ans] of Object.entries(userAnswers)) {
         payload[qId] = {
@@ -1063,7 +1162,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
             {/* 1. Subject Selector (from PostgreSQL mon_hoc) */}
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-300">1. Chọn Môn Học (Ngân hàng câu hỏi chuẩn GDPT 2018):</label>
+              <label className="text-xs font-semibold text-slate-300">1. Chọn Môn Học (Ngân hàng câu hỏi chương trình lớp 12):</label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {(dbSubjects.length > 0
                   ? dbSubjects.map(s => ({ code: s.ma_mon, name: s.ten_mon }))
@@ -1552,7 +1651,15 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                     </div>
                   </div>
 
-                  <p className="text-sm text-slate-100 font-medium whitespace-pre-line">{q.content}</p>
+                  <div className="text-sm text-slate-100 font-medium">
+                    <RichLessonContent content={q.content} />
+                  </div>
+                  <SubjectQuestionIllustration
+                    subjectId={q.subjectId}
+                    content={q.content}
+                    topic={q.topic}
+                    imageUrl={q.imageUrl}
+                  />
 
                   {/* 1. Multiple Choice Review */}
                   {q.type === 'choice' && q.options && (
@@ -1572,8 +1679,9 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                                 : 'bg-[#0a0e22] border-white/5 text-slate-300'
                             }`}
                           >
-                            <span>
-                              <strong>{letter}.</strong> {opt}
+                            <span className="flex items-start gap-1.5 min-w-0">
+                              <strong className="shrink-0">{letter}.</strong>
+                              <RichLessonContent content={opt} />
                             </span>
                             {isCorrectOpt && <span className="text-[10px] text-emerald-300 font-bold">Đáp án đúng</span>}
                             {!isCorrectOpt && isUserChoice && (
@@ -1658,7 +1766,9 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                           <span>Hỏi thêm AI</span>
                         </button>
                       </div>
-                      <p className="text-slate-300 whitespace-pre-line leading-relaxed">{q.explanation}</p>
+                      <div className="text-slate-300 leading-relaxed">
+                        <RichLessonContent content={q.explanation} />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1750,9 +1860,15 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                 </div>
 
                 {/* Question Body */}
-                <div className="text-base text-slate-100 font-medium leading-relaxed whitespace-pre-line">
-                  {currentQ.content}
+                <div className="text-base text-slate-100 font-medium leading-relaxed">
+                  <RichLessonContent content={currentQ.content} />
                 </div>
+                <SubjectQuestionIllustration
+                  subjectId={currentQ.subjectId}
+                  content={currentQ.content}
+                  topic={currentQ.topic}
+                  imageUrl={currentQ.imageUrl}
+                />
 
                 {/* Question Type 1: 4 Options Choice */}
                 {currentQ.type === 'choice' && currentQ.options && (
@@ -1778,7 +1894,9 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                           >
                             {['A', 'B', 'C', 'D'][idx]}
                           </div>
-                          <span className="flex-1">{opt}</span>
+                          <div className="flex-1 min-w-0">
+                            <RichLessonContent content={opt} />
+                          </div>
                         </div>
                       );
                     })}

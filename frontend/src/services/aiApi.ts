@@ -1,9 +1,10 @@
-/** Trợ lý AI, Vector RAG & AI Sinh Câu Hỏi Nháp — /api/ai/* */
+/** Trợ lý AI, Vector RAG, Giải thích lỗi sai & AI Sinh Câu Hỏi / Đề Thi — /api/ai/* */
 import { createScopedClient } from './http/apiClient';
 
 export interface AIStatusResponse {
   enabled: boolean;
   provider: string;
+  model?: string;
   providerConfigured: boolean;
   pythonAiConfigured?: boolean;
   pythonAiReachable?: boolean;
@@ -26,6 +27,13 @@ export interface AICitationItem {
   trich_doan?: string;
 }
 
+export interface ExternalSourceCitation {
+  title: string;
+  url: string;
+  domain: string;
+  sourceTier: 'internal_rag' | 'official_edu' | 'external_general';
+}
+
 export interface AIChatResponse {
   sessionId: string;
   userMessageId: number;
@@ -33,6 +41,9 @@ export interface AIChatResponse {
   reply: string;
   sources: string[];
   citations?: AICitationItem[];
+  externalSources?: ExternalSourceCitation[];
+  sourceTier?: 'internal_rag' | 'official_edu' | 'external_general';
+  accuracyWarning?: string | null;
   rewrittenQuery?: string | null;
   confidenceScore?: number | null;
   grounded?: boolean;
@@ -84,10 +95,28 @@ const ai = createScopedClient('/api/ai');
 export const aiApi = {
   status: () => ai.get<AIStatusResponse>('/status'),
   history: () => ai.get<{ items: any[]; quota: AIStatusResponse['quota'] }>('/history'),
-  chat: (body: { message: string; sessionId?: string; questionId?: string; subjectId?: string; isExamMode?: boolean }) =>
-    ai.post<AIChatResponse>('/chat', body),
+  chat: (body: {
+    message: string;
+    sessionId?: string;
+    questionId?: string;
+    subjectId?: string;
+    isExamMode?: boolean;
+    imageBase64?: string;
+    imageMime?: string;
+    audioBase64?: string;
+    audioMime?: string;
+    allowExternal?: boolean;
+  }) => ai.post<AIChatResponse>('/chat', body),
   feedback: (messageId: number, body: { helpful?: boolean; reportReason?: string }) =>
     ai.post<{ ok: boolean }>(`/messages/${messageId}/feedback`, body),
+  explainMistake: (body: {
+    questionId?: string;
+    questionContent?: string;
+    studentAnswer?: string;
+    correctAnswer?: string;
+    officialExplanation?: string;
+  }) =>
+    ai.post<{ explanation: string; mode: string; quota?: AIStatusResponse['quota'] }>('/explain-mistake', body),
 
   // QTND RAG Management & Indexing
   listRagDocuments: () => ai.get<{ items: ServerRagDocument[] }>('/rag/documents'),
@@ -109,7 +138,7 @@ export const aiApi = {
       {}
     ),
 
-  // QTND AI Draft Question Generation & Approval
+  // QTND AI Draft Question Generation, Approval & Exam Matrix Assembly
   generateDraftQuestions: (body: {
     ma_tai_lieu: string;
     so_cau: number;
@@ -130,4 +159,52 @@ export const aiApi = {
     ai.post<{ question: AIDraftQuestion }>(`/quiz/drafts/${encodeURIComponent(questionId)}/approve`, {}),
   rejectDraftQuestion: (questionId: string) =>
     ai.delete<{ ok: boolean }>(`/quiz/drafts/${encodeURIComponent(questionId)}`),
+  generateExamMatrix: (body: {
+    subjectId: string;
+    title: string;
+    loai_de?: 'kiem_tra_dau_vao' | 'luyen_de' | 'thi_thu' | 'chuyen_de';
+    thoi_gian_phut?: number;
+    mcqCount?: number;
+    trueFalseCount?: number;
+    shortAnswerCount?: number;
+  }) =>
+    ai.post<{
+      exam: {
+        ma_de: string;
+        ma_mon: string;
+        tieu_de: string;
+        loai_de: string;
+        thoi_gian_phut: number;
+        trang_thai: string;
+        questionCount: number;
+      };
+      requestedTotal: number;
+      matchedTotal: number;
+      requiresApproval: boolean;
+    }>('/exam/generate-matrix', body),
+
+  // QTV AI Provider & API Key Config
+  getConfig: () =>
+    ai.get<{
+      provider: string;
+      model: string;
+      configured: boolean;
+      maskedKey: string;
+      source: string;
+      pythonAiConfigured: boolean;
+      pythonAiReachable: boolean;
+    }>('/config'),
+  updateConfig: (body: { provider: 'gemini' | 'openai'; model: string; apiKey?: string }) =>
+    ai.put<{
+      provider: string;
+      model: string;
+      configured: boolean;
+      maskedKey: string;
+      source: string;
+    }>('/config', body),
+  testConfig: (body?: { provider?: string; model?: string; apiKey?: string }) =>
+    ai.post<{ ok: boolean; provider?: string; model?: string; reply?: string; message: string }>(
+      '/config/test',
+      body || {}
+    ),
 };

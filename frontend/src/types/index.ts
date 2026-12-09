@@ -1,5 +1,5 @@
 /**
- * Scholyx - Types definition following ISO/IEC/IEEE 29148 SRS
+ * Astrapeidia - Định nghĩa kiểu dữ liệu hệ thống học tập & ôn thi THPT
  */
 
 export type UserRole = 'guest' | 'student' | 'qtnd' | 'qtv';
@@ -97,6 +97,39 @@ export interface Chapter {
   title: string;
   order: number;
   description: string;
+  playlistUrl?: string;
+  videoChannel?: string;
+}
+
+export interface LessonKeyPointImage {
+  url: string;
+  caption: string;
+  sourceName: string;
+  sourceUrl: string;
+}
+
+export interface LessonKeyPoint {
+  id: string;
+  order: number;
+  title: string;
+  category: 'khai_niem' | 'cong_thuc' | 'phuong_phap' | 'vi_du' | 'luu_y';
+  content: string; // Markdown + LaTeX chi tiết
+  formulas?: string[];
+  videoTimestampSec?: number;
+  image?: LessonKeyPointImage;
+}
+
+export interface LessonComment {
+  id: string;
+  lessonId: string;
+  userId: string;
+  userName: string;
+  userRole: UserRole;
+  userAvatar?: string;
+  content: string;
+  createdAt: string;
+  likes: number;
+  parentId?: string | null;
 }
 
 export interface Lesson {
@@ -111,7 +144,13 @@ export interface Lesson {
   order: number;
   summary: string;
   keyFormulas?: string[];
+  keyPoints?: LessonKeyPoint[];
   videoUrl?: string;
+  videoWatchUrl?: string;
+  playlistUrl?: string;
+  videoChannel?: string;
+  videoTitle?: string;
+  sourceDocument?: string;
   createdAt: string;
 }
 
@@ -126,10 +165,12 @@ export interface Question {
   subjectId: string;
   grade: 10 | 11 | 12;
   chapterId: string;
+  lessonId?: string | null; // Gắn trực tiếp với bài giảng (phục vụ tỷ lệ 70% bài giảng / 30% mở rộng)
+  sourceType?: 'lesson' | 'extended' | 'past_exam';
   topic: string;
   type: QuestionType;
   level: CognitiveLevel;
-  content: string; // De bai
+  content: string; // Đề bài
   options?: string[]; // Cho choice (A, B, C, D)
   correctOptionIndex?: number; // 0, 1, 2, 3
   propositions?: TrueFalseProposition[]; // Cho true_false (4 ý a, b, c, d)
@@ -257,14 +298,36 @@ export interface RAGDocument {
   contentSnippet: string;
 }
 
+export interface ExternalSourceCitation {
+  title: string;
+  url: string;
+  domain: string;
+  sourceTier: 'internal_rag' | 'official_edu' | 'external_general';
+}
+
 export interface AIChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
   sources?: string[];
+  externalSources?: ExternalSourceCitation[];
+  accuracyWarning?: string | null;
+  sourceTier?: 'internal_rag' | 'official_edu' | 'external_general';
+  attachmentType?: 'image' | 'audio' | null;
+  attachmentPreviewUrl?: string | null;
+  attachmentName?: string | null;
   feedback?: 'helpful' | 'not_helpful';
   reported?: boolean;
+}
+
+export interface AIChatTaskSession {
+  id: string;
+  title: string;
+  category: 'general' | 'homework' | 'english_speaking' | 'exam_prep' | 'image_solve';
+  createdAt: string;
+  updatedAt: string;
+  messages: AIChatMessage[];
 }
 
 export interface VIPPlan {

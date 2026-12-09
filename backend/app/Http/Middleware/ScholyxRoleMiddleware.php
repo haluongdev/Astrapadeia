@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
-use App\Http\Support\ScholyxHttpBridge;
+use App\Http\Support\ScholyxRequestInput;
 use Closure;
 use Illuminate\Http\Request;
-use Scholyx\Shared\Middleware\PermissionMiddleware;
+use Scholyx\Modules\Auth\Repositories\AccountRepository;
+use Scholyx\Shared\Exceptions\ForbiddenException;
+use Scholyx\Shared\Exceptions\UnauthorizedException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -22,12 +24,18 @@ final class ScholyxRoleMiddleware
         'hoc_sinh' => 'student',
     ];
 
+    public function __construct(private readonly AccountRepository $accounts) {}
+
     public function handle(Request $request, Closure $next, string $role): Response
     {
         $normalizedRole = self::ROLE_ALIASES[$role] ?? $role;
-        $domainReq = ScholyxHttpBridge::toDomainRequest($request);
-        $guard = PermissionMiddleware::requireRole($normalizedRole);
-        $guard($domainReq);
+        $account = ScholyxRequestInput::account($request);
+        if (empty($account['id'])) {
+            throw new UnauthorizedException('Vui lòng đăng nhập', 'UNAUTHORIZED');
+        }
+        if (!$this->accounts->hasRole((string) $account['id'], $normalizedRole)) {
+            throw new ForbiddenException('Không có quyền truy cập', 'FORBIDDEN');
+        }
 
         return $next($request);
     }

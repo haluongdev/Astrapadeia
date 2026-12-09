@@ -69,7 +69,7 @@ export const PrivacySettingsPanel: React.FC = () => {
   };
 
   return (
-    <section className="max-w-3xl mx-auto p-5 sm:p-8 cosmic-card rounded-3xl border border-indigo-500/30 space-y-6 text-white">
+    <section className="max-w-3xl mx-auto p-5 sm:p-8 cosmic-card rounded-xl border border-indigo-500/30 space-y-6 text-white">
       <header className="space-y-2 text-center">
         <p className="text-xs font-bold text-cyan-400 uppercase">Cài đặt & Quyền riêng tư</p>
         <h2 className="text-2xl sm:text-3xl font-bold">Cài Đặt & Quyền Riêng Tư</h2>

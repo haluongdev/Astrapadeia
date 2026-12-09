@@ -38,6 +38,7 @@ return [
     */
 
     'guards' => [
+        'scholyx' => ['driver' => 'scholyx'],
         'web' => [
             'driver' => 'session',
             'provider' => 'users',

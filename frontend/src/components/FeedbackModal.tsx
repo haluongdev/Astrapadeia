@@ -29,7 +29,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-      <div className="w-full max-w-md p-6 sm:p-8 rounded-3xl cosmic-card border border-indigo-500/40 relative space-y-4 animate-fadeIn">
+      <div className="w-full max-w-md p-6 sm:p-8 rounded-xl cosmic-card border border-indigo-500/40 relative space-y-4 animate-fadeIn">
         <button
           onClick={onClose}
           className="absolute top-5 right-5 text-slate-400 hover:text-white p-2 rounded-xl"
@@ -89,9 +89,9 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
             </button>
             <button
               onClick={handleSubmit}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
-              <Send className="w-3.5 h-3.5 fill-slate-950" />
+              <Send className="w-3.5 h-3.5" />
               <span>Gửi Góp Ý</span>
             </button>
           </div>

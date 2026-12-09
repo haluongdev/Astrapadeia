@@ -37,6 +37,15 @@ final class PracticeByTopicTest extends TestCaseHelper
         parent::tearDown();
     }
 
+    public function testSubjectClassificationPreservesDatabaseBooleans(): void
+    {
+        $response = $this->request('GET', '/api/courses/subjects');
+        $this->assertSame(200, $response['status']);
+        $subjects = array_column($response['body']['items'], 'la_mon_bat_buoc', 'ma_mon');
+        $this->assertTrue($subjects['TOAN']);
+        $this->assertFalse($subjects['VAT_LI']);
+    }
+
     public function testListTopicsAndFilterBySubjectAndGradeLevel(): void
     {
         $resAll = $this->request('GET', '/api/courses/topics');

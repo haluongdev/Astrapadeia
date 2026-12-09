@@ -1,0 +1,916 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Bookmark,
+  CheckCircle,
+  BookOpen,
+  FileText,
+  MessageSquare,
+  ListTree,
+  ClipboardCheck,
+  ExternalLink,
+  Save,
+  Send,
+  Trash2,
+  Sparkles,
+  Check,
+  Image as ImageIcon,
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal
+} from 'lucide-react';
+import { Chapter, Lesson, LessonComment, LessonKeyPoint, Question, Subject, UserProfile } from '../../types';
+import { RichLessonContent } from '../common/RichLessonContent';
+import { SafeExternalImage, SubjectQuestionIllustration } from '../common/SubjectQuestionIllustration';
+import { InfoTooltip } from '../common/InfoTooltip';
+import { curriculumApi } from '../../services/curriculumApi';
+import { LESSON_KEY_POINTS } from '../../data/curriculum/lessonKeyPoints';
+import { getLessonExerciseSetFromQTND } from '../../services/questionPoolService';
+
+interface LessonStudyWorkspaceProps {
+  lesson: Lesson;
+  subject?: Subject;
+  chapters: Chapter[];
+  lessonsInSubject: Lesson[];
+  qtndQuestions?: Question[];
+  currentUser: UserProfile;
+  isCompleted: boolean;
+  isFavorite: boolean;
+  noteValue: string;
+  onBack: () => void;
+  onSelectLesson: (lesson: Lesson) => void;
+  onToggleCompleted: () => void;
+  onToggleFavorite: () => void;
+  onSaveNote: (text: string) => void;
+  onAskAI?: (lessonTitle: string) => void;
+}
+
+const CATEGORY_LABELS: Record<LessonKeyPoint['category'], string> = {
+  khai_niem: 'Khái niệm',
+  cong_thuc: 'Công thức',
+  phuong_phap: 'Phương pháp',
+  vi_du: 'Ví dụ',
+  luu_y: 'Lưu ý'
+};
+
+/**
+ * LessonStudyWorkspace — Màn hình học bài giảng không cuộn mất video:
+ * - Cột trái: 1 Video chính gọn gàng + vùng dưới gồm (Bài tập bài học | Bình luận học sinh)
+ * - Cột phải: 3 Task làm việc cố định (Kiến thức trọng tâm có ảnh nguồn | Ghi chú | Mục lục)
+ */
+export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
+  lesson,
+  subject,
+  chapters,
+  lessonsInSubject,
+  qtndQuestions = [],
+  currentUser,
+  isCompleted,
+  isFavorite,
+  noteValue,
+  onBack,
+  onSelectLesson,
+  onToggleCompleted,
+  onToggleFavorite,
+  onSaveNote,
+  onAskAI
+}) => {
+  // Tab bên phải (Task cạnh video)
+  const [rightTab, setRightTab] = useState<'keypoints' | 'notes' | 'toc'>('keypoints');
+  // Tab phía dưới video
+  const [bottomTab, setBottomTab] = useState<'exercise' | 'comments'>('exercise');
+
+  // Dữ liệu đồng bộ từ Backend QTND
+  const [keyPoints, setKeyPoints] = useState<LessonKeyPoint[]>(
+    () => lesson.keyPoints?.length ? lesson.keyPoints : (LESSON_KEY_POINTS[lesson.id] || [])
+  );
+  const [checkedPointIds, setCheckedPointIds] = useState<string[]>([]);
+  const [noteDraft, setNoteDraft] = useState<string>(noteValue);
+  const [noteSavedToast, setNoteSavedToast] = useState<boolean>(false);
+
+  // Bài tập luyện tập gắn với bài học
+  const [lessonQuestions, setLessonQuestions] = useState<Question[]>([]);
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number | string>>({});
+  const [submittedQuiz, setSubmittedQuiz] = useState<boolean>(false);
+  const [quizPage, setQuizPage] = useState<number>(0);
+
+  // Bình luận bài giảng
+  const [comments, setComments] = useState<LessonComment[]>([]);
+  const [commentInput, setCommentInput] = useState<string>('');
+  const [commentBusy, setCommentBusy] = useState<boolean>(false);
+
+  // Hiệu ứng Ambient Mode (Hào quang tỏa sáng quanh khung xem video như YouTube Ambient Light)
+  const [ambientEnabled, setAmbientEnabled] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('astrapeidia_video_ambient_v1');
+      if (raw) return JSON.parse(raw).enabled !== false;
+    } catch {}
+    return true;
+  });
+  const [ambientBlur, setAmbientBlur] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem('astrapeidia_video_ambient_v1');
+      if (raw) return Number(JSON.parse(raw).blur ?? 64);
+    } catch {}
+    return 64;
+  });
+  const [ambientSpread, setAmbientSpread] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem('astrapeidia_video_ambient_v1');
+      if (raw) return Number(JSON.parse(raw).spread ?? 124);
+    } catch {}
+    return 124;
+  });
+  const [ambientFadeSec, setAmbientFadeSec] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem('astrapeidia_video_ambient_v1');
+      if (raw) return Number(JSON.parse(raw).fadeSec ?? 1.6);
+    } catch {}
+    return 1.6;
+  });
+  const [showAmbientSettings, setShowAmbientSettings] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'astrapeidia_video_ambient_v1',
+        JSON.stringify({ enabled: ambientEnabled, blur: ambientBlur, spread: ambientSpread, fadeSec: ambientFadeSec })
+      );
+    } catch {}
+  }, [ambientEnabled, ambientBlur, ambientSpread, ambientFadeSec]);
+
+  // Đồng bộ khi đổi bài học từ Mục lục
+  useEffect(() => {
+    setNoteDraft(noteValue);
+    setSelectedAnswers({});
+    setSubmittedQuiz(false);
+    setQuizPage(0);
+
+    const localKps = lesson.keyPoints?.length ? lesson.keyPoints : (LESSON_KEY_POINTS[lesson.id] || []);
+    setKeyPoints(localKps);
+
+    const localQs = getLessonExerciseSetFromQTND(lesson, qtndQuestions, 30, 30);
+    setLessonQuestions(localQs);
+
+    let active = true;
+    void curriculumApi.getLessonKeyPoints(lesson.id).then(res => {
+      if (active && res.items && res.items.length > 0) setKeyPoints(res.items);
+    }).catch(() => {});
+
+    void curriculumApi.getLessonQuestions(lesson.id).then(res => {
+      if (active && res.items && res.items.length >= 30) setLessonQuestions(res.items.slice(0, 30));
+    }).catch(() => {});
+
+    void curriculumApi.listComments(lesson.id).then(res => {
+      if (active) setComments(res.items || []);
+    }).catch(() => {
+      if (active) setComments([]);
+    });
+
+    return () => { active = false; };
+  }, [lesson.id, noteValue]);
+
+  // Chuyển URL YouTube sang dạng youtube-nocookie để giảm tracking & tải nhẹ hơn
+  const embedVideoUrl = useMemo(() => {
+    if (!lesson.videoUrl) return '';
+    return lesson.videoUrl.replace('www.youtube.com/embed/', 'www.youtube-nocookie.com/embed/');
+  }, [lesson.videoUrl]);
+
+  const handleSaveNoteClick = () => {
+    onSaveNote(noteDraft);
+    setNoteSavedToast(true);
+    window.setTimeout(() => setNoteSavedToast(false), 2000);
+  };
+
+  const handlePostComment = async () => {
+    const content = commentInput.trim();
+    if (!content || commentBusy) return;
+    if (currentUser.id === 'guest') return;
+    setCommentBusy(true);
+    try {
+      const res = await curriculumApi.addComment(lesson.id, content);
+      setComments(prev => [res.comment, ...prev]);
+      setCommentInput('');
+    } catch {
+      // Fallback cục bộ nếu backend đang tắt
+      const localCmt: LessonComment = {
+        id: `CMT_LOCAL_${Date.now()}`,
+        lessonId: lesson.id,
+        userId: currentUser.id,
+        userName: currentUser.name,
+        userRole: currentUser.role,
+        content,
+        createdAt: new Date().toLocaleString('vi-VN'),
+        likes: 0
+      };
+      setComments(prev => [localCmt, ...prev]);
+      setCommentInput('');
+    } finally {
+      setCommentBusy(false);
+    }
+  };
+
+  const handleDeleteComment = async (commentId: string) => {
+    try {
+      await curriculumApi.deleteComment(lesson.id, commentId);
+    } catch {
+      // Bỏ qua lỗi mạng khi ở chế độ cục bộ
+    }
+    setComments(prev => prev.filter(c => c.id !== commentId));
+  };
+
+  // Phân trang bài tập nhỏ phía dưới video (5 câu / trang để không phải cuộn dài)
+  const PAGE_SIZE = 5;
+  const visibleQuestions = lessonQuestions.slice(quizPage * PAGE_SIZE, (quizPage + 1) * PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(lessonQuestions.length / PAGE_SIZE));
+
+  const correctQuizCount = useMemo(() => {
+    if (!submittedQuiz) return 0;
+    return visibleQuestions.reduce((acc, q) => {
+      const ans = selectedAnswers[q.id];
+      if (q.type === 'choice' && ans === q.correctOptionIndex) return acc + 1;
+      if (q.type === 'short_answer' && q.shortAnswerKey) {
+        const norm = (v: string) => v.trim().replace(',', '.');
+        if (typeof ans === 'string' && norm(ans) === norm(q.shortAnswerKey)) return acc + 1;
+      }
+      return acc;
+    }, 0);
+  }, [submittedQuiz, visibleQuestions, selectedAnswers]);
+
+  const canModerateComments = currentUser.role === 'qtnd' || currentUser.role === 'qtv';
+
+  // Tính bài trước & bài sau theo đúng thứ tự danh sách bài học trong môn
+  const { prevLesson, nextLesson } = useMemo(() => {
+    const idx = lessonsInSubject.findIndex(l => l.id === lesson.id);
+    return {
+      prevLesson: idx > 0 ? lessonsInSubject[idx - 1] : null,
+      nextLesson: idx >= 0 && idx < lessonsInSubject.length - 1 ? lessonsInSubject[idx + 1] : null,
+    };
+  }, [lessonsInSubject, lesson.id]);
+
+  // Trích xuất YouTube Video ID để tạo lớp hào quang Ambient đổi màu thật theo chính video đang phát
+  const ambientThumbUrl = useMemo(() => {
+    if (!embedVideoUrl) return null;
+    const match = embedVideoUrl.match(/\/embed\/([a-zA-Z0-9_-]{6,})/);
+    return match ? `https://i.ytimg.com/vi/${match[1]}/hqdefault.jpg` : null;
+  }, [embedVideoUrl]);
+
+  return (
+    <div className="relative flex flex-col gap-3 pb-10">
+      {/* Lớp hào quang Ambient Light tỏa màu mềm mại phía sau toàn bộ không gian xem video (tương thích cả Ban ngày & Ban đêm) */}
+      {ambientEnabled && (
+        <div
+          aria-hidden="true"
+          className="astr-ambient-backdrop pointer-events-none fixed inset-0 z-0 overflow-hidden"
+          style={{
+            transition: `opacity ${ambientFadeSec}s ease, filter ${ambientFadeSec}s ease, transform ${ambientFadeSec}s ease`,
+          }}
+        >
+          {ambientThumbUrl ? (
+            <img
+              src={ambientThumbUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="astr-ambient-image w-full h-full object-cover"
+              style={{
+                filter: `blur(${ambientBlur}px) saturate(145%)`,
+                transform: `scale(${(ambientSpread / 100).toFixed(2)})`,
+                transition: `filter ${ambientFadeSec}s ease, transform ${ambientFadeSec}s ease, opacity ${ambientFadeSec}s ease`,
+              }}
+            />
+          ) : (
+            <div
+              className="astr-ambient-image w-full h-full"
+              style={{
+                background:
+                  'radial-gradient(circle at 28% 28%, rgba(56, 189, 248, 0.55), transparent 55%), radial-gradient(circle at 72% 35%, rgba(99, 102, 241, 0.5), transparent 55%)',
+                filter: `blur(${ambientBlur}px)`,
+                transform: `scale(${(ambientSpread / 100).toFixed(2)})`,
+              }}
+            />
+          )}
+          {/* Lớp phủ cân bằng tương phản giữ chữ viết luôn cực rõ ở cả 2 chế độ Ngày & Đêm */}
+          <div className="astr-ambient-scrim absolute inset-0" />
+        </div>
+      )}
+
+      {/* Thanh điều hướng bài giảng trên cùng */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl cosmic-card border border-indigo-500/25 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Danh sách</span>
+          </button>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs text-cyan-400 font-semibold">
+              <span>{subject?.name || 'Lớp 12'}</span>
+              <span>•</span>
+              <span className="truncate text-white font-bold">{lesson.title}</span>
+              <InfoTooltip
+                position="bottom"
+                text="Video chính luôn cố định bên trái. Bên phải gồm 3 thẻ Kiến thức trọng tâm (kèm ảnh minh họa có nguồn), Ghi chú cá nhân và Mục lục chuyển bài nhanh. Phía dưới video là Bài tập bài học và Bình luận."
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
+          <button
+            type="button"
+            disabled={!prevLesson}
+            onClick={() => prevLesson && onSelectLesson(prevLesson)}
+            title={prevLesson ? `Bài trước: ${prevLesson.title}` : 'Đây là bài đầu tiên'}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 transition flex items-center gap-1 disabled:opacity-35 disabled:cursor-not-allowed"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Bài trước</span>
+          </button>
+          <button
+            type="button"
+            disabled={!nextLesson}
+            onClick={() => nextLesson && onSelectLesson(nextLesson)}
+            title={nextLesson ? `Bài sau: ${nextLesson.title}` : 'Đây là bài cuối cùng'}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600/25 hover:bg-indigo-600/40 text-cyan-200 border border-indigo-400/35 transition flex items-center gap-1 disabled:opacity-35 disabled:cursor-not-allowed"
+          >
+            <span className="hidden md:inline">Bài sau</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+          {onAskAI && (
+            <button
+              type="button"
+              onClick={() => onAskAI(lesson.title)}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600/25 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-600/40 transition flex items-center gap-1"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Hỏi AI</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onToggleFavorite}
+            className={`p-1.5 rounded-lg border transition ${
+              isFavorite
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                : 'bg-white/5 text-slate-400 hover:text-white border-white/10'
+            }`}
+            title="Lưu bài giảng yêu thích"
+          >
+            <Bookmark className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleCompleted}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition flex items-center gap-1 ${
+              isCompleted
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                : 'bg-white/5 text-slate-300 hover:text-white border-white/10'
+            }`}
+          >
+            <CheckCircle className="w-3.5 h-3.5" />
+            <span>{isCompleted ? 'Đã học xong' : 'Hoàn thành'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Bố cục chính 2 nửa màn hình cân đối: Trái 50% (Video vừa khung nhìn không phải cuộn + Bài tập/Bình luận) | Phải 50% (Trọng tâm / Ghi chú / Mục lục) */}
+      <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+        {/* CỘT TRÁI (6/12 = 1 nửa màn hình): Video vừa khít khung nhìn + Bài tập không ô cuộn ở dưới */}
+        <div className="lg:col-span-6 flex flex-col gap-3">
+          {/* Khung Video bài giảng 1 nửa màn hình, có hào quang Ambient viền quanh khung video */}
+          <div className="relative rounded-xl cosmic-card border border-white/15 shrink-0 shadow-2xl">
+            {ambientEnabled && (
+              <div
+                aria-hidden="true"
+                className="astr-video-halo pointer-events-none absolute -inset-3 -z-10 rounded-2xl"
+                style={{
+                  backgroundImage: ambientThumbUrl ? `url(${ambientThumbUrl})` : undefined,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                  filter: `blur(${Math.max(20, Math.round(ambientBlur * 0.65))}px) saturate(155%)`,
+                  transition: `opacity ${ambientFadeSec}s ease, filter ${ambientFadeSec}s ease`,
+                }}
+              />
+            )}
+            <div className="rounded-t-xl overflow-hidden">
+              {embedVideoUrl ? (
+                <div className="aspect-video w-full max-h-[54dvh] bg-black">
+                  <iframe
+                    src={embedVideoUrl}
+                    title={lesson.videoTitle || lesson.title}
+                    className="w-full h-full"
+                    loading="lazy"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+              ) : (
+                <div className="aspect-video w-full max-h-[40dvh] flex items-center justify-center bg-[#090d20] text-slate-400 text-xs">
+                  Bài học này đang cập nhật video bài giảng.
+                </div>
+              )}
+            </div>
+            <div className="relative px-3.5 py-2 flex items-center justify-between gap-2 text-xs bg-[#090d20] border-t border-white/10 rounded-b-xl">
+              <span className="text-slate-300 truncate">
+                Nguồn bài giảng: <strong className="text-white">{lesson.videoChannel || 'Kho bài giảng lớp 12'}</strong>
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={!prevLesson}
+                  onClick={() => prevLesson && onSelectLesson(prevLesson)}
+                  title={prevLesson ? `Bài trước: ${prevLesson.title}` : 'Đây là bài đầu tiên'}
+                  className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 transition flex items-center gap-0.5 disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Trước</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!nextLesson}
+                  onClick={() => nextLesson && onSelectLesson(nextLesson)}
+                  title={nextLesson ? `Bài sau: ${nextLesson.title}` : 'Đây là bài cuối cùng'}
+                  className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/35 text-cyan-200 transition flex items-center gap-0.5 disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <span>Sau</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAmbientEnabled(v => !v)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition flex items-center gap-1 ${
+                    ambientEnabled
+                      ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-300'
+                      : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+                  }`}
+                  title="Bật/tắt hiệu ứng ánh sáng Ambient quanh video"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span className="hidden sm:inline">Ambient</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAmbientSettings(v => !v)}
+                  className={`p-1.5 rounded-lg border transition ${
+                    showAmbientSettings
+                      ? 'bg-indigo-600 border-cyan-400 text-white'
+                      : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                  }`}
+                  title="Tùy chỉnh độ mờ (Blur), độ lan tỏa (Spread) & tốc độ chuyển (Fade)"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Popover tùy chỉnh hiệu ứng Ambient Mode (Blur / Spread / Fade) */}
+              {showAmbientSettings && (
+                <div className="absolute right-3 bottom-11 z-30 w-64 p-3.5 rounded-xl cosmic-card border border-indigo-400/40 shadow-2xl space-y-3 text-xs">
+                  <div className="flex items-center justify-between font-bold text-white border-b border-white/10 pb-2">
+                    <span className="flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                      Ánh sáng Ambient Video
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAmbientSettings(false)}
+                      className="text-slate-400 hover:text-white text-xs"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-slate-300">Độ mờ (Blur)</span>
+                      <span className="font-mono text-cyan-300">{ambientBlur}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={24}
+                      max={110}
+                      step={2}
+                      value={ambientBlur}
+                      onChange={e => setAmbientBlur(Number(e.target.value))}
+                      className="w-full accent-cyan-400"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-slate-300">Độ lan tỏa (Spread)</span>
+                      <span className="font-mono text-cyan-300">{ambientSpread}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={105}
+                      max={160}
+                      step={2}
+                      value={ambientSpread}
+                      onChange={e => setAmbientSpread(Number(e.target.value))}
+                      className="w-full accent-cyan-400"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-slate-300">Chuyển mượt (Fade)</span>
+                      <span className="font-mono text-cyan-300">{ambientFadeSec.toFixed(1)}s</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={3.0}
+                      step={0.1}
+                      value={ambientFadeSec}
+                      onChange={e => setAmbientFadeSec(Number(e.target.value))}
+                      className="w-full accent-cyan-400"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Phía dưới video: Tab Bài tập luyện tập cho bài học & Bình luận học sinh (không ô cuộn, hiển thị đầy đủ) */}
+          <div className="rounded-xl cosmic-card border border-white/10 flex flex-col">
+            <div className="flex items-center justify-between px-3 border-b border-white/10 bg-[#090d20] shrink-0">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setBottomTab('exercise')}
+                  className={`px-3 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-1.5 ${
+                    bottomTab === 'exercise'
+                      ? 'border-cyan-400 text-cyan-300'
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5" />
+                  <span>Bài tập bài học ({lessonQuestions.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBottomTab('comments')}
+                  className={`px-3 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-1.5 ${
+                    bottomTab === 'comments'
+                      ? 'border-cyan-400 text-cyan-300'
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Bình luận ({comments.length})</span>
+                </button>
+              </div>
+
+              {bottomTab === 'exercise' && totalPages > 1 && (
+                <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                  <button
+                    type="button"
+                    disabled={quizPage === 0}
+                    onClick={() => { setQuizPage(p => p - 1); setSubmittedQuiz(false); }}
+                    className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 disabled:opacity-40"
+                  >
+                    Trước
+                  </button>
+                  <span>{quizPage + 1}/{totalPages}</span>
+                  <button
+                    type="button"
+                    disabled={quizPage >= totalPages - 1}
+                    onClick={() => { setQuizPage(p => p + 1); setSubmittedQuiz(false); }}
+                    className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 disabled:opacity-40"
+                  >
+                    Sau
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Nội dung Bài tập cho bài học — hiển thị thoáng đầy đủ không ô cuộn cắt chữ */}
+            {bottomTab === 'exercise' && (
+              <div className="p-3.5 space-y-3.5">
+                {visibleQuestions.length === 0 ? (
+                  <p className="text-xs text-slate-400">Chưa có câu hỏi bài tập cho bài giảng này. QTND có thể tải lên trong mục Quản trị Nội dung.</p>
+                ) : (
+                  <>
+                    {visibleQuestions.map((q, idx) => (
+                      <div key={q.id} className="p-3.5 rounded-lg bg-[#0a0f25] border border-white/10 space-y-2.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-semibold text-white leading-relaxed min-w-0 flex-1">
+                            <span className="text-cyan-300 mr-1.5">Câu {quizPage * PAGE_SIZE + idx + 1}:</span>
+                            <RichLessonContent content={q.content} />
+                          </div>
+                          <span className="px-1.5 py-0.5 rounded bg-white/5 text-[11px] text-slate-300 shrink-0">
+                            {q.level === 'nhan_biet' ? 'Nhận biết' : q.level === 'thong_hieu' ? 'Thông hiểu' : 'Vận dụng'}
+                          </span>
+                        </div>
+
+                        <SubjectQuestionIllustration
+                          subjectId={q.subjectId || lesson.subjectId}
+                          content={q.content}
+                          topic={q.topic}
+                          imageUrl={q.imageUrl}
+                        />
+
+                        {q.type === 'choice' && q.options && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {q.options.map((opt, optIdx) => {
+                              const picked = selectedAnswers[q.id] === optIdx;
+                              const isRight = submittedQuiz && optIdx === q.correctOptionIndex;
+                              const isWrong = submittedQuiz && picked && optIdx !== q.correctOptionIndex;
+                              return (
+                                <button
+                                  key={optIdx}
+                                  type="button"
+                                  onClick={() => !submittedQuiz && setSelectedAnswers(prev => ({ ...prev, [q.id]: optIdx }))}
+                                  className={`px-2.5 py-1.5 rounded-lg border text-left transition ${
+                                    isRight
+                                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                                      : isWrong
+                                        ? 'bg-rose-500/20 border-rose-400 text-rose-200'
+                                        : picked
+                                          ? 'bg-indigo-600/30 border-indigo-400 text-white'
+                                          : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+                                  }`}
+                                >
+                                  <RichLessonContent content={opt} />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {q.type === 'short_answer' && (
+                          <input
+                            type="text"
+                            disabled={submittedQuiz}
+                            value={String(selectedAnswers[q.id] || '')}
+                            onChange={e => setSelectedAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
+                            placeholder="Nhập đáp án số..."
+                            className="w-full sm:w-56 px-2.5 py-1.5 rounded-lg bg-[#0d142c] border border-white/15 text-xs text-white"
+                          />
+                        )}
+
+                        {submittedQuiz && (
+                          <div className="p-2 rounded-lg bg-emerald-950/35 border border-emerald-500/25 text-slate-200">
+                            <strong className="text-emerald-300">Lời giải: </strong>
+                            <RichLessonContent content={q.explanation} />
+                          </div>
+                        )}
+                      </div>
+                    ))}
+
+                    <div className="flex items-center justify-between pt-1">
+                      {submittedQuiz ? (
+                        <div className="text-xs font-bold text-emerald-300">
+                          Kết quả trang này: {correctQuizCount} / {visibleQuestions.length} câu đúng
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">Chọn đáp án rồi bấm Chấm bài ngay bên phải.</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSubmittedQuiz(s => !s)}
+                        className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
+                      >
+                        {submittedQuiz ? 'Làm lại trang này' : 'Chấm bài tập'}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Nội dung Bình luận bài giảng */}
+            {bottomTab === 'comments' && (
+              <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+                  {comments.length === 0 ? (
+                    <p className="text-xs text-slate-400">Chưa có bình luận nào. Hãy đặt câu hỏi hoặc chia sẻ cách hiểu của bạn về bài giảng này!</p>
+                  ) : (
+                    comments.map(c => (
+                      <div key={c.id} className="p-2.5 rounded-lg bg-[#0a0f25] border border-white/10 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <strong className="text-white">{c.userName}</strong>
+                            <span className="text-[11px] text-slate-400">{c.createdAt}</span>
+                          </div>
+                          {canModerateComments && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteComment(c.id)}
+                              className="text-slate-400 hover:text-rose-400"
+                              title="Xóa bình luận"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-slate-200 whitespace-pre-line">{c.content}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="p-2.5 border-t border-white/10 bg-[#090d20] flex items-center gap-2 shrink-0">
+                  <input
+                    type="text"
+                    value={commentInput}
+                    onChange={e => setCommentInput(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') void handlePostComment(); }}
+                    disabled={currentUser.id === 'guest'}
+                    placeholder={currentUser.id === 'guest' ? 'Đăng nhập để bình luận bài giảng...' : 'Viết bình luận hoặc thắc mắc về bài giảng...'}
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-[#0d142c] border border-white/15 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={currentUser.id === 'guest' || !commentInput.trim() || commentBusy}
+                    onClick={() => void handlePostComment()}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-xs font-semibold flex items-center gap-1"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Gửi</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* CỘT PHẢI (6/12 = 1 nửa màn hình): 3 Task làm việc cạnh video — Kiến thức trọng tâm | Ghi chú | Mục lục */}
+        <aside className="lg:col-span-6 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] rounded-xl cosmic-card border border-white/10 flex flex-col min-h-[380px] overflow-hidden">
+          <div className="grid grid-cols-3 border-b border-white/10 bg-[#090d20] shrink-0">
+            <button
+              type="button"
+              onClick={() => setRightTab('keypoints')}
+              className={`py-2.5 px-2 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${
+                rightTab === 'keypoints'
+                  ? 'border-cyan-400 text-cyan-300'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Trọng tâm</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('notes')}
+              className={`py-2.5 px-2 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${
+                rightTab === 'notes'
+                  ? 'border-cyan-400 text-cyan-300'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Ghi chú</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('toc')}
+              className={`py-2.5 px-2 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${
+                rightTab === 'toc'
+                  ? 'border-cyan-400 text-cyan-300'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <ListTree className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Mục lục</span>
+            </button>
+          </div>
+
+          {/* TASK 1: Kiến thức trọng tâm chi tiết theo từng đầu mục + hình ảnh minh họa có nguồn */}
+          {rightTab === 'keypoints' && (
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+              {keyPoints.map(kp => {
+                const isChecked = checkedPointIds.includes(kp.id);
+                return (
+                  <div
+                    key={kp.id}
+                    className={`p-3.5 rounded-lg border transition space-y-2.5 ${
+                      isChecked
+                        ? 'bg-emerald-950/20 border-emerald-500/35'
+                        : 'bg-[#0a0f25] border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <span className="inline-block px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">
+                          Mục {kp.order} • {CATEGORY_LABELS[kp.category] || 'Trọng tâm'}
+                        </span>
+                        <h4 className="text-sm font-bold text-white">{kp.title}</h4>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCheckedPointIds(prev =>
+                            prev.includes(kp.id) ? prev.filter(x => x !== kp.id) : [...prev, kp.id]
+                          )
+                        }
+                        className={`p-1.5 rounded-md border shrink-0 transition ${
+                          isChecked
+                            ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                            : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+                        }`}
+                        title={isChecked ? 'Đã nắm vững mục này' : 'Đánh dấu đã hiểu mục này'}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                      <RichLessonContent content={kp.content} />
+                    </div>
+
+                    {kp.formulas && kp.formulas.length > 0 && (
+                      <ul className="space-y-1.5 pt-1">
+                        {kp.formulas.map((f, idx) => (
+                          <li
+                            key={idx}
+                            className="px-2.5 py-1.5 rounded-md bg-indigo-950/50 border border-indigo-500/25 text-xs text-cyan-200"
+                          >
+                            <RichLessonContent content={f} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {/* Hình ảnh minh họa link trực tiếp từ nguồn ngoài + fallback SVG an toàn */}
+                    {kp.image && kp.image.url && (
+                      <SafeExternalImage
+                        src={kp.image.url}
+                        alt={kp.image.caption}
+                        source={kp.image.sourceName}
+                        subjectId={lesson.subjectId}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* TASK 2: Ghi chú cá nhân của học sinh */}
+          {rightTab === 'notes' && (
+            <div className="flex-1 flex flex-col p-3.5 gap-2.5 overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-300">Sổ ghi chú riêng cho bài học</span>
+                <button
+                  type="button"
+                  onClick={handleSaveNoteClick}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{noteSavedToast ? 'Đã lưu!' : 'Lưu ghi chú'}</span>
+                </button>
+              </div>
+              <textarea
+                value={noteDraft}
+                onChange={e => setNoteDraft(e.target.value)}
+                placeholder="Ghi lại công thức quan trọng, ví dụ hay hoặc đoạn video cần xem lại..."
+                className="flex-1 w-full resize-none p-3 rounded-lg bg-[#0a0f25] border border-white/15 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400 leading-relaxed"
+              />
+            </div>
+          )}
+
+          {/* TASK 3: Mục lục các bài giảng để chọn bài dễ dàng cạnh video */}
+          {rightTab === 'toc' && (
+            <div className="flex-1 overflow-y-auto p-3 space-y-3">
+              {chapters.map(ch => {
+                const chLessons = lessonsInSubject.filter(l => l.chapterId === ch.id);
+                if (chLessons.length === 0) return null;
+                return (
+                  <div key={ch.id} className="space-y-1">
+                    <div className="text-xs font-bold text-cyan-300 px-2 py-1 bg-white/5 rounded-md">
+                      {ch.title}
+                    </div>
+                    <div className="space-y-1 pl-1">
+                      {chLessons.map(item => {
+                        const active = item.id === lesson.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => onSelectLesson(item)}
+                            className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
+                              active
+                                ? 'bg-indigo-600/30 border border-indigo-400/50 text-white font-bold'
+                                : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                            }`}
+                          >
+                            <span className="truncate">{item.title}</span>
+                            <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+};

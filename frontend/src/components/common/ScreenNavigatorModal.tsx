@@ -96,7 +96,7 @@ export const ScreenNavigatorModal: React.FC<ScreenNavigatorModalProps> = ({
     >
       <div
         onClick={e => e.stopPropagation()}
-        className="w-full max-w-3xl rounded-3xl cosmic-card border border-indigo-500/40 shadow-2xl overflow-hidden flex flex-col max-h-[85vh] relative"
+        className="w-full max-w-3xl rounded-xl cosmic-card border border-indigo-500/40 shadow-2xl overflow-hidden flex flex-col max-h-[85vh] relative"
       >
         {/* Modal Header */}
         <div className="p-5 border-b border-white/10 bg-[#090d22] flex items-center justify-between gap-3">
@@ -110,7 +110,7 @@ export const ScreenNavigatorModal: React.FC<ScreenNavigatorModalProps> = ({
                   Điều Hướng 30 Màn Hình Figma Astrapeidia
                 </h3>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                  Chuẩn GDPT 2018
+                  Chương trình lớp 12
                 </span>
               </div>
               <p className="text-xs text-slate-400">

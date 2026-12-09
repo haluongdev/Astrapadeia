@@ -53,8 +53,8 @@ def _get_quiz_embedder(model_name: str = os.getenv("CHUNK_EMBED_MODEL", "sentenc
     """
     global _quiz_embedder
     if _quiz_embedder is None:
-        from sentence_transformers import SentenceTransformer
-        _quiz_embedder = SentenceTransformer(model_name)
+        from ..core.embedding import get_sentence_embedder
+        _quiz_embedder = get_sentence_embedder(model_name)
     return _quiz_embedder
 
 

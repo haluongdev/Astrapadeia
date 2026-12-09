@@ -4,88 +4,68 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
+use App\Http\Support\ScholyxJsonResponse;
+use App\Http\Support\ScholyxRequestInput;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Scholyx\Modules\Admin\Services\InvitationService;
 use Scholyx\Modules\Auth\Controllers\AuthController;
-use Scholyx\Shared\Http\Response as ScholyxResponse;
 
 final class AuthApiController
 {
     public function __construct(
-        private readonly AuthController $controller = new AuthController(),
-        private readonly InvitationService $invitations = new InvitationService()
+        private readonly AuthController $controller,
+        private readonly InvitationService $invitations
     ) {
     }
 
-    public function register(Request $request): Response
+    public function register(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->register(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->register($request);
     }
 
-    public function resendOtp(Request $request): Response
+    public function resendOtp(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->resendOtp(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->resendOtp($request);
     }
 
-    public function activate(Request $request): Response
+    public function activate(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->activate(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->activate($request);
     }
 
-    public function devOtpInbox(Request $request): Response
+    public function devOtpInbox(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->devOtpInbox(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->devOtpInbox($request);
     }
 
-    public function forgotPassword(Request $request): Response
+    public function forgotPassword(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->forgotPassword(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->forgotPassword($request);
     }
 
-    public function resetPassword(Request $request): Response
+    public function resetPassword(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->resetPassword(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->resetPassword($request);
     }
 
-    public function login(Request $request): Response
+    public function login(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->login(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->login($request);
     }
 
-    public function me(Request $request): Response
+    public function me(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->me(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->me($request);
     }
 
-    public function logout(Request $request): Response
+    public function logout(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->logout(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->logout($request);
     }
 
-    public function adminPasswordLink(Request $request): Response
+    public function adminPasswordLink(Request $request): JsonResponse
     {
-        $domainReq = ScholyxHttpBridge::toDomainRequest($request);
-        $domainRes = ScholyxResponse::json($this->invitations->consumeLink($domainReq->body));
-        return ScholyxHttpBridge::toIlluminateResponse($domainRes);
+        return ScholyxJsonResponse::make($this->invitations->consumeLink(ScholyxRequestInput::body($request)));
     }
 }

@@ -28,7 +28,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
   onOpenNavigator,
 }) => {
   return (
-    <div className="p-8 sm:p-12 rounded-3xl cosmic-card border text-center space-y-4 max-w-2xl mx-auto my-12 animate-fadeIn shadow-2xl">
+    <div className="p-8 sm:p-12 rounded-xl cosmic-card border text-center space-y-4 max-w-2xl mx-auto my-12 animate-fadeIn shadow-2xl">
       {/* Case A: Guest needs to Login or Register */}
       {accessResult.reason === 'not_logged_in' && (
         <>
@@ -47,9 +47,9 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
           <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
             <button
               onClick={() => navigateTo('auth-login')}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-600 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition interactive-bounce shadow-lg shadow-cyan-500/25"
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs flex items-center gap-1.5 transition interactive-bounce shadow-lg shadow-indigo-500/25"
             >
-              <LogIn className="w-4 h-4 text-slate-950" />
+              <LogIn className="w-4 h-4" />
               <span>Đăng Nhập Tài Khoản</span>
             </button>
             <button
@@ -162,7 +162,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
           <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
             <button
               onClick={() => navigateTo('home')}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-600 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition interactive-bounce shadow-lg shadow-cyan-500/25"
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs flex items-center gap-1.5 transition interactive-bounce shadow-lg shadow-indigo-500/25"
             >
               <span>Quay Về Trang Chủ (01)</span>
             </button>

@@ -14,6 +14,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { Question, MistakeItem } from '../types';
 import { learningApi, type ApiMistakeRow } from '../services/learningApi';
+import { aiApi } from '../services/aiApi';
 
 interface MistakeNotebookProps {
   onAskAIQuestion: (question: Question) => void;
@@ -82,6 +83,29 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [aiExplanations, setAiExplanations] = useState<Record<string, string>>({});
+  const [explainingId, setExplainingId] = useState<string | null>(null);
+
+  const handleExplainMistakeAI = async (item: MistakeItem, fallbackQ?: Question) => {
+    if (currentUser.id === 'guest') {
+      onAskAIQuestion(buildQuestionForAI(item, fallbackQ));
+      return;
+    }
+    setExplainingId(item.id);
+    try {
+      const res = await aiApi.explainMistake({
+        questionId: item.questionId,
+        questionContent: item.questionContent || fallbackQ?.content || item.topic,
+        studentAnswer: item.userLastAnswer,
+        officialExplanation: item.explanation || fallbackQ?.explanation || '',
+      });
+      setAiExplanations(prev => ({ ...prev, [item.id]: res.explanation }));
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Không gọi được AI giải thích lỗi sai.');
+    } finally {
+      setExplainingId(null);
+    }
+  };
 
   const loadMistakesFromDb = useCallback(async () => {
     if (currentUser.id === 'guest') {
@@ -435,15 +459,38 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
                   </div>
                 )}
 
+                {aiExplanations[item.id] && (
+                  <div className="p-3.5 rounded-xl bg-indigo-950/30 border border-indigo-400/30 text-xs space-y-1">
+                    <div className="font-bold text-indigo-300 flex items-center gap-1">
+                      <Bot className="w-3.5 h-3.5 text-cyan-300" />
+                      <span>Phân tích lỗi sai từ Gia sư AI:</span>
+                    </div>
+                    <p className="text-slate-200 leading-relaxed whitespace-pre-line">{aiExplanations[item.id]}</p>
+                  </div>
+                )}
+
                 {/* Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => void handleExplainMistakeAI(item, fallbackQ)}
+                      disabled={explainingId === item.id}
+                      className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/30 text-xs font-bold flex items-center gap-1.5 transition"
+                    >
+                      {explainingId === item.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
+                      )}
+                      <span>{explainingId === item.id ? 'Đang phân tích...' : 'AI Phân Tích Lỗi Sai'}</span>
+                    </button>
+
                     <button
                       onClick={() => onAskAIQuestion(buildQuestionForAI(item, fallbackQ))}
                       className="px-3 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-xs font-bold flex items-center gap-1.5 transition"
                     >
                       <Bot className="w-3.5 h-3.5 text-cyan-300" />
-                      <span>Hỏi AI giải thích</span>
+                      <span>Hỏi tiếp trong Chat AI</span>
                     </button>
 
                     {(options || propositions) && (

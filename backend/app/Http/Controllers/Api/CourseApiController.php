@@ -4,56 +4,43 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Illuminate\Http\JsonResponse;
 use Scholyx\Modules\Course\Controllers\CourseController;
 
 final class CourseApiController
 {
-    public function __construct(private readonly CourseController $controller = new CourseController())
+    public function __construct(private readonly CourseController $controller)
     {
     }
 
-    public function catalog(Request $request): Response
+    public function catalog(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->catalog(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->catalog($request);
     }
 
-    public function listCourses(Request $request): Response
+    public function listCourses(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->listCourses(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->listCourses($request);
     }
 
-    public function listSubjects(Request $request): Response
+    public function listSubjects(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->listSubjects(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->listSubjects($request);
     }
 
-    public function listTopics(Request $request): Response
+    public function listTopics(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->listTopics(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->listTopics($request);
     }
 
-    public function myEnrollments(Request $request): Response
+    public function myEnrollments(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->myEnrollments(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->myEnrollments($request);
     }
 
-    public function enroll(Request $request): Response
+    public function enroll(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->enroll(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->enroll($request);
     }
 }

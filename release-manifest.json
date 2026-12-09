@@ -1,0 +1,1811 @@
+{
+  "commit": "2077302ccc4fe89880b79010e4757f75e52b94cc",
+  "baseline_commit": "d00215c",
+  "source_files": {
+    ".gitignore": {
+      "size": 549,
+      "sha256": "df18aded2213c6e145b271ef4a40430b59fa0ac399c6e86c3b11edc8968434fa",
+      "type": "extensionless",
+      "status": "unchanged"
+    },
+    ".htaccess": {
+      "size": 980,
+      "sha256": "b1a96428ae610477c3c9c9ecccd2b510fa247188f5bd42c0caa1cfbf3367adf3",
+      "type": "extensionless",
+      "status": "unchanged"
+    },
+    "README.md": {
+      "size": 395,
+      "sha256": "2662beacfa73738aacd2d1179a1998f27cb9d2375dc851d52458acc4f4ce77bd",
+      "type": ".md",
+      "status": "modified"
+    },
+    "Tai-Lieu-thiet-ke-he-thong/BI#U1ec2U #U0110#U1ed2 TR#U00ccNH T#U1ef0.pdf": {
+      "size": 1293017,
+      "sha256": "56e8633a30df07ac09a7735c4b6f86294aa4239e2a0697f69549257431b1cc60",
+      "type": ".pdf",
+      "status": "unchanged"
+    },
+    "Tai-Lieu-thiet-ke-he-thong/Bi#U1ec3u #U0111#U1ed3 ho#U1ea1t #U0111#U1ed9ng.pdf": {
+      "size": 1891304,
+      "sha256": "f575a75268cee7bd597bc35fc5c0e457e7768f213e6d89db0a598a9ff9885a6a",
+      "type": ".pdf",
+      "status": "unchanged"
+    },
+    "Tai-Lieu-thiet-ke-he-thong/Bi#U1ec3u #U0111#U1ed3 t#U1ed5ng quan csdl.pdf": {
+      "size": 208267,
+      "sha256": "f5089c9282ba7230689af40c6f3db3ca29e2b4d93b19192eddb65a41a6c897c6",
+      "type": ".pdf",
+      "status": "unchanged"
+    },
+    "Tai-Lieu-thiet-ke-he-thong/C#U00f4ng ngh#U1ec7 ht.pdf": {
+      "size": 154056,
+      "sha256": "18914702060660c9bb4b8a109fc10dff6e47a91d551e2f24812b7478875be8ca",
+      "type": ".pdf",
+      "status": "unchanged"
+    },
+    "Tai-Lieu-thiet-ke-he-thong/C#U01a1 s#U1edf d#U1eef li#U1ec7u.pdf": {
+      "size": 270093,
+      "sha256": "560a335b61499f8225e152dea3e966533b9c274f4fa9240f864a8a467de8eefb",
+      "type": ".pdf",
+      "status": "unchanged"
+    },
+    "Tai-Lieu-thiet-ke-he-thong/Class Diagram.docx": {
+      "size": 353790,
+      "sha256": "feef2a73d7967ef42023ebfaa12b26d1ebb902d5dede10fd416531d2b5446c0d",
+      "type": ".docx",
+      "status": "unchanged"
+    },
+    "Tai-Lieu-thiet-ke-he-thong/Class_Diagram_THPT .pdf": {
+      "size": 307476,
+      "sha256": "305c8d527073b47af4d44eae57b841c9a6355418e317f66d6e512b5ff4fff9ab",
+      "type": ".pdf",
+      "status": "unchanged"
+    },
+    "Tai-Lieu-thiet-ke-he-thong/TL #U0110#U1eb7c t#U1ea3 h#U1ec7 th#U1ed1ng.docx": {
+      "size": 75773,
+      "sha256": "8d9c1353fa5d89fd9bffdcec40ea7e826b1d450ed1f12562bb3a334119c850be",
+      "type": ".docx",
+      "status": "unchanged"
+    },
+    "Tai-Lieu-thiet-ke-he-thong/Thi#U1ebft k#U1ebf Use Case.docx": {
+      "size": 648507,
+      "sha256": "dd236feccefc924452940729cc81cf4a2a011290d8f14e1e410360d7ae55152b",
+      "type": ".docx",
+      "status": "unchanged"
+    },
+    "backend/.env.example": {
+      "size": 3252,
+      "sha256": "375bddcf7839cd604b55498f777d7343d1bd94f9972b87c5358d8dd0e0c0a609",
+      "type": ".example",
+      "status": "unchanged"
+    },
+    "backend/.htaccess": {
+      "size": 884,
+      "sha256": "1701c7e2bc5de74491599b65654017a0dd2e9b0154ae6f5ae67d89070129e6a7",
+      "type": "extensionless",
+      "status": "unchanged"
+    },
+    "backend/app/Auth/ScholyxAuthenticatedUser.php": {
+      "size": 947,
+      "sha256": "105541731cac2e030d59e7eedb5f8d1ed3a50a13dd9af20085c22ad02f8819b5",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Auth/ScholyxGuard.php": {
+      "size": 3937,
+      "sha256": "c09ed27f9d859cdd2d7eb881f8493fa94dbe5245957f438d7ff14b031699013b",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Events/ScholyxRealtimeEvent.php": {
+      "size": 1415,
+      "sha256": "66d20c6e08b0a6e9f1cc02ba20412648d9ca406f8ad9628273ba9bb62d2622bc",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/AIApiController.php": {
+      "size": 2577,
+      "sha256": "05ee1f4fc50f827f6085e3c8decc0b9162652f2d06470ef71360d271de7c2267",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/AdminApiController.php": {
+      "size": 1954,
+      "sha256": "9d9d72ac992f80ed56432b3e94db55454f84c607860d2b0f011fdc703ce4d8c2",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/AnalyticsApiController.php": {
+      "size": 474,
+      "sha256": "bb946aaad8892f7be2fadea04655f550ecaff6af408a8c2202be43fa45afccbb",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/AttemptApiController.php": {
+      "size": 836,
+      "sha256": "dd857cb0b65ab6a688d5dca9221f3fe39d1171d0e3c924b78f07a3a66a4b0404",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/AuthApiController.php": {
+      "size": 1870,
+      "sha256": "1c1d3544f1ab13836d0eb0cbe3cceda7c9c497dddceb55ed5f5b636877a2dd6b",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/BillingApiController.php": {
+      "size": 3038,
+      "sha256": "55825d7425b9daccf4d7d78b22ef4ea5693985bfec4d0f9f6f91caa1cad80bcd",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/CmsApiController.php": {
+      "size": 1457,
+      "sha256": "1606e768c4c7040ae9588e4bb2c68c0d0a31b5fc92b33c8fb0b6352a7eff37fe",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/CourseApiController.php": {
+      "size": 1108,
+      "sha256": "fa25bc9099866de2d1fd676c159e42a379dc49480b67d05d919d4c3ff331ac58",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/ExamApiController.php": {
+      "size": 1374,
+      "sha256": "862ffcf268fa0dfd62f75a371a0ffeb78c1668ae5919b25e4fe3336eba75cccc",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/GradingApiController.php": {
+      "size": 704,
+      "sha256": "b7abdf30cc85c15ad65b106dc3319a4a78a9ebe7a081835b73b7e3049598ad7e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/HealthApiController.php": {
+      "size": 1484,
+      "sha256": "ba003f67ac70d6a53318ee4ed275115dd5da67e7ee07fc1132102c223bf9144e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/LessonApiController.php": {
+      "size": 974,
+      "sha256": "1f8747b227faa04d36361313301e6ccb571ae3690cfbf622b55ff209a338c078",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/PaymentWebhookApiController.php": {
+      "size": 958,
+      "sha256": "05f0606b58e06e10ccf759cec06c13ba2aa9e9598f9e0e27a1b69eb33610c662",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/PersonalizedLearningApiController.php": {
+      "size": 1084,
+      "sha256": "390a62c66213a73185f771d38126aae0f4e8ca1c8a3c9047373c5fc49851b1d7",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/PracticeApiController.php": {
+      "size": 1700,
+      "sha256": "55c14c495fefb6b3030460ea3544fac637d6566f8672c691275297010ee1ef13",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/ProfileApiController.php": {
+      "size": 842,
+      "sha256": "20be68d354eba42e7e4b7e0883ee6edf70c9cb6388170bd869694befbbfef41f",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/ProgressApiController.php": {
+      "size": 596,
+      "sha256": "d635255b9e1ab9d81362655e3bfe376d5749dee6e3816cdaf0fb1a3499852f8a",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/QuestionApiController.php": {
+      "size": 446,
+      "sha256": "b95913fc8f16394e02df96c3f7584728f4f86f960f0c3c445c75ff8cce6d6802",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/StorageApiController.php": {
+      "size": 2188,
+      "sha256": "32fc639b831c5a6cceff3e65bd3f73f12e47ecf6bb02d4763c1e495ec3283705",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Controllers/Api/SystemApiController.php": {
+      "size": 1280,
+      "sha256": "1a905485430aef9befed70ed8c21084c482653fa7b87da3089a5c3d1734ea8d3",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Middleware/NormalizeSubdirectoryPathMiddleware.php": {
+      "size": 1538,
+      "sha256": "be8ad663cc22c70bff8660d1ff7f3805cc7f0e171816414580d0b379b83d813d",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Middleware/ScholyxPermissionMiddleware.php": {
+      "size": 1319,
+      "sha256": "5a9406d07bf3dde5366f552d6aa88a8b71642c14ac18dff9870c13421b906868",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Middleware/ScholyxRoleMiddleware.php": {
+      "size": 1389,
+      "sha256": "a4936bbf01fe01bfa0872432f2594b91bf1ce2291c693ba224c433c19042fa6b",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Middleware/ScholyxSecurityAndCorsMiddleware.php": {
+      "size": 5421,
+      "sha256": "910268c4b94ff271a1bd8a1aecd93900c46eedc5699c0321301440a6d35d936e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Support/ScholyxJsonResponse.php": {
+      "size": 944,
+      "sha256": "e6ca9bf6a43b23968f6a1e6a4ecf8ce1cf75147ad130a3c069ef8130f459e326",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Http/Support/ScholyxRequestInput.php": {
+      "size": 3552,
+      "sha256": "789e84c87b3cd67712fd8fcfb27bb1cedee10820edffb73c8dc9828e2d960ab9",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Jobs/ProcessAttemptAnalyticsJob.php": {
+      "size": 1457,
+      "sha256": "94da534f00118819cbbe20f1dc64b9105566f5ac10f1b51f764b3d9d615b0432",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Models/Account.php": {
+      "size": 1106,
+      "sha256": "50e94cf25ad04afc346bb04e6edafec3257d36b30298e6c882ca56877675b934",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Models/Exam.php": {
+      "size": 1372,
+      "sha256": "42df8fcfd52ea920fcba347e2fa7949ac53fc175c36fe1f128ea702958704382",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Models/Subject.php": {
+      "size": 797,
+      "sha256": "7f477b509bb42ce2a63675b08cbd04ba8c71de1962b4eefade1b0f4199695182",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Models/VipPlan.php": {
+      "size": 805,
+      "sha256": "4193cee34a27a974748bdd054ccf6a7770432c5bc2ac49fa358353d14e0ea14e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/AI/Controllers/AIController.php": {
+      "size": 1297,
+      "sha256": "161bece5d8c74fe7c8bb8b35aa0824f13f73297e9fadcec667aa707dc30890ac",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/AI/Repositories/AIRepository.php": {
+      "size": 11304,
+      "sha256": "591491c0bf33d981e3fa21125233c6b4478cd2ddbc95bbfb9577a2d3f4d71138",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/AI/Services/AIService.php": {
+      "size": 15711,
+      "sha256": "26d8acaffabb7967987272d610b8f26992542d09dd4809d24b841db3330f9cb1",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Admin/Controllers/AdminController.php": {
+      "size": 4046,
+      "sha256": "738673e04c8a4f633b378599c137fe5e0018743df2999fcc0b6af1622d133fd0",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Admin/Repositories/AccountLinkRepository.php": {
+      "size": 4269,
+      "sha256": "b2277bd8bdca728c99f3eee6034a487e614e8aa7d71a68c3d2b6d9bc453db7a8",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Admin/Repositories/AdminAccountRepository.php": {
+      "size": 4333,
+      "sha256": "c20dd464bd68405c56ac9bbb8ea2c083a7e656048ee538496a0d71a5b4f6ac62",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Admin/Repositories/RbacRepository.php": {
+      "size": 7257,
+      "sha256": "1d87839731b879f771a8dcebded3eeeb7a8ebcadcaf3c36e47b42bfece798dbe",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Admin/Services/AdminAccountService.php": {
+      "size": 6187,
+      "sha256": "e1456569c30c5d289c2f55d4695ab169ec1923a5a6af78b3c491a4724232fdcf",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Admin/Services/InvitationService.php": {
+      "size": 9131,
+      "sha256": "7f137c9889d18152c202947c7c50becf59aac5343bf1436a8db6eebe8e7c36dd",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Admin/Services/RbacService.php": {
+      "size": 10779,
+      "sha256": "907905aec43beb5f50a4f1905853d5cf553cfeda27b9b39c8194e8eb07b87c08",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Analytics/Controllers/AnalyticsController.php": {
+      "size": 656,
+      "sha256": "cd3c83b117d05ff53ce4e65aab10444b0574ddddb82362f35d6ab1246609828d",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Analytics/Repositories/AnalyticsRepository.php": {
+      "size": 3643,
+      "sha256": "6efb2b3fda73daae22a96dcef1dfc96756622bf898410752b6684c28f4ea0f91",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Analytics/Services/AnalyticsService.php": {
+      "size": 1542,
+      "sha256": "cd584f3b85f9a7bbcbb2e08ba6f77e2875def671a48881737d423220255287a3",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Attempt/Controllers/AttemptController.php": {
+      "size": 1622,
+      "sha256": "171779e60765a7aa668926c98305207416a838146208c33b5aa81be4f1ad8baa",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Attempt/Repositories/AttemptRepository.php": {
+      "size": 5767,
+      "sha256": "ea6b34ba3c0ed889af4dc81e8d442dbc4f2ba67daf147beb08a3fcca71b6f56e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Attempt/Services/AttemptService.php": {
+      "size": 7355,
+      "sha256": "e683082901dbf65fb4b4aa75fae4e7d08af43ac56a02f2500ebd47096bcf4ebe",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Attempt/Validators/AttemptValidator.php": {
+      "size": 488,
+      "sha256": "9a91433d8c1c7a5b3ac5f8e810e6e84c08058de3fc81f614ca6aa54ae2b7609b",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Auth/Controllers/AuthController.php": {
+      "size": 4643,
+      "sha256": "31627da31654cb132ae275036cb1e2ed71619b019f0ad8de6d774b17aea79751",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Auth/Repositories/AccountRepository.php": {
+      "size": 5021,
+      "sha256": "74738870110e1a6e4837fc0dff3cd9a29a7789477c06cc2d928b38a9eaa615ea",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Auth/Repositories/OneTimeCodeRepository.php": {
+      "size": 4813,
+      "sha256": "900023f5fd51ac34141e834d954c1750c40d258b4b37061632ffd241b2f24b24",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Auth/Repositories/SessionRepository.php": {
+      "size": 3451,
+      "sha256": "c0c4fe5a5007935c9e7b5e13910023a5cf410a44b77c84b911c92a8fa7235f33",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Auth/Services/AuthService.php": {
+      "size": 17038,
+      "sha256": "71d9a63eb6f43097bc861aab924f601171e6d649dff27af0be3be68c708c8ea9",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Billing/Controllers/BillingAdminController.php": {
+      "size": 2509,
+      "sha256": "616f5f07400dd3999d60f855055ad75f294193b1b61dd2928a6d1c78024fc9b5",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Billing/Controllers/StudentBillingController.php": {
+      "size": 1921,
+      "sha256": "60004b8797e0337dffa29810b2e6588b3b0e6324d0bf95a7fc2d0a81f3547ec6",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Billing/Gateways/PaymentWebhookService.php": {
+      "size": 13080,
+      "sha256": "928d94a8f97b7145f3636f597dc0358502824e309c277e01e9981b8339d2869e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Billing/Repositories/BillingAdminRepository.php": {
+      "size": 11391,
+      "sha256": "ca0c50879551019cdda956b145ad0cf2bda569f6286eb52c02ecc4452cac177d",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Billing/Repositories/StudentBillingRepository.php": {
+      "size": 6426,
+      "sha256": "600a179d150fe0f3b022633acf9bc9a3470e5aeaa6e5a91b47c0cd4a05e4fb39",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Billing/Services/BillingAdminService.php": {
+      "size": 14063,
+      "sha256": "bdf930f6bf425ae9259563d90f5282925c2c648841b70070b7ff2ea77338fe58",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Billing/Services/StudentBillingService.php": {
+      "size": 7270,
+      "sha256": "7687978aeb10c83a5bfa498e73a5e8fa57d860c6522ed5a2876beb6fc13c0819",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Cms/Controllers/CmsController.php": {
+      "size": 1280,
+      "sha256": "17bebc5376c6ff4dd33913dea9a984d4307816be96a6109417f816dc13749308",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Cms/Repositories/CmsRepository.php": {
+      "size": 10301,
+      "sha256": "b23d6820862f1edb08492500f3194e9fec7228591de2f32194da247a76a9f6d0",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Cms/Services/CmsService.php": {
+      "size": 2993,
+      "sha256": "56b5afd080634bd12cd25d0aa3fa0bb4652ca5d1b664371b14bc7f841fc45631",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Course/Controllers/CourseController.php": {
+      "size": 1847,
+      "sha256": "64f11746e44fc4b20cb297940c826a3f6680cdb50ecc357e6c4944becb7780a2",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Course/Repositories/CourseRepository.php": {
+      "size": 6458,
+      "sha256": "7c3c988594d2305a14c28d5240d4ccf75537300a48b7cbcca8aa70a846419f71",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Course/Services/CourseService.php": {
+      "size": 3786,
+      "sha256": "9a0cd24f581ecb5009327a4b2e43efbe36f06c948490bddc0f5df6bb43ab732e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Course/Validators/CourseValidator.php": {
+      "size": 2535,
+      "sha256": "8eb7574ff57f50d4289c729dc938899d38705a54b150d59cdc5f369693204f03",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Exam/Controllers/ExamController.php": {
+      "size": 2577,
+      "sha256": "99b0e9dcf1e1bcef8fc35eeb750d60ecb6e84482b2e315021f55a50c54ba3f23",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Exam/Repositories/ExamRepository.php": {
+      "size": 13855,
+      "sha256": "0c0df7aee848f394c2fc6897eaeeedfb913904e71b490617c5cbb69ce8f5730d",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Exam/Services/ExamService.php": {
+      "size": 50376,
+      "sha256": "8afe86de6aa80613483ece50c6e8c2aebedf9d93af542ee878adcb1eda9a3c3e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Exam/Validators/ExamValidator.php": {
+      "size": 2381,
+      "sha256": "186eb6cc960cc8186dde5c918ab1beba6fc45b0d82ef7ad73cb9fef851bd6f22",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Grading/Controllers/GradingController.php": {
+      "size": 7311,
+      "sha256": "a1445083ccc59c450cd8918a279e31213d57c56c86494c742b68c90183ba3d6e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Grading/Repositories/GradingRepository.php": {
+      "size": 5425,
+      "sha256": "b67eb7da1c28081a547a52ca91fcd6d33dd06c69160ba42aad26458b09148827",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Grading/Services/GradingService.php": {
+      "size": 18294,
+      "sha256": "09c5082c06d4960a0cd4b4f5de626ffb5faa0867abca83c1a7e4b2fa92495a14",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Grading/Validators/GradingValidator.php": {
+      "size": 2722,
+      "sha256": "1132c396f3e15e3327ee8d28344300da6492a58eadf96a8097fc3bbfb6339e01",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Lesson/Controllers/LessonController.php": {
+      "size": 1800,
+      "sha256": "16ad7119e11fda90c5e7f03c6b85ed7bc88a5d12f2178876903908c56c9e2872",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Lesson/Repositories/LessonRepository.php": {
+      "size": 11197,
+      "sha256": "df32465fe7c6c7f5cbfc75d194ab3f7e26e17df78e978bb0338bb955eb039366",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Lesson/Services/LessonService.php": {
+      "size": 5324,
+      "sha256": "2eea490ae17ff8c5740e32f99fcb8d3e419eb07aee907b7e90e50d3499746553",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Lesson/Validators/LessonValidator.php": {
+      "size": 2535,
+      "sha256": "275ac8a6b6aee78cb096656455199b69d73bd764ba512f985cadde3447b606b2",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/PersonalizedLearning/Controllers/PersonalizedLearningController.php": {
+      "size": 1913,
+      "sha256": "a7b836c62d263c3076c194eef29b893a9ef93912e1b6ca3df71e7e9ef7ffe1c2",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/PersonalizedLearning/Repositories/PersonalizedLearningRepository.php": {
+      "size": 7231,
+      "sha256": "eeabc806f959a0c40eff60ca1d0d8ac837ddc1fb6b38a1e1904657e221f62d88",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/PersonalizedLearning/Services/ComprehensiveReviewService.php": {
+      "size": 9667,
+      "sha256": "f03354b857eca980349286204294ee044494e2e938ef669fae64c1d5f27e02f1",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/PersonalizedLearning/Services/PersonalizedLearningService.php": {
+      "size": 12312,
+      "sha256": "d08e9d1a885969a2b62ad75d36dbb09000cbdb684cfda751d6e39b4813645c6a",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/PersonalizedLearning/Validators/PersonalizedLearningValidator.php": {
+      "size": 3561,
+      "sha256": "61e3bc9848640b5abb6f319228f0272e92836faba1cd677e861fc4690f918355",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Practice/Controllers/PracticeController.php": {
+      "size": 2870,
+      "sha256": "50d6bef0f762ae08c7193380849eb887f80d1f0adf985b6081e72c46c0ff98e0",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Practice/Repositories/PracticeRepository.php": {
+      "size": 57849,
+      "sha256": "cfdd2d462dbe7b756d881f742c2f448c38786fc3d75bd89cbdce9fbe9f111eac",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Practice/Services/PracticeService.php": {
+      "size": 26381,
+      "sha256": "8af59b4714193a9d3204c7d7d5a9ba806b833c2207257bfd0a8c8f37e29d1756",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Practice/Validators/PracticeValidator.php": {
+      "size": 12159,
+      "sha256": "4109c81fb7201cfaf3eddb72d1f179228cae96b1c3fb37e534d095564b96a7b9",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Profile/Controllers/ProfileController.php": {
+      "size": 1670,
+      "sha256": "080da5c59a6a6875a81aa06f0e9edfde0579eac6c0e9d71fd7a8e457fd5c987b",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Profile/Repositories/ProfileRepository.php": {
+      "size": 8877,
+      "sha256": "00425094f387c0c9a8fe23159a6206ef486df7c9c8b335785ddc7b4888b2e9a8",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Profile/Services/ProfileService.php": {
+      "size": 3656,
+      "sha256": "0a0266e465f0a6e07545cc0ebf816b1bbfd0e4797fc51923ce2bf88d9817c9ea",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Profile/Validators/ProfileValidator.php": {
+      "size": 7201,
+      "sha256": "e35585505db0c0e7a6b4257c70cebf744338dbb590e309e1646fe967f8ca9d91",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Progress/Controllers/ProgressController.php": {
+      "size": 1817,
+      "sha256": "6a4f6626e55c954eecdb3422cf473e74f6575fa8b5b446bc145008769dbb05e7",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Progress/Mastery.php": {
+      "size": 1084,
+      "sha256": "9f8dcdf20983ad057a1b3f184df671c42f523c39ef5d8eb6d057873ba89fefe1",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Progress/Repositories/ProgressRepository.php": {
+      "size": 10849,
+      "sha256": "fe8f7faf7b3bf21e512179e0387087445d1581523efbd2d1cfd756d5b80183eb",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Progress/Services/ProgressService.php": {
+      "size": 1535,
+      "sha256": "73b4d9fd188372005fc570c9ae11f9c23182f2ff6d846fdfbbc3ffb98d40598b",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Question/Controllers/QuestionController.php": {
+      "size": 579,
+      "sha256": "2168126bc24e7236987a8b21fa400b6e7c4df92a00225749b81c4ff47b472153",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Question/Repositories/QuestionRepository.php": {
+      "size": 5475,
+      "sha256": "61b58836f6a1f05fcaceb3421b1e3d4623673c95e24dc0030aea8018b261bb8f",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Question/Services/QuestionService.php": {
+      "size": 1567,
+      "sha256": "9df025fd8ceec9f844633d57c6d08933455d092d4e2c60ff9eff18594f4a6e07",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/Question/Validators/QuestionValidator.php": {
+      "size": 1473,
+      "sha256": "9917f0a2f0448a60d69b4d0c2fdbf09794fb0a21a79e28f9e08536b1a4912371",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/System/Controllers/SystemController.php": {
+      "size": 2724,
+      "sha256": "a8d0b0c0684f01c73bc60b80bf6042c7eaa740ba9339712619953a72826199ef",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/System/Repositories/SystemRepository.php": {
+      "size": 9142,
+      "sha256": "ad1a6ed41466f3c300bda7957fdd0d9d173035701295ac3ab3d0d956c5e5bff3",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Modules/System/Services/SystemService.php": {
+      "size": 7670,
+      "sha256": "ebe836ef9499aa36c8331230e289a30b5b4eeac7b1e640cd2de58f510834547b",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Providers/AppServiceProvider.php": {
+      "size": 1362,
+      "sha256": "bbdcc13a1c133c7fbac035fc493b7df2ac08d9502174c2d1aae9af8b49210b99",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Services/Storage/StorageService.php": {
+      "size": 5515,
+      "sha256": "c29e3372c06b812607ef948b7bf82903d4501698521de8684de269fe35295b2b",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Audit/AuditLogRepository.php": {
+      "size": 909,
+      "sha256": "6c1fb88ec69fd25c521493bf90b1a17dd08ece1a8fa06033313684a8787b8457",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Config/Env.php": {
+      "size": 4375,
+      "sha256": "33c6cf3832d41cf9592ede22c003dbb8494184c316450af8cb0d4cb0e11f78bd",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Database/DatabaseConnection.php": {
+      "size": 4099,
+      "sha256": "3b18af0332446d30221fe39b5c0b56aa87bcea70bb75a254ee84eae08f094219",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Database/UnitOfWork.php": {
+      "size": 2314,
+      "sha256": "3c29e40c64cc7cefa7a14953def2583019f653d0b176d01e4ccbb16ca39491ec",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Exceptions/AppError.php": {
+      "size": 879,
+      "sha256": "b15ebe1494d3c787f5654d4c57f50b06b139bee4b2f474485089237fdf903b32",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Exceptions/BadRequestException.php": {
+      "size": 439,
+      "sha256": "d11d75cfb5f6fad251b3dd1a3f27089fc7dfee310eb83a7bcd4bd0e64ab69f81",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Exceptions/ConflictException.php": {
+      "size": 344,
+      "sha256": "894f1f4d50e2f3b120c0cf4d2ebc9926126ed9a06854e2515ecf3973adf27c2a",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Exceptions/ForbiddenException.php": {
+      "size": 319,
+      "sha256": "48c7e3c260ce63b1470b8ec23b99b45056c961d4a8c075d52946d3b7b8103396",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Exceptions/NotFoundException.php": {
+      "size": 331,
+      "sha256": "c89eade03018d24a2945d5a478cb4f5b18135c1e41a690e979954749375a73d0",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Exceptions/UnauthorizedException.php": {
+      "size": 338,
+      "sha256": "9b4c5e976c878aa671b92e1ed36680e7fc71abef02caa0a45ac35bf1e1d384aa",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Security/Hash.php": {
+      "size": 1798,
+      "sha256": "8b8a817ed63cada7d3367605bd350664dfb668c9c884d2eacd30e44b2415085a",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Shared/Validation/Guards.php": {
+      "size": 2764,
+      "sha256": "4f3c8d9764fc809ec0bc4c3d2893ff5237eab18da59aa62e7ab616574230e362",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/app/Validation/ScholyxFormat.php": {
+      "size": 1282,
+      "sha256": "54b0920315292df2e74dfa0f510f710049e91400645f560a9588a6453bf6cc85",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/artisan": {
+      "size": 425,
+      "sha256": "f91a517c0c5d3a904c3f390933964a5e08ec1fc68146882730daac4aca4ffcec",
+      "type": "extensionless",
+      "status": "unchanged"
+    },
+    "backend/bootstrap/app.php": {
+      "size": 4207,
+      "sha256": "b9a2bf05721f685fc398c336eaacc5738cd6e26bac618523fa1cfc92c905d9bc",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/bootstrap/providers.php": {
+      "size": 89,
+      "sha256": "f720e185207a343d4c19fc99dbb317a4187efbcd7d38a303a695bbdd77ffb943",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/composer.json": {
+      "size": 1921,
+      "sha256": "12c011774f06d42a81a458e4aa4e5f86c8c2533a93ba38199beac0a3f8a33fb0",
+      "type": ".json",
+      "status": "unchanged"
+    },
+    "backend/composer.lock": {
+      "size": 315482,
+      "sha256": "8a1cdb21a247add3582dcf646611c26d32be3e6b1b517784c483723c4eab8187",
+      "type": ".lock",
+      "status": "unchanged"
+    },
+    "backend/config/app.php": {
+      "size": 4281,
+      "sha256": "b4b25e15efa76846a7f2e19fd1044fec4945e4e928c4098126a2b0042b034383",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/auth.php": {
+      "size": 4086,
+      "sha256": "b36dd06c026b79bdf736cd9acddd6d38aa20c8894d73355338a964c6f2c8e030",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/broadcasting.php": {
+      "size": 779,
+      "sha256": "f1bcdaca1bc50ba1bb4f96a79ce0dae7bb2a9c08af2136201963a15cd597f180",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/cache.php": {
+      "size": 4366,
+      "sha256": "5a113ace8fe0d95595179673c5095794c685c07c1de7a2ad2a39840c1bdf66d5",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/cors.php": {
+      "size": 721,
+      "sha256": "bae0458abb1f6913f6f641d8fdf6478b6b36cffadc41de1be391060db7d4a4f4",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/database.php": {
+      "size": 2404,
+      "sha256": "fd4322735840d24c58f8eef39febc9d736a53bd281dbfb7f729e2127700fea81",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/filesystems.php": {
+      "size": 1746,
+      "sha256": "2028b548e75b3069df94149e5ed4659477df46fb9a84a1a442a6b22a674ddcb6",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/logging.php": {
+      "size": 4606,
+      "sha256": "beb1ffd0db910f6f0b4f75214c3d5aa385d692733ece8a450f4c169d2c99ce38",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/mail.php": {
+      "size": 3631,
+      "sha256": "c43ff49a31c5f32ce21eb7159f2a4b3cd2f4074eaed5838d265646dbfedd3474",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/queue.php": {
+      "size": 4195,
+      "sha256": "10e076760068359868dccee972669d3e0ea3a74e690320fe4a25d79f32e18ea0",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/scholyx.php": {
+      "size": 827,
+      "sha256": "3027c90dc68b1f406d417453815e335a2a5daf0b1dab94745314d3b3e49ad8a0",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/services.php": {
+      "size": 1518,
+      "sha256": "132996583731d082b1ec3e1792445450b0cfa5e0b3fb4cd8ef43150948e2a89a",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/config/session.php": {
+      "size": 8423,
+      "sha256": "64272cfbef6f47c65bf857f1c5b1e853700c0d0278de46b86663fd83ef4aeed8",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/database/migrations/2026_11_29_000001_adopt_scholyx_and_laravel_infrastructure.php": {
+      "size": 496,
+      "sha256": "f3c519a4b3c87ad97e02dfd61a60e0b407a8bb0f32f26a1efdfec6727daa6eec",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/phpunit.xml": {
+      "size": 1078,
+      "sha256": "2ea51d63710ef98e27a3cf3087d19f2f44dce3fa6d947b57184512a9010c7719",
+      "type": ".xml",
+      "status": "unchanged"
+    },
+    "backend/public/.htaccess": {
+      "size": 834,
+      "sha256": "8b72a741083e0106c0907113970a85b9b9abb87bb70773f1b1b41e7c3e845215",
+      "type": "extensionless",
+      "status": "unchanged"
+    },
+    "backend/public/index.php": {
+      "size": 578,
+      "sha256": "b4d700db6c0d482ccae3aa1790b5c6e8b53e66c3c50636b9e0fb2c84c31010c0",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/routes/api.php": {
+      "size": 15830,
+      "sha256": "f36dc219c3d743b194ccb5fdf199c08cd205164ea9e3384cbdafcd9a5fbd0c0c",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/routes/channels.php": {
+      "size": 549,
+      "sha256": "d202992d4cf0408869e624eedfbeed9435bb3a3989bb75fc6b7eebc3e6f1676d",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/routes/console.php": {
+      "size": 608,
+      "sha256": "fc216277eae3f2bd26e7033edc5c7b5f9e516cda530b68609cb128100b8a9599",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/routes/web.php": {
+      "size": 566,
+      "sha256": "86dff4259a012a9db71bd73a6c88e781ad6bb063780eaf295e69d6429ae8df87",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/API/Compatibility/LaravelApiCompatibilityTest.php": {
+      "size": 15071,
+      "sha256": "94c4f3affbed39ae7c556d68a381f55fd933224b35925028b4ff9c15135ffe77",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/APIContract/APIContractTest.php": {
+      "size": 6606,
+      "sha256": "3705a3be001618172018edf199f75cbcff14a4e79ef5316fab2c1ed7af01bf4e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Feature/AIRagAndAdminVipContractTest.php": {
+      "size": 7713,
+      "sha256": "30efbbe4e956d530a370bc35f4684d30c9c8b9651334187601d6c58a5578ea55",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Feature/ComprehensiveReviewAndTargetTest.php": {
+      "size": 5666,
+      "sha256": "469bda0f3b4a606891b0575686e13edf9366764d89b092b5c0c082a063c1888a",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Feature/MistakeBookTest.php": {
+      "size": 5363,
+      "sha256": "f515c3e9cf1e714e05e2a890760bd187c36e53c4f44fd781bd3827b448a5c54e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Feature/PracticeByTopicTest.php": {
+      "size": 25535,
+      "sha256": "43b9ccd054a2ac7025cde5ca462e012ee22f52dfd5e4747d663521961a924f94",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Feature/QuotaTest.php": {
+      "size": 3858,
+      "sha256": "ac3168104a0fdafe553fdc27ef5d82da178bcb0ce8b6291d29a0ff22c029d86e",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Integration/AuthenticationTest.php": {
+      "size": 4591,
+      "sha256": "6efc22d19b282d014eabe062e93f9b1d2c960c471e22b98c65268db493433c85",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Integration/DatabaseAccessTest.php": {
+      "size": 11896,
+      "sha256": "4db94536977de4913828eddc8b03c77a334ee5d5b167aa3ecec88810c41c1f1d",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Integration/RBACTest.php": {
+      "size": 2440,
+      "sha256": "113c61800fa8c379f9b1d67b9bedc9d7373bd7213cccec54d66444412c5040eb",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Integration/RequestCompatibilityTest.php": {
+      "size": 13281,
+      "sha256": "ad6962df8b872948e72492d7b9a622d9f559510bfef0b528e6eaa3e770973df0",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Integration/RequestSecurityContractTest.php": {
+      "size": 7577,
+      "sha256": "aca7aa1de066f47d8dd3c38c7c33952faa021957e6ac16b3a34aa2a2bce1056f",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Integration/ResponseCompatibilityTest.php": {
+      "size": 16931,
+      "sha256": "9e2124c6aeb34cc4cf7d631628dc311d37f39710d5ee1c4c78200241f0f57720",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Integration/ScholyxGuardTest.php": {
+      "size": 10259,
+      "sha256": "ee6499500f10d09fcbb7cd8df5e2fdb8a979caeeff7801dda296e86126968343",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Integration/SecurityAndConcurrencyAuditTest.php": {
+      "size": 13224,
+      "sha256": "790385a05db263a242a53db6528b353619b4fded142f725f5bb63ea44af2ad27",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Integration/TransactionTest.php": {
+      "size": 3541,
+      "sha256": "af401ec540e99efafa0fd6e5206928cefc234e1190c1114871cb89c8c86ca121",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Integration/ValidationApiContractTest.php": {
+      "size": 7010,
+      "sha256": "ff2d16d26c67b2acba432913370978337815b42e46ffac7e242f7de6eece54ac",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/TestCaseHelper.php": {
+      "size": 9566,
+      "sha256": "607755c01aa3db48f98eb4dd13f481b41dacdb78b7506dc752cc662bdeedd200",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Unit/GradingTest.php": {
+      "size": 6174,
+      "sha256": "9a21621d49e2a9912273939c6f1e5e3cf97e54f76aae13d3a9e0f9daa105687b",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/Unit/ValidationSemanticsTest.php": {
+      "size": 3781,
+      "sha256": "e6a20e7ba524ad1435ce5f2eceeb14e37eac35f9446e3a235bc2711b83799b92",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/bootstrap.php": {
+      "size": 203,
+      "sha256": "73a1df6fb65eba240baff1038e95adeca0e6fef6dfb6842db7fc862efc52cc67",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "backend/tests/request-finalfix-http.php": {
+      "size": 8260,
+      "sha256": "855ac15befdac100e5027202070ce6c11415dcbdab9ddbe7699245306f33141b",
+      "type": ".php",
+      "status": "unchanged"
+    },
+    "database/migrations/000_database_roles.sql": {
+      "size": 1962,
+      "sha256": "88cee76856107aa3520ea921f9091b3ec0e230a447c13a75362ef076b8e212d4",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/001_auth.sql": {
+      "size": 8489,
+      "sha256": "4b6aed0d59b046183e9f07d4cab6cf8d3d1c4ca553051fee61e3d0b8f7ae3cf2",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/006_admin_invites.sql": {
+      "size": 543,
+      "sha256": "283aa941ddc3ad837f0d2e4aefbcec4c7be51f71c9eb2e51b83ae8429cbb663a",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/007_rbac_appendix_a.sql": {
+      "size": 10781,
+      "sha256": "8a004a33e7e9a108ff0d9edcc2d5e2a54b9d08284679f6a74c22cec30d3a0d0f",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/007_rbac_check.sql": {
+      "size": 904,
+      "sha256": "044d3a13389bbe4559956f6e2dcfc52510c077c0754d4dc7698f1446036cb580",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/008_sys_vip_foundation.sql": {
+      "size": 816,
+      "sha256": "3125fac0c0d0def76c6fd4d02bf63c331c412a47e914e21df187c47a0e56da34",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/009_pre_management.sql": {
+      "size": 418,
+      "sha256": "52914c30e5c82dbdf34086b935ee208569ad2c7a4ab354c6caafb922f662df7d",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/010_pre_demo_payment.sql": {
+      "size": 361,
+      "sha256": "d239db5714ad8bd220dca840ae22de238d4c245364abf14e2a26469a63173eb4",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/011_pre_demo_bridge.sql": {
+      "size": 360,
+      "sha256": "485c28a900b15b54faebb440c049efba0ef288fa69374f5f436ec6549ede484f",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/012_cms_content.sql": {
+      "size": 911,
+      "sha256": "19f0e08f12ad6ecba7974a1c925418152ec3ba84ae63e76c07f695b1c525e58e",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/013_content_domain.sql": {
+      "size": 21339,
+      "sha256": "637a9bdaee23f50037b730dedbe3fa5200d11293b8ff41612a2c9fcd857b25e7",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/014_adaptive_ai.sql": {
+      "size": 14724,
+      "sha256": "37f2608507877766d5ab2a71d9cbf97f79f7c7f90d83058069791277bd1dfe09",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/015_billing_domain.sql": {
+      "size": 6866,
+      "sha256": "1880db44aca526093f04a3236f3e307c4c6b7294bed84df833156748f89cef07",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/016_legacy_compat_views.sql": {
+      "size": 4248,
+      "sha256": "168fbef4a0f21d89d53c7a719e5eddd5e31209933432322ce8666abc6ed7d6e6",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/018_grants.sql": {
+      "size": 2276,
+      "sha256": "5d6b2ed63773172c3f6357d420d002c4ebcf5f18afdfcdd80c91c4d855ab6c86",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/019_mock_exam_enhancements.sql": {
+      "size": 3780,
+      "sha256": "fa10d3b501dc7c696e238f7b2ab11b7f21b1fdac804702b2b80fcee4ab9bf524",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/021_remove_literature_and_essay.sql": {
+      "size": 3135,
+      "sha256": "c7fb558c636b720fe56f248899257f532f7e0fbdbed98d3d3996769b54ce4adf",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/migrations/022_database_refactor.sql": {
+      "size": 36612,
+      "sha256": "1c3601e70ae7ccd3a65a79a216b7ea51ed21f2fa6e0295f12a268a771fcdbda4",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/scholyx_database.sql": {
+      "size": 195633,
+      "sha256": "bbe389f712a3d9f89f8863b0ef74c3d1a2a2f747d30093a6afdbd36ede92440c",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/seeds/017_seed_domain.sql": {
+      "size": 25252,
+      "sha256": "1832a896288336c4f8501507fa3f46edf49b239650cdb3e57e08e50bfd08ac08",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "database/seeds/020_seed_mock_exam_and_test_data.sql": {
+      "size": 51185,
+      "sha256": "b1427cfc659de0dbc2f3148493c4bb6222a52d04778b19701084e09df6fd9bed",
+      "type": ".sql",
+      "status": "unchanged"
+    },
+    "docs/SCHOLYX_SYSTEM_DOCUMENTATION.md": {
+      "size": 33121,
+      "sha256": "ccb08c72ccc1a8aa371a6a8be9cdb973423d37e69c64b0b0ce79a380da7ba21e",
+      "type": ".md",
+      "status": "added"
+    },
+    "frontend/README.md": {
+      "size": 1,
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "type": ".md",
+      "status": "unchanged"
+    },
+    "frontend/index.html": {
+      "size": 1375,
+      "sha256": "c603a241cb615aefcc01c1879f18c7c361bb6a40d6907044c9006fd034bb581c",
+      "type": ".html",
+      "status": "unchanged"
+    },
+    "frontend/metadata.json": {
+      "size": 155,
+      "sha256": "a37d1ee742ca2e79b81918a4ac24173e025d4433728e43002d9d581a56a0471a",
+      "type": ".json",
+      "status": "unchanged"
+    },
+    "frontend/package-lock.json": {
+      "size": 208520,
+      "sha256": "c984d97badea29ffb531c78dc588d43091d6c510752b0261f455bb2fd0a69f62",
+      "type": ".json",
+      "status": "unchanged"
+    },
+    "frontend/package.json": {
+      "size": 1469,
+      "sha256": "2fbc0f4353204d389b3bb0b26dc38047c6e51ab675932da492ed34d451aa4105",
+      "type": ".json",
+      "status": "unchanged"
+    },
+    "frontend/public/admin-password.html": {
+      "size": 3163,
+      "sha256": "805665c885d712e93a821742884c9196fe061c857fb8522e48ad02d0b7df1d40",
+      "type": ".html",
+      "status": "unchanged"
+    },
+    "frontend/scripts/audit-architecture.mjs": {
+      "size": 1342,
+      "sha256": "e4d86128009ded4012dff4d7aed4c9f01be49591c90d2bf9e2cb28c0261d59e3",
+      "type": ".mjs",
+      "status": "unchanged"
+    },
+    "frontend/scripts/audit-screens.mjs": {
+      "size": 928,
+      "sha256": "9ef394d0893d316a43ec23f1bedd59980bbbea9786afa715a2cfd52baf73e583",
+      "type": ".mjs",
+      "status": "unchanged"
+    },
+    "frontend/src/App.tsx": {
+      "size": 19488,
+      "sha256": "18d66a47b9a02afc0bc4d8aaa92b3ff3590791661eda8550c98f93a4dfcac8b2",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/AIAssistantModule.tsx": {
+      "size": 13384,
+      "sha256": "3ef0aef815a3edbdc6df23d8311427e11bb2791e63a10155fc288ba99a474d48",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/AdminAccountsReal.tsx": {
+      "size": 12341,
+      "sha256": "4d0554ba63b6315cc9018a09c1bc453d1ec6396ef64305d86a86a53835ae9e77",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/CmsDatabasePanel.tsx": {
+      "size": 5297,
+      "sha256": "74b70737c6bd87ad242f3b1ddc6eabeb948e1a6389d42a67d06d84eed5c0c7fe",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/ComprehensiveReview.tsx": {
+      "size": 14864,
+      "sha256": "a4795373144075ef13cc33ebab3209214bb1ba075dc60526853c6ce1a35275c6",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/ContentAdminModule.tsx": {
+      "size": 29239,
+      "sha256": "6354aad2bec7b1300e13a4c9abe5b93358815aa1f5d01cf3215873d70a952cbc",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/CosmicCountdown.tsx": {
+      "size": 5556,
+      "sha256": "fd0dba209f590ef3395f66fe57e2a36d5475599bfb67e7859b0c0393eb8c8475",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/FeedbackModal.tsx": {
+      "size": 4138,
+      "sha256": "937c3dd1fca84f440010f708ccdda24d63f0bdaec65b49fa8ba6cba7551c8218",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/FlashcardFlipBox.tsx": {
+      "size": 9116,
+      "sha256": "22bbc470bc1d39c9545475f59b9aa5283fdcb3135f3ad68fbb7dfb86a93cb1d5",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/GuestTrialModal.tsx": {
+      "size": 7351,
+      "sha256": "a4bf260cc33b53d1b6bfc3cafe5b13a24fda22e90c348ef7eea1a6e38ad25c6f",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/LearningModule.tsx": {
+      "size": 27763,
+      "sha256": "099a6fe08e9d20a15c76ff0de0219e8ff302c3c37731e0595c0ca67c3c4d2212",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/MistakeNotebook.tsx": {
+      "size": 21158,
+      "sha256": "b2f4c6d2addf884f8d2d451ec0367d059a51c2e79e60cc1724c1a62accf3f3cd",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/MockExamModule.tsx": {
+      "size": 123105,
+      "sha256": "465cbd9a23badb9c6d3e06f30eb2a2be992f689bd5a0c9a5783e690f3cc77e86",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/Navbar.tsx": {
+      "size": 32620,
+      "sha256": "f6c9ee4eace10bb435a2e2453720115c057fb781538d382e8477918229e5a622",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/PracticeModule.tsx": {
+      "size": 93415,
+      "sha256": "5a3ac5033b78a4951d37c9bf30b9528f93a72dfcdc7aaa7fb40b9b9181d60df7",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/PrivacySettingsPanel.tsx": {
+      "size": 5714,
+      "sha256": "3c99c3b162028d1496de1fd643b5f6f68d4516973e011324cf521e1dbe4432ea",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/ProgressModule.tsx": {
+      "size": 24325,
+      "sha256": "a151a0b62cdd6f00d932f3a4f5387127f6684a01155e31ab6b64041cc03ae630",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/RBACAdminReal.tsx": {
+      "size": 7210,
+      "sha256": "eab85d2d33e1c853d486c5a93b0bc83183de64cb859f5b38630045ae79e811a5",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/SYSVipReal.tsx": {
+      "size": 11367,
+      "sha256": "f5109dd1c8d7fe841243fa36cc44c71c1410f85c217a0496895549680058ed07",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/StarfieldBackground.tsx": {
+      "size": 5419,
+      "sha256": "59fb3aab0483e97bf36c23583c8b05b8d467a68b49c00902f47e860a89950b3e",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/StudentHome.tsx": {
+      "size": 37662,
+      "sha256": "8274775b5ed0ed701b5fd20af59e5bb0bdb00365b6fd652130e928da9c886284",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/SystemAdminModule.tsx": {
+      "size": 6112,
+      "sha256": "0f1d2b19103502010f2a2834ffe16c3cdb476ec000663c884dde1bbc1cd7d122",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/SystemRealPanels.tsx": {
+      "size": 6746,
+      "sha256": "c8307d46b7a3b3cc5bd1c6798598f6cfb298be2392eafd76407b347497c561d6",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/TypingEffect.tsx": {
+      "size": 1760,
+      "sha256": "31a84692a5fe72dea17ab26ce365722f13a05399f06ed0b5faa2a7c366123751",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/UserProfileModal.tsx": {
+      "size": 14000,
+      "sha256": "fca2bb5c9d2af1a080103b96209be2cdba0c4122463d0556b03e548dc5c7ae99",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/VIPPaymentModal.tsx": {
+      "size": 45036,
+      "sha256": "dddd2d263c200569eec106ce1107c7d660d9e6c0a622cec6c141085426074a23",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/common/AccessGuard.tsx": {
+      "size": 9436,
+      "sha256": "a69d6365ab1a5d7cf3c731d7fb67771e011f8bb181f099a4ec87323666a4c87c",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/common/CosmicSidebar.tsx": {
+      "size": 11194,
+      "sha256": "d58b36b4cc195e21cb7eeffd965997cf468b1807dc759310d5a015cf607f7f3e",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/common/RichLessonContent.tsx": {
+      "size": 694,
+      "sha256": "30e285ff642e15286acb733c19e16f48ce6a67fa0b28c23bcd719f4747b7593c",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/common/ScreenNavigatorModal.tsx": {
+      "size": 11855,
+      "sha256": "ea00c8924fe2b5467b1e5b177ca5f2f176560692c798a10b0fa6ae3c70857883",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/common/ScreenPlaceholder.tsx": {
+      "size": 3608,
+      "sha256": "c3e84fb89def65838febc9a081d046c64846ae7e9412dd8616cca44fac2f8076",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/common/ThemeToggle.tsx": {
+      "size": 2849,
+      "sha256": "f889419372e6e667d70e4c63c26c7f8c006336e9ea462ea1998d644379b8759b",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/screens/AuthForgotPasswordScreen.tsx": {
+      "size": 12126,
+      "sha256": "6ef7d361af8b97d57d4c52ed3f6cf1ab5c5a2ebc3539fdaf63dfd2283cb28762",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/screens/AuthLoginScreen.tsx": {
+      "size": 7096,
+      "sha256": "8d238c54fc90bad7d3161e7b841fd6363d53164b15393e9156e1a77bf5f97a7e",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/screens/AuthOtpScreen.tsx": {
+      "size": 12354,
+      "sha256": "0eaa564dae8c93a4fb03cd5923d046ddcd951bba590bf60d229c66c4984b6e80",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/screens/AuthRegisterScreen.tsx": {
+      "size": 11209,
+      "sha256": "d7412e033c000461a7afde279586579d0c3f4a557132b25e850d28c1ef6d5888",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/screens/FreeOverviewScreen.tsx": {
+      "size": 14883,
+      "sha256": "69ce7ac1d242917f35f3f3d1669cd48f18b9fb98ebed5289ec3b58fa5d6780cf",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/screens/OnboardingScreen.tsx": {
+      "size": 15119,
+      "sha256": "8982d4f9c437469c0b5f21bfcf9922b3f042ddcc5f85700fe2a87645ee27a617",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/components/screens/SystemFlowMapScreen.tsx": {
+      "size": 16297,
+      "sha256": "2744345f893f0825492be96992ba788a6c64a7cebc8b1c5834c499fe9cb49768",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/config/examConfig.ts": {
+      "size": 3011,
+      "sha256": "b2765a4a30ca9ccee13072f4072f49aa08c84de85522483583b488a8977e8a22",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/context/AppContext.tsx": {
+      "size": 71881,
+      "sha256": "37f141b3d3b1051b276998a676b641de531b02f93ffd68bf399a07376209da40",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/context/persistence/localStore.ts": {
+      "size": 1744,
+      "sha256": "f7dd8d87755b0fb51d7752db3c5f375170071e44af9bd4e94cd02b0422d35a0d",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/context/session/useServerSession.ts": {
+      "size": 6195,
+      "sha256": "655e0bc4ffecd269302a1703993602477d328f2462781a4ea6ff23f87a944120",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/data/mockData.ts": {
+      "size": 48047,
+      "sha256": "46e504dea34e1f6832567cdd93a29d26df3224a6d3261933a755b30c6e92fb4e",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/index.css": {
+      "size": 14479,
+      "sha256": "d15d26697e15540f91ab320ba42c51259b79e8a6a0c962e2b7b7a089ef904730",
+      "type": ".css",
+      "status": "unchanged"
+    },
+    "frontend/src/main.tsx": {
+      "size": 159,
+      "sha256": "30d02ee59cb6576973dea4368093b2dcae692a40668f288fdbc66a114873fcd3",
+      "type": ".tsx",
+      "status": "unchanged"
+    },
+    "frontend/src/routes/navigation.ts": {
+      "size": 1077,
+      "sha256": "cc3924fc9570cffbd5b8491fd56728fabd55cf8c2d8429841f0747ac3de93cb9",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/routes/screenRegistry.test.ts": {
+      "size": 19890,
+      "sha256": "335a3bf845646334f25099da5a3032178ab387cb54486531fd1341dc4fa45e95",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/routes/screenRegistry.ts": {
+      "size": 21862,
+      "sha256": "c2a10daa61b0dd0bdd6ba42f3b1a679cfc979949be053fe04627ef6bb6bdf6ee",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/services/adminApi.ts": {
+      "size": 6474,
+      "sha256": "131dd4ba97807e3fc6c1d8ac20c5119fa1c458fb1bfd6ed004a9ac2de37eb2cb",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/services/aiApi.ts": {
+      "size": 1261,
+      "sha256": "9407dfa9cb607fa0391c5a3caa786079917c10c6d6a2a1acbf023d812c0ce0f1",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/services/authApi.ts": {
+      "size": 2552,
+      "sha256": "07ffcc15ff45ac7cff3ca049459f43b4e3e8da9eb0739447f390fab81af37aa8",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/services/cmsApi.ts": {
+      "size": 701,
+      "sha256": "ff9ef7016f9172a5aced33c4f2b2c3f17465e0f876d13124935ee6c0bd8537cd",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/services/http/apiClient.ts": {
+      "size": 4188,
+      "sha256": "9cd9fcc62b060a8ed24f766df48271ac1ae165d658f6ead6fc81b3e37d32e482",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/services/learningApi.ts": {
+      "size": 19667,
+      "sha256": "4b7658ad32c012be1db3020dbcbf801a9c08d754a5ed73e0a0e8472e7c9c45ea",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/services/preApi.ts": {
+      "size": 1439,
+      "sha256": "322e11bf9f124a75b4a45ec51d2803d803eca672a047f726c28acb62c15f565d",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/types/index.ts": {
+      "size": 10623,
+      "sha256": "019fae824581e77997001928558cd65ff877454bf762ace3fc94d99aea236239",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/utils/comprehensiveReview.test.ts": {
+      "size": 1851,
+      "sha256": "34cef7b912921abcf6ab5fec66f303cceb1f1b81e1c93dcc36aeed12e1d2ae9b",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/utils/comprehensiveReview.ts": {
+      "size": 3175,
+      "sha256": "a8f5c7b721164bf2e9ba567e9a7d05e00a6bf1c58ca44f301799563fe2623803",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/utils/contentAccess.test.ts": {
+      "size": 1216,
+      "sha256": "97f8afd64f2a59ffa9c879bada821fe8b97b8e6c12a80586eb6be9820e9e90c3",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/src/utils/contentAccess.ts": {
+      "size": 836,
+      "sha256": "d0a9499643c84d6d22b4f796973261785c72f36e3f2277f86525510f6154dfe1",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "frontend/tsconfig.json": {
+      "size": 561,
+      "sha256": "cbc914147cc208c35cb5f6d405f0f0bc3c1c76ae76bf45bbc4f588b924492d2a",
+      "type": ".json",
+      "status": "unchanged"
+    },
+    "frontend/vite.config.ts": {
+      "size": 738,
+      "sha256": "d7acb4749b73f21255d36e249b8f8f990355211c536e107464e016cb8a173047",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "scripts/package-release.sh": {
+      "size": 2679,
+      "sha256": "49163a301b9b8f4b771a69e67d146bd2a49f8bec73210977801b5434f5ecf3d3",
+      "type": ".sh",
+      "status": "unchanged"
+    },
+    "scripts/windows/check-environment.ps1": {
+      "size": 4530,
+      "sha256": "f3bc64fe89e9baeee673110662c7a263f1f7f4b18076fe2a77726f862ee5f5b8",
+      "type": ".ps1",
+      "status": "unchanged"
+    },
+    "scripts/windows/setup-laragon.ps1": {
+      "size": 2166,
+      "sha256": "4c36ba6527467f4e73efa8a51bc66abe328b8bb943e2df23e091427bdfcd4123",
+      "type": ".ps1",
+      "status": "unchanged"
+    },
+    "scripts/windows/setup-xampp.ps1": {
+      "size": 3164,
+      "sha256": "bd3ca52c55ba665af3086223750f6230fe940a951bde200a2b6f1c04e71e2e2e",
+      "type": ".ps1",
+      "status": "unchanged"
+    },
+    "scripts/windows/start-project.ps1": {
+      "size": 4332,
+      "sha256": "a1476458eb8bbbfe5be01e79a1f69b57fd29f1fb77998ac86cb2cc347ede14fe",
+      "type": ".ps1",
+      "status": "unchanged"
+    },
+    "scripts/windows/stop-project.ps1": {
+      "size": 1294,
+      "sha256": "2df856e566bd4f43d3c669caf58c5bf5eae6a7cb1056da87f6df1a880c665d2b",
+      "type": ".ps1",
+      "status": "unchanged"
+    },
+    "scripts/windows/test-project.ps1": {
+      "size": 4660,
+      "sha256": "c20c27e444dca2b88bac68ee07455cfc93bcca364a68ea9e378c23923163f02e",
+      "type": ".ps1",
+      "status": "unchanged"
+    },
+    "tests/gd3/01-public-security.spec.ts": {
+      "size": 1163,
+      "sha256": "c0ddbd334d75c78fd2fab70f5bb29f58ffba3ddaa25d2440f304bb3339c0f209",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "tests/gd3/02-student-readonly.spec.ts": {
+      "size": 1874,
+      "sha256": "0d3edc8a02a7d2d4ca7ecf926b1ac146c933acdabdba33a0bf17045b5eec5464",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "tests/gd3/03-qtv-readonly.spec.ts": {
+      "size": 1813,
+      "sha256": "7df43def46d54d766406ab3e1f626c0b7757c1186612140cad2248017cdefeb0",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "tests/gd3/04-scope-and-coverage.spec.ts": {
+      "size": 1049,
+      "sha256": "01f729f5accc971c0bccda9681320399bb3fb770a3241dc82901667d7efdd791",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "tests/gd3/helpers.ts": {
+      "size": 1474,
+      "sha256": "80de47305f1234a3fde4e016bc97c3163dab0a830f3ec417d05ba98aec85ad07",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "tests/gd3/playwright.config.ts": {
+      "size": 461,
+      "sha256": "413e44d96e626c812ddfaed46a0407c730c90c8314f5c5707ff4725e883b43eb",
+      "type": ".ts",
+      "status": "unchanged"
+    },
+    "tests/scholyx.spec.ts": {
+      "size": 537,
+      "sha256": "e7714eb43cfacff86147e13a2230a5a53e07c04cb61d1658355ff2d7686f0c19",
+      "type": ".ts",
+      "status": "unchanged"
+    }
+  },
+  "removed_from_baseline": {
+    "ARCHITECTURE.md": {
+      "size": 609,
+      "sha256": "eb82e0d7dfb198714f5ba43e69d546bc66b8c1be4a343099ad54eee3258d172f",
+      "type": ".md",
+      "status": "removed"
+    },
+    "BAN-GIAO.md": {
+      "size": 1501,
+      "sha256": "95d1cf995699974ed425847a35c37c9bfc08eb333daabb1bc029e8019353f4c5",
+      "type": ".md",
+      "status": "removed"
+    },
+    "BAO-CAO-CHUAN-HOA-LARAVEL.md": {
+      "size": 9237,
+      "sha256": "fad4333acb5f6bb6bb702a8bdb98142290f24d84f134379f6d97a1f8bbb92a5d",
+      "type": ".md",
+      "status": "removed"
+    },
+    "backend/README.md": {
+      "size": 3824,
+      "sha256": "0b7d09e98729992b317e2ca7ab4165093aaf64897b8cc8c42b2a8824acfcaedc",
+      "type": ".md",
+      "status": "removed"
+    },
+    "database/DATABASE.md": {
+      "size": 31316,
+      "sha256": "9b08b5c1faae6b275d84c6100ec78a62a6970be5a96496ad528ff15a21bfe0b7",
+      "type": ".md",
+      "status": "removed"
+    },
+    "docs/G6_DATABASE_INVENTORY.md": {
+      "size": 105521,
+      "sha256": "86bec3fa35046c274653b76e49946574fccfe85afd855a193b4446e9dfb73181",
+      "type": ".md",
+      "status": "removed"
+    },
+    "docs/G6_DATABASE_VERIFICATION.md": {
+      "size": 135553,
+      "sha256": "4a3a64bbc515766844e67346b49c3b28cdde37654eaba1c2bdf18c97881e7679",
+      "type": ".md",
+      "status": "removed"
+    },
+    "docs/LARAVEL_STANDARDIZATION_PROGRESS.md": {
+      "size": 57545,
+      "sha256": "1a5a7d5dc6e9f87252380007286141da150887d034699d34ab158955e0995342",
+      "type": ".md",
+      "status": "removed"
+    },
+    "scripts/README.md": {
+      "size": 2397,
+      "sha256": "8f924c7a8407ebdbfc632503535b30b229f7398ff8f2de94e9039ddcf7a78eeb",
+      "type": ".md",
+      "status": "removed"
+    }
+  },
+  "phpunit": {
+    "tests": "139",
+    "assertions": "1348",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0",
+    "time": "20.079371"
+  },
+  "note": "Manifest excludes itself from source inventory. SHA-256 of archive supplied separately."
+}

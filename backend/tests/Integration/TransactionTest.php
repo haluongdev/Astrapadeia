@@ -31,6 +31,29 @@ final class TransactionTest extends TestCaseHelper
         $this->assertSame($expected, $hash);
     }
 
+    public function testContainerAndNestedTransactionsUseTheSamePostgresConnection(): void
+    {
+        $connection = \Illuminate\Support\Facades\DB::connection('pgsql');
+        $this->assertSame($connection->getPdo(), app(PDO::class));
+
+        $connection->transaction(function () use ($connection): void {
+            $this->assertSame(1, $connection->transactionLevel());
+            try {
+                UnitOfWork::withTransaction(function (PDO $pdo) use ($connection): void {
+                    $this->assertSame(2, $connection->transactionLevel());
+                    $this->assertSame(app(PDO::class), $pdo);
+                    throw new RuntimeException('Rollback inner savepoint');
+                });
+                $this->fail('Expected inner rollback');
+            } catch (RuntimeException $e) {
+                $this->assertSame('Rollback inner savepoint', $e->getMessage());
+            }
+            $this->assertSame(1, $connection->transactionLevel());
+            $this->assertSame(1, $connection->getPdo()->query('SELECT 1')->fetchColumn());
+        });
+        $this->assertSame(0, $connection->transactionLevel());
+    }
+
     public function testTransactionRollbackLeavesNoPartialDataAndAdvisoryLockSucceeds(): void
     {
         $tempEmail = 'rollback_test_' . bin2hex(random_bytes(4)) . '@scholyx.local';

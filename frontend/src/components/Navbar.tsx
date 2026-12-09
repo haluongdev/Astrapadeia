@@ -1,5 +1,6 @@
 import { authApi } from '../services/authApi';
-import React, { useState } from 'react';
+import { notificationsApi } from '../services/adminApi';
+import React, { useEffect, useState } from 'react';
 import {
   Sparkles,
   BookOpen,
@@ -49,35 +50,37 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenProfileModal,
   onOpenFeedbackModal
 }) => {
-  const handleRealLogout = async (event: React.MouseEvent<HTMLButtonElement>) => {
-    const button = event.currentTarget;
-    if (button.disabled) return;
-    button.disabled = true;
-    try {
-      await authApi.logout();
-      localStorage.removeItem('scholyx_user');
-      localStorage.removeItem('scholyx_pending_registration');
-      window.location.replace('/');
-    } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Không thể đăng xuất. Vui lòng thử lại.');
-      button.disabled = false;
-    }
-  };
   const {
     currentUser,
-    switchRole,
     activeScreenId,
     navigateTo,
+    switchRole,
     mistakeItems,
-    toggleSidebar,
     setSearchPaletteOpen
   } = useApp();
 
-  const [showRoleMenu, setShowRoleMenu] = useState(false);
+  // Đăng xuất tức thì < 50ms: xóa phiên ngay, reset toàn bộ state người dùng, không chờ backend
+  const handleRealLogout = () => {
+    setShowUserMenu(false);
+    setShowMobileMenu(false);
+    switchRole('guest');
+  };
+
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showSubjectDropdown, setShowSubjectDropdown] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
+
+  const vietjackSubjects = [
+    { id: 'toan', label: 'Toán Học 12', desc: 'Đạo hàm, Nguyên hàm, Oxyz, Xác suất' },
+    { id: 'ly', label: 'Vật Lí 12', desc: 'Vật lí nhiệt, Khí lí tưởng, Từ trường, Hạt nhân' },
+    { id: 'hoa', label: 'Hóa Học 12', desc: 'Ester-Lipid, Carbohydrate, Amine, Pin điện' },
+    { id: 'anh', label: 'Tiếng Anh 12', desc: 'Ngữ pháp, Từ vựng, Đọc hiểu & Luyện nói AI' },
+    { id: 'sinh', label: 'Sinh Học 12', desc: 'Di truyền phân tử, Quy luật, Tiến hóa' },
+    { id: 'su', label: 'Lịch Sử 12', desc: 'Thế giới, ASEAN, Cách mạng VN, Đổi mới' },
+    { id: 'dia', label: 'Địa Lí 12', desc: 'Địa lí tự nhiên, Dân cư, Kinh tế & Vùng' }
+  ];
 
   const unresolvedMistakesCount = mistakeItems.filter(m => !m.resolved).length;
 
@@ -233,7 +236,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const { primary: primaryNavItems, more: moreNavItems } = getRoleBasedNavItems();
 
-  const notifications = [
+  const defaultNotifications = [
     {
       id: 'notif-1',
       title: 'Bộ GD&ĐT công bố định dạng đề thi 2026',
@@ -244,66 +247,79 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'notif-2',
-      title: 'Nhắc nhở lộ trình học tập tuần 12',
-      desc: 'Bạn còn 2 bài tập cần hoàn thành hôm nay để giữ chuỗi học 14 ngày!',
+      title: 'Nhắc nhở lộ trình học tập cá nhân hóa',
+      desc: 'Kiểm tra tiến độ và các nhiệm vụ trọng tâm hôm nay để duy trì chuỗi học tập!',
       time: '2 giờ trước',
       unread: true,
-      actionScreen: 'home' as ScreenId
+      actionScreen: 'progress' as ScreenId
     },
     {
       id: 'notif-3',
       title: 'Trợ lý AI Cosmos cập nhật kho tri thức RAG',
-      desc: 'Đã bổ sung bộ công thức Giải tích Oxyz và Vật lí nhiệt lớp 12 mới nhất.',
+      desc: 'Đã bổ sung bộ công thức Giải tích, Vật lí và Hóa học chương trình lớp 12.',
       time: 'Hôm qua',
       unread: false,
       actionScreen: 'ai' as ScreenId
     }
   ];
 
-  const roleLabels: Record<string, { title: string; color: string; desc: string }> = {
-    guest: { title: 'Khách Tham Quan', color: 'text-slate-400 bg-slate-800/80', desc: 'Chưa đăng nhập, làm thử 10 câu' },
-    'student-free': { title: 'Học Sinh (Free)', color: 'text-indigo-400 bg-indigo-950/60 border border-indigo-500/30', desc: 'Gói Miễn phí chuẩn' },
-    'student-vip': { title: 'Học Sinh (VIP)', color: 'text-amber-300 bg-amber-950/60 border border-amber-500/40', desc: 'Đặc quyền vũ trụ không giới hạn' },
-    qtnd: { title: 'QTND (Giáo Viên)', color: 'text-emerald-300 bg-emerald-950/60 border border-emerald-500/40', desc: 'Quản lý ngân hàng đề & RAG' },
-    qtv: { title: 'Quản Trị Viên (QTV)', color: 'text-rose-300 bg-rose-950/60 border border-rose-500/40', desc: 'Hệ thống, phân quyền, giao dịch' }
-  };
+  const [notifications, setNotifications] = useState(defaultNotifications);
 
-  const getCurrentRoleKey = () => {
-    if (currentUser.role === 'guest') return 'guest';
-    if (currentUser.role === 'student') return currentUser.vipTier === 'vip' ? 'student-vip' : 'student-free';
-    if (currentUser.role === 'qtnd') return 'qtnd';
-    return 'qtv';
-  };
+  useEffect(() => {
+    if (currentUser.id === 'guest') {
+      setNotifications(defaultNotifications);
+      return;
+    }
+    notificationsApi
+      .list()
+      .then(res => {
+        if (res && Array.isArray(res.items) && res.items.length > 0) {
+          setNotifications(
+            res.items.map(n => ({
+              id: String(n.id),
+              title: n.title,
+              desc: n.desc,
+              time: n.createdAt ? new Date(n.createdAt).toLocaleDateString('vi-VN') : 'Mới',
+              unread: Boolean(n.unread),
+              actionScreen: (getScreenMetadata(n.actionScreen as ScreenId) ? n.actionScreen : 'home') as ScreenId,
+            }))
+          );
+        } else {
+          setNotifications(defaultNotifications);
+        }
+      })
+      .catch(() => {});
+  }, [currentUser.id]);
+
+  const unreadNotificationsCount = notifications.filter(n => n.unread).length;
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-indigo-900/30 cosmic-glass backdrop-blur-xl">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
-        {/* Left Section: Sidebar Toggle & Brand Logo */}
+        {/* Left Section: Brand Logo */}
         <div className="flex items-center gap-2 sm:gap-3">
-
-
           {/* Brand Logo - Click quay về Trang chủ */}
           <button
             onClick={() => navigateTo('home')}
             className="flex items-center gap-2.5 text-left group transition shrink-0"
             title="Quay về Trang chủ Astrapeidia"
           >
-            <div className="relative w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-cyan-400 p-0.5 shadow-lg shadow-indigo-500/20 group-hover:shadow-cyan-500/40 transition">
-              <div className="w-full h-full bg-[#090d1f] rounded-[10px] flex items-center justify-center">
-                <Sparkles className="w-5 h-5 text-cyan-300 animate-pulse" />
-              </div>
-            </div>
+            <img
+              src="/astrapeidia-logo.png"
+              alt="Logo Astrapeidia"
+              className="w-10 h-10 rounded-xl object-cover shadow-md shadow-indigo-500/20 ring-1 ring-indigo-500/30 group-hover:scale-105 transition"
+            />
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-xl font-space tracking-tight bg-gradient-to-r from-white via-cyan-100 to-cyan-300 bg-clip-text text-transparent group-hover:brightness-110 transition">
+                <span className="font-extrabold text-xl font-space tracking-tight text-white transition">
                   ASTRAPEIDIA
                 </span>
                 <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 hidden sm:inline-block">
-                  GDPT 2018
+                  THPT Lớp 12
                 </span>
               </div>
               <p className="text-[10px] text-slate-400 font-medium hidden md:block -mt-0.5">
-                Vũ Trụ Ôn Thi THPT 2026
+                Ôn Luyện & Thi Thử THPT
               </p>
             </div>
           </button>
@@ -319,6 +335,56 @@ export const Navbar: React.FC<NavbarProps> = ({
               (item.id === 'practice-setup' && activeScreenId === 'practice-room') ||
               (item.id === 'exam-catalog' && (activeScreenId === 'exam-room' || activeScreenId === 'exam-result'));
 
+            // Menu thả chọn môn học kiểu VietJack cho mục Khóa Ôn Luyện (Học sinh & Khách)
+            if (item.id === 'lessons' && (currentUser.role === 'student' || currentUser.role === 'guest')) {
+              return (
+                <div
+                  key={item.id}
+                  className="relative"
+                  onMouseEnter={() => setShowSubjectDropdown(true)}
+                  onMouseLeave={() => setShowSubjectDropdown(false)}
+                >
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('lessons')}
+                    className={`relative px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 interactive-bounce ${
+                      isActive
+                        ? 'text-cyan-300 bg-indigo-500/25 border border-indigo-500/40 shadow-[0_0_15px_-3px_rgba(6,182,212,0.3)]'
+                        : 'text-slate-300 hover:text-white hover:bg-white/5 box-lift-subtle'
+                    }`}
+                  >
+                    <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-cyan-400' : 'text-slate-400'}`} />
+                    <span>{item.label}</span>
+                    <ChevronDown className="w-3 h-3 opacity-75" />
+                  </button>
+
+                  {showSubjectDropdown && (
+                    <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
+                      <div className="rounded-xl cosmic-card p-2 border border-indigo-500/40 shadow-2xl space-y-1">
+                        <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
+                          Chọn Môn Học Lớp 12
+                        </div>
+                        {vietjackSubjects.map(sub => (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => {
+                              navigateTo('lessons', { subjectId: sub.id });
+                              setShowSubjectDropdown(false);
+                            }}
+                            className="astr-subject-dropdown-item w-full text-left px-2.5 py-2 rounded-lg border border-transparent transition flex flex-col"
+                          >
+                            <span className="text-xs font-bold text-white">{sub.label}</span>
+                            <span className="text-[11px] text-slate-400 truncate">{sub.desc}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
             return (
               <button
                 key={item.id + (item.params?.tab || '')}
@@ -331,9 +397,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-cyan-400' : 'text-slate-400'}`} />
                 <span>{item.label}</span>
-                {item.isAura && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping absolute -top-0.5 -right-0.5" />
-                )}
               </button>
             );
           })}
@@ -344,7 +407,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => {
                 setShowMoreMenu(!showMoreMenu);
                 setShowNotifications(false);
-                setShowRoleMenu(false);
                 setShowUserMenu(false);
               }}
               className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-1 interactive-bounce"
@@ -412,15 +474,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => {
                 setShowNotifications(!showNotifications);
                 setShowMoreMenu(false);
-                setShowRoleMenu(false);
                 setShowUserMenu(false);
               }}
               className="p-2 rounded-xl bg-[#0e1329] border border-white/10 text-slate-300 hover:text-white hover:border-indigo-500/40 transition relative interactive-bounce"
               title="Thông báo học tập & đề thi mới"
             >
               <Bell className="w-4 h-4 text-slate-300" />
-              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping absolute top-1.5 right-1.5" />
-              <span className="w-2 h-2 rounded-full bg-cyan-400 absolute top-1.5 right-1.5" />
+              {unreadNotificationsCount > 0 && (
+                <span className="w-2 h-2 rounded-full bg-cyan-500 absolute top-1.5 right-1.5" />
+              )}
             </button>
 
             {showNotifications && (
@@ -433,9 +495,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <Bell className="w-3.5 h-3.5 text-cyan-400" />
                     <span>Thông Báo Mới</span>
                   </div>
-                  <span className="text-[10px] text-cyan-300 bg-cyan-500/20 px-1.5 py-0.5 rounded font-mono">
-                    2 Chưa đọc
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] text-cyan-300 bg-cyan-500/20 px-1.5 py-0.5 rounded font-mono">
+                      {unreadNotificationsCount} Chưa đọc
+                    </span>
+                    {unreadNotificationsCount > 0 && (
+                      <button
+                        onClick={() => {
+                          setNotifications(prev => prev.map(x => ({ ...x, unread: false })));
+                          if (currentUser.id !== 'guest') {
+                            notificationsApi.markAllRead().catch(() => {});
+                          }
+                        }}
+                        className="text-[10px] text-slate-400 hover:text-white underline"
+                      >
+                        Đọc hết
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-2 max-h-72 overflow-y-auto">
@@ -443,6 +520,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <div
                       key={n.id}
                       onClick={() => {
+                        setNotifications(prev => prev.map(x => x.id === n.id ? { ...x, unread: false } : x));
+                        if (currentUser.id !== 'guest' && /^\d+$/.test(n.id)) {
+                          notificationsApi.markRead(n.id).catch(() => {});
+                        }
                         navigateTo(n.actionScreen);
                         setShowNotifications(false);
                       }}
@@ -474,131 +555,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                     Báo lỗi hoặc góp ý cho ban biên tập
                   </button>
                 </div>
-              </div>
-            )}
-          </div>
-
-          {/* Quick Role Switcher (Essential for testing all roles per SRS) */}
-          <div className="relative">
-            <button hidden
-              onClick={() => {
-                setShowRoleMenu(false);
-                setShowMoreMenu(false);
-                setShowNotifications(false);
-                setShowUserMenu(false);
-              }}
-              className="flex items-center gap-1.5 text-xs font-semibold px-2 sm:px-2.5 py-1.5 rounded-xl border border-white/10 bg-[#0e1329] hover:border-indigo-500/40 transition"
-              title="Chế độ thử nghiệm vai trò DEMO (Khách, Học sinh Free/VIP, QTND, QTV)"
-            >
-              <div className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse shrink-0" />
-              <span className="font-bold text-slate-200 text-[11px] sm:text-xs">
-                {roleLabels[getCurrentRoleKey()]?.title.split(' ')[0]}
-              </span>
-              <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 hidden md:inline">
-                DEMO
-              </span>
-              <ChevronDown className="w-3 h-3 text-slate-400" />
-            </button>
-
-            {false && showRoleMenu && (
-              <div className="absolute right-0 mt-2 w-64 rounded-2xl cosmic-card p-2 border border-indigo-500/40 shadow-2xl z-50 animate-fadeIn">
-                <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-white/10 mb-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Chuyển Vai Trò (Chế độ DEMO)
-                  </span>
-                  <span className="text-[9px] uppercase px-1.5 py-0.2 rounded font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                    PROTOTYPE
-                  </span>
-                </div>
-
-                <button
-                  onClick={() => {
-                    switchRole('guest');
-                    setShowRoleMenu(false);
-                    navigateTo('home');
-                  }}
-                  className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition mb-1 flex items-start gap-2 ${
-                    currentUser.role === 'guest' ? 'bg-indigo-600/30 text-cyan-300 font-bold' : 'hover:bg-white/5 text-slate-300'
-                  }`}
-                >
-                  <User className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
-                  <div>
-                    <div className="font-bold">1. Khách Tham Quan</div>
-                    <div className="text-[11px] text-slate-400">Xem công khai, làm thử 10 câu</div>
-                  </div>
-                </button>
-
-                <button
-                  onClick={() => {
-                    switchRole('student', 'free');
-                    setShowRoleMenu(false);
-                    navigateTo('overview-free');
-                  }}
-                  className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition mb-1 flex items-start gap-2 ${
-                    currentUser.role === 'student' && currentUser.vipTier === 'free'
-                      ? 'bg-indigo-600/30 text-cyan-300 font-bold'
-                      : 'hover:bg-white/5 text-slate-300'
-                  }`}
-                >
-                  <BookOpen className="w-4 h-4 text-indigo-400 mt-0.5 shrink-0" />
-                  <div>
-                    <div className="font-bold">2. Học Sinh (Miễn Phí)</div>
-                    <div className="text-[11px] text-slate-400">30 câu/ngày, 10 lượt hỏi AI/ngày</div>
-                  </div>
-                </button>
-
-                <button
-                  onClick={() => {
-                    switchRole('student', 'vip');
-                    setShowRoleMenu(false);
-                    navigateTo('home');
-                  }}
-                  className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition mb-1 flex items-start gap-2 ${
-                    currentUser.role === 'student' && currentUser.vipTier === 'vip'
-                      ? 'bg-indigo-600/30 text-amber-300 font-bold'
-                      : 'hover:bg-white/5 text-slate-300'
-                  }`}
-                >
-                  <Crown className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
-                  <div>
-                    <div className="font-bold text-amber-300">3. Học Sinh (VIP Pass)</div>
-                    <div className="text-[11px] text-slate-400">Luyện không giới hạn, 50 AI/ngày</div>
-                  </div>
-                </button>
-
-                <button
-                  onClick={() => {
-                    switchRole('qtnd');
-                    setShowRoleMenu(false);
-                    navigateTo('cms-lessons');
-                  }}
-                  className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition mb-1 flex items-start gap-2 ${
-                    currentUser.role === 'qtnd' ? 'bg-indigo-600/30 text-emerald-300 font-bold' : 'hover:bg-white/5 text-slate-300'
-                  }`}
-                >
-                  <Settings className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
-                  <div>
-                    <div className="font-bold text-emerald-300">4. QTND (Giáo Viên)</div>
-                    <div className="text-[11px] text-slate-400">Quản lý bài học, đề, RAG</div>
-                  </div>
-                </button>
-
-                <button
-                  onClick={() => {
-                    switchRole('qtv');
-                    setShowRoleMenu(false);
-                    navigateTo('admin-overview');
-                  }}
-                  className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition flex items-start gap-2 ${
-                    currentUser.role === 'qtv' ? 'bg-indigo-600/30 text-rose-300 font-bold' : 'hover:bg-white/5 text-slate-300'
-                  }`}
-                >
-                  <ShieldCheck className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
-                  <div>
-                    <div className="font-bold text-rose-300">5. Quản Trị Viên (QTV)</div>
-                    <div className="text-[11px] text-slate-400">Tài khoản, quyền, audit log</div>
-                  </div>
-                </button>
               </div>
             )}
           </div>

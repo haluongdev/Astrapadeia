@@ -1,21 +1,74 @@
 import React,{useEffect,useState} from 'react';
 import { systemSettingsApi, vipManagementApi } from '../services/adminApi';
+import { aiApi } from '../services/aiApi';
 const field='bg-slate-900 border border-white/20 rounded px-3 py-2 text-white text-sm';
 const money=(x:unknown)=>Number(x||0).toLocaleString('vi-VN')+' ₫';
 export function SYSSettingsReal(){
  const [items,setItems]=useState<any[]>([]),[error,setError]=useState(''),[message,setMessage]=useState('');
- const refresh=()=>systemSettingsApi.list().then(d=>{setItems(d.items||[]);setError('');}).catch(e=>setError(String(e)));
+ const [aiProvider,setAiProvider]=useState<'gemini'|'openai'>('gemini');
+ const [aiModel,setAiModel]=useState('gemini-2.5-flash');
+ const [aiKey,setAiKey]=useState('');
+ const [aiInfo,setAiInfo]=useState<{configured:boolean;maskedKey:string;source:string;pythonAiReachable:boolean}|null>(null);
+ const [aiTestMsg,setAiTestMsg]=useState('');
+ const [aiTesting,setAiTesting]=useState(false);
+
+ const refresh=()=>{
+  systemSettingsApi.list().then(d=>{setItems(d.items||[]);setError('');}).catch(e=>setError(String(e)));
+  aiApi.getConfig().then(c=>{
+   setAiProvider(c.provider==='openai'?'openai':'gemini');
+   setAiModel(c.model||'gemini-2.5-flash');
+   setAiInfo({configured:c.configured,maskedKey:c.maskedKey,source:c.source,pythonAiReachable:c.pythonAiReachable});
+  }).catch(()=>{});
+ };
  useEffect(()=>{refresh();},[]);
  const labels:Record<string,string>={registration_enabled:'Cho phép đăng ký',minimum_password_length:'Độ dài mật khẩu tối thiểu',ai_enabled:'Bật AI',vip_sales_enabled:'Cho phép bán PRE',session_idle_minutes:'Thời gian phiên (phút)'};
  return <div className="space-y-4 text-white"><h3 className="font-bold">Cấu hình hệ thống</h3>
- <p className="text-amber-200 text-sm">Chỉ công tắc đăng ký và độ dài mật khẩu khi đăng ký được thực thi hiện tại. Các mục khác mới lưu, CHƯA áp dụng toàn hệ thống.</p>
+ <p className="text-amber-200 text-sm">Công tắc đăng ký, độ dài mật khẩu, thời gian phiên và công tắc AI được áp dụng trực tiếp trên máy chủ.</p>
  {error&&<p role="alert" className="text-red-300">{error}</p>}{message&&<p className="text-green-300">{message}</p>}
  {items.map(row=><div className="flex flex-wrap gap-3 justify-between border border-white/10 rounded p-3" key={row.key}>
- <div>{labels[row.key]||row.key}<p className="text-xs text-slate-400">{['registration_enabled','minimum_password_length'].includes(row.key)?'Đang áp dụng':'Chưa áp dụng vào nghiệp vụ'}</p></div>
+ <div>{labels[row.key]||row.key}<p className="text-xs text-slate-400">{['registration_enabled','minimum_password_length','ai_enabled','session_idle_minutes'].includes(row.key)?'Đang áp dụng':'Lưu cấu hình'}</p></div>
  <div className="flex gap-2">{typeof row.value==='boolean'?<select className={field} value={String(row.value)} onChange={e=>setItems(v=>v.map(i=>i.key===row.key?{...i,value:e.target.value==='true'}:i))}><option value="true">Bật</option><option value="false">Tắt</option></select>:
  <input className={field+' w-24'} type="number" value={row.value} onChange={e=>setItems(v=>v.map(i=>i.key===row.key?{...i,value:Number(e.target.value)}:i))}/>}
- <button className={field} onClick={async()=>{try{const d=await systemSettingsApi.update(row.key,row.value);setMessage(d.applied?'Đã lưu và áp dụng':'Đã lưu, CHƯA áp dụng');refresh();}catch(e){setError(String(e));}}}>Lưu</button></div>
- </div>)}</div>;
+ <button className={field} onClick={async()=>{try{const d=await systemSettingsApi.update(row.key,row.value);setMessage(d.applied?'Đã lưu và áp dụng':'Đã lưu');refresh();}catch(e){setError(String(e));}}}>Lưu</button></div>
+ </div>)}
+
+ <div className="border border-cyan-500/30 rounded-xl p-4 space-y-3 bg-slate-900/60">
+  <div className="flex flex-wrap items-center justify-between gap-2">
+   <h4 className="font-bold text-cyan-300">Cấu hình AI Thật (API Key LLM &amp; Python RAG)</h4>
+   <span className={`text-xs px-2 py-0.5 rounded-full ${aiInfo?.configured?'bg-emerald-500/20 text-emerald-300':'bg-amber-500/20 text-amber-300'}`}>
+    {aiInfo?.configured?`Đã cấu hình (${aiInfo.maskedKey} • ${aiInfo.source})`:'Chưa có API Key'}
+   </span>
+  </div>
+  <p className="text-xs text-slate-400">
+   Python Vector RAG (:8001): <strong className={aiInfo?.pythonAiReachable?'text-emerald-300':'text-slate-300'}>{aiInfo?.pythonAiReachable?'Đang hoạt động':'Chưa bật (dùng LLM API trực tiếp + RAG PostgreSQL)'}</strong>
+  </p>
+  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+   <select className={field} value={aiProvider} onChange={e=>{const p=e.target.value==='openai'?'openai':'gemini';setAiProvider(p);setAiModel(p==='openai'?'gpt-4o-mini':'gemini-2.5-flash');}}>
+    <option value="gemini">Google Gemini API</option>
+    <option value="openai">OpenAI / Tương thích OpenAI</option>
+   </select>
+   <input className={field} placeholder="Model (vd: gemini-2.5-flash)" value={aiModel} onChange={e=>setAiModel(e.target.value)}/>
+   <input className={field} type="password" placeholder="Dán API Key mới (AIza... hoặc sk-...)" value={aiKey} onChange={e=>setAiKey(e.target.value)}/>
+  </div>
+  <div className="flex flex-wrap gap-2">
+   <button className={field+' bg-cyan-700/60 border-cyan-400/40'} onClick={async()=>{
+    try{
+     await aiApi.updateConfig({provider:aiProvider,model:aiModel,apiKey:aiKey||undefined});
+     setAiKey('');setAiTestMsg('Đã lưu cấu hình API Key AI vào máy chủ.');refresh();
+    }catch(e){setError(String(e));}
+   }}>Lưu API Key AI</button>
+   <button className={field} disabled={aiTesting} onClick={async()=>{
+    setAiTesting(true);setAiTestMsg('');
+    try{
+     const r=await aiApi.testConfig({provider:aiProvider,model:aiModel,apiKey:aiKey||undefined});
+     setAiTestMsg(r.ok?`[PASS] ${r.message} Phản hồi: "${r.reply}"`:`[FAIL] ${r.message}`);
+    }catch(e){setAiTestMsg(String(e));}
+    finally{setAiTesting(false);}
+   }}>{aiTesting?'Đang kiểm tra...':'Kiểm tra kết nối AI thật'}</button>
+  </div>
+  {aiTestMsg&&<p className="text-xs text-cyan-200">{aiTestMsg}</p>}
+ </div>
+ </div>;
 }
 
 export function SYSVipReal(){

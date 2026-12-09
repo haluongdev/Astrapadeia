@@ -13,7 +13,7 @@ export const ScreenPlaceholder: React.FC<ScreenPlaceholderProps> = ({ screenId, 
 
   if (!meta) {
     return (
-      <div className="max-w-2xl mx-auto my-12 p-8 sm:p-12 rounded-3xl cosmic-card border border-rose-500/30 text-center space-y-6 shadow-2xl relative">
+      <div className="max-w-2xl mx-auto my-12 p-8 sm:p-12 rounded-xl cosmic-card border border-rose-500/30 text-center space-y-6 shadow-2xl relative">
         <h2 className="text-2xl font-extrabold text-white font-space">Màn Hình Không Tồn Tại</h2>
         <p className="text-xs text-slate-300">Mã [{screenId}] không hợp lệ.</p>
         <button
@@ -27,10 +27,12 @@ export const ScreenPlaceholder: React.FC<ScreenPlaceholderProps> = ({ screenId, 
   }
 
   return (
-    <div className="max-w-2xl mx-auto my-12 p-8 sm:p-12 rounded-3xl cosmic-card border border-indigo-500/30 text-center space-y-6 shadow-2xl relative">
-      <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-cyan-400/20 via-indigo-600/30 to-purple-600/20 border border-cyan-500/40 text-cyan-300 flex items-center justify-center mx-auto shadow-inner">
-        <Sparkles className="w-8 h-8 text-cyan-300 animate-pulse" />
-      </div>
+    <div className="max-w-2xl mx-auto my-12 p-8 sm:p-12 rounded-xl cosmic-card border border-indigo-500/30 text-center space-y-6 shadow-2xl relative">
+      <img
+        src="/astrapeidia-logo.png"
+        alt="Logo Astrapeidia"
+        className="w-16 h-16 mx-auto rounded-2xl object-cover shadow-lg ring-1 ring-indigo-500/30"
+      />
 
       <div className="space-y-2">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono font-bold">
@@ -59,7 +61,7 @@ export const ScreenPlaceholder: React.FC<ScreenPlaceholderProps> = ({ screenId, 
       <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
         <button
           onClick={() => onNavigate('home')}
-          className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-extrabold text-xs sm:text-sm shadow-xl shadow-cyan-500/20 hover:brightness-110 transition interactive-bounce flex items-center justify-center gap-2"
+          className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-extrabold text-xs sm:text-sm shadow-xl shadow-indigo-500/20 transition interactive-bounce flex items-center justify-center gap-2"
         >
           <Compass className="w-4 h-4" />
           <span>Quay Về Trang Chủ</span>

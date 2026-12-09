@@ -258,7 +258,7 @@ class TextCleaner:
                     continue
             tokens = s.split()
             if len(tokens) >= 5:
-                short = sum(1 for t in tokens if len(re.sub(r"[^a-zA-Z]", "", t)) <= 2)
+                short = sum(1 for t in tokens if sum(1 for ch in t if ch.isalpha()) <= 2)
                 if short / len(tokens) > 0.60:
                     continue
             if s.count("|") >= 2 and len(s) < 80:

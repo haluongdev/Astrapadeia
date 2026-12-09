@@ -59,6 +59,13 @@ export interface ApiLesson {
   trang_thai: string;
   muc_truy_cap: 'public' | 'free' | 'vip';
   tep_dinh_kem: unknown;
+  video_url?: string | null;
+  video_watch_url?: string | null;
+  playlist_url?: string | null;
+  video_channel?: string | null;
+  video_title?: string | null;
+  source_document?: string | null;
+  key_formulas?: string[];
   thoi_luong_phut: number | null;
   thu_tu: number;
   phien_ban: number;

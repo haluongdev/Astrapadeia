@@ -4,49 +4,38 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Scholyx\Modules\PersonalizedLearning\Controllers\PersonalizedLearningController;
 
 final class PersonalizedLearningApiController
 {
-    public function __construct(private readonly PersonalizedLearningController $controller = new PersonalizedLearningController())
+    public function __construct(private readonly PersonalizedLearningController $controller)
     {
     }
 
-    public function getRoadmap(Request $request): Response
+    public function getRoadmap(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->getRoadmap(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->getRoadmap($request);
     }
 
-    public function generateRoadmap(Request $request): Response
+    public function generateRoadmap(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->generateRoadmap(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->generateRoadmap($request);
     }
 
-    public function updateTaskStatus(Request $request): Response
+    public function updateTaskStatus(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->updateTaskStatus(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->updateTaskStatus($request);
     }
 
-    public function getComprehensiveReview(Request $request): Response
+    public function getComprehensiveReview(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->getComprehensiveReview(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->getComprehensiveReview($request);
     }
 
-    public function getCountdown(Request $request): Response
+    public function getCountdown(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->getCountdown(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->getCountdown($request);
     }
 }

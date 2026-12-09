@@ -147,3 +147,46 @@ export const vipManagementApi = {
   reportFull: (days?: number) => management.get<{ daily: any[]; monthly: any[]; conversion: any; note: string }>('/vip/report-full', { query: { days } }),
   demoTransactions: () => management.get<{ items: any[]; simulation: boolean }>('/vip/demo-transactions'),
 };
+
+// ---------------------------------------------------------------------------
+// /api/notifications & /api/feedback — User notifications & editorial feedback
+// ---------------------------------------------------------------------------
+export interface NotificationRow {
+  id: string;
+  type: string;
+  title: string;
+  desc: string;
+  actionScreen: string;
+  unread: boolean;
+  createdAt: string;
+}
+
+export interface FeedbackRow {
+  id: string;
+  userId: string;
+  userName?: string;
+  type: 'question_error' | 'lesson_error' | 'general';
+  rawType?: string;
+  relatedId?: string | null;
+  content: string;
+  status: 'new' | 'in_progress' | 'resolved' | 'rejected';
+  rawStatus?: string;
+  response?: string | null;
+  createdAt: string;
+}
+
+const commonApi = createScopedClient('/api');
+
+export const notificationsApi = {
+  list: () => commonApi.get<{ items: NotificationRow[]; unreadCount: number }>('/notifications'),
+  markRead: (id: string) => commonApi.patch<{ ok: boolean; updated: number }>(`/notifications/${encodeURIComponent(id)}/read`, {}),
+  markAllRead: () => commonApi.patch<{ ok: boolean; updated: number }>('/notifications/all/read', {}),
+};
+
+export const feedbackApi = {
+  list: () => commonApi.get<{ items: FeedbackRow[]; isStaff: boolean }>('/feedback'),
+  create: (body: { type: 'question_error' | 'lesson_error' | 'general'; content: string; relatedId?: string }) =>
+    commonApi.post<{ ok: boolean; item: FeedbackRow }>('/feedback', body),
+  reply: (id: string, response: string, status: 'da_xu_ly' | 'dang_xu_ly' | 'tu_choi' = 'da_xu_ly') =>
+    commonApi.patch<{ ok: boolean; id: string; status: string; response: string }>(`/feedback/${encodeURIComponent(id)}/reply`, { response, status }),
+};

@@ -9,10 +9,10 @@ const USER_SCOPE_PREFIX = 'scholyx_u_';
 export const STORAGE_KEYS = {
   user: 'scholyx_user',
   allUsers: 'scholyx_all_users',
-  lessons: 'scholyx_lessons',
+  lessons: 'scholyx_lessons_v2',
   questions: 'scholyx_questions',
   exams: 'scholyx_exams',
-  rag: 'scholyx_rag',
+  rag: 'scholyx_rag_v2',
   gameStats: 'scholyx_game_stats',
   gameQuests: 'scholyx_game_quests',
   planetStages: 'scholyx_planet_stages',

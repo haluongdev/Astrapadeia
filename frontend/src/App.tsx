@@ -190,7 +190,7 @@ const MainAppContent: React.FC = () => {
                 onClick={() => navigateTo('review-progress', { tab: 'progress' })}
                 className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
                   (screenParams?.tab || 'progress') === 'progress'
-                    ? 'bg-gradient-to-r from-cyan-500 to-indigo-600 text-slate-950 shadow-md shadow-cyan-500/20'
+                    ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-md shadow-indigo-500/20'
                     : 'text-slate-400 hover:text-white hover:bg-white/5'
                 }`}
               >
@@ -226,7 +226,7 @@ const MainAppContent: React.FC = () => {
         {/* 17 · Lộ trình cá nhân hóa tuần VIP */}
         {activeScreenId === 'vip-roadmap' && (
           <div className="space-y-6">
-            <div className="p-5 sm:p-6 rounded-3xl cosmic-card border border-amber-500/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="p-5 sm:p-6 rounded-xl cosmic-card border border-amber-500/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-xs uppercase font-bold text-amber-400">
                   <Crown className="w-4 h-4 text-amber-400" />
@@ -269,7 +269,7 @@ const MainAppContent: React.FC = () => {
         {/* 19 · So sánh VIP & thanh toán */}
         {activeScreenId === 'vip-pricing' && (
           <div className="space-y-6">
-            <div className="p-6 rounded-3xl cosmic-card border border-amber-500/30 text-center space-y-3">
+            <div className="p-6 rounded-xl cosmic-card border border-amber-500/30 text-center space-y-3">
               <span className="text-xs uppercase font-bold text-amber-400">
                 Bảng Giá Gói VIP & Cổng Thanh Toán
               </span>
@@ -327,7 +327,7 @@ const MainAppContent: React.FC = () => {
         {/* 26 · Phản hồi & chất lượng nội dung (QTND) */}
         {activeScreenId === 'cms-feedback' && (
           <div className="space-y-6">
-            <div className="p-6 rounded-3xl cosmic-card border border-emerald-500/30 space-y-3">
+            <div className="p-6 rounded-xl cosmic-card border border-emerald-500/30 space-y-3">
               <span className="text-xs uppercase font-bold text-emerald-400">
                 Quản lý Phản Hồi & Chất Lượng Nội Dung
               </span>
@@ -392,12 +392,14 @@ const MainAppContent: React.FC = () => {
       <footer className="relative z-10 border-t border-indigo-950/60 bg-[#060814]/90 backdrop-blur-md py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-400">
           <div className="flex items-center gap-2.5">
-            <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-cyan-400 to-indigo-600 flex items-center justify-center text-slate-950 font-black">
-              <Sparkles className="w-3.5 h-3.5" />
-            </div>
+            <img
+              src="/astrapeidia-logo.png"
+              alt="Logo Astrapeidia"
+              className="w-6 h-6 rounded-md object-cover shadow-sm"
+            />
             <span className="font-extrabold text-slate-200 tracking-wider">ASTRAPEIDIA</span>
             <span className="text-slate-500">•</span>
-            <span>Hệ thống Ôn Thi THPT Chuẩn GDPT 2018 (ISO/IEC/IEEE 29148)</span>
+            <span>Hệ thống Ôn Thi THPT Chương Trình THPT Lớp 12</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-4 text-xs">

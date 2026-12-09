@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CmsDatabasePanel } from './CmsDatabasePanel';
+import { KeyPointsManagerPanel } from './admin/KeyPointsManagerPanel';
 import {
   Settings,
   BookOpen,
@@ -62,7 +63,7 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
   const [editingQuestion, setEditingQuestion] = useState<Partial<Question>>({
     subjectId: 'toan',
     grade: 12,
-    chapterId: 'chap-toan-1',
+    chapterId: 'TOAN_KSHS',
     topic: 'Ứng dụng đạo hàm',
     type: 'choice',
     level: 'nhan_biet',
@@ -138,7 +139,7 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
       return;
     }
     if (currentUser.id === 'guest') {
-      showToast('Chức năng AI sinh câu hỏi nháp cần kết nối Backend & AI Service (đăng nhập tài khoản QTND).');
+      showToast('Chức năng AI sinh câu hỏi nháp cần đăng nhập tài khoản QTND và kết nối máy chủ.');
       return;
     }
     setIsGeneratingDrafts(true);
@@ -181,7 +182,14 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
         content: draft.noi_dung,
         options: Array.isArray(draft.du_lieu_cau_hoi?.phuong_an) ? draft.du_lieu_cau_hoi.phuong_an : undefined,
         correctOptionIndex: typeof draft.dap_an_dung?.index === 'number' ? draft.dap_an_dung.index : undefined,
-        shortAnswer: draft.dap_an_dung?.gia_tri ? String(draft.dap_an_dung.gia_tri) : undefined,
+        propositions: Array.isArray(draft.du_lieu_cau_hoi?.menh_de)
+          ? draft.du_lieu_cau_hoi.menh_de.map((m: any) => ({
+              id: String(m.id || ''),
+              text: String(m.text || ''),
+              isCorrect: Boolean(draft.dap_an_dung?.menh_de?.[m.id]),
+            }))
+          : undefined,
+        shortAnswerKey: draft.dap_an_dung?.gia_tri ? String(draft.dap_an_dung.gia_tri) : undefined,
         explanation: draft.loi_giai || 'Đã duyệt bởi QTND.',
         accessTier: 'free',
         status: 'published',
@@ -221,7 +229,7 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
       id: editingQuestion.id || `q-${editingQuestion.subjectId}-${Date.now()}`,
       subjectId: editingQuestion.subjectId || 'toan',
       grade: editingQuestion.grade || 12,
-      chapterId: editingQuestion.chapterId || 'chap-toan-1',
+      chapterId: editingQuestion.chapterId || 'TOAN_KSHS',
       topic: editingQuestion.topic || 'Chủ đề',
       type: editingQuestion.type || 'choice',
       level: editingQuestion.level || 'nhan_biet',
@@ -242,8 +250,45 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
   };
 
   // AI Exam Matrix Generator handler
-  const handleGenerateExamByAI = () => {
+  const handleGenerateExamByAI = async () => {
     setIsGeneratingExam(true);
+    if (currentUser.id !== 'guest') {
+      try {
+        const res = await aiApi.generateExamMatrix({
+          subjectId: matrixSubject,
+          title: matrixTitle,
+          loai_de: 'thi_thu',
+          mcqCount: 12,
+          trueFalseCount: 4,
+          shortAnswerCount: 6,
+        });
+        const createdExam: Exam = {
+          id: res.exam.ma_de,
+          title: res.exam.tieu_de,
+          code: res.exam.ma_de,
+          subjectId: matrixSubject,
+          grade: 12,
+          year: 2026,
+          durationMinutes: res.exam.thoi_gian_phut,
+          maxScore: 10,
+          accessTier: 'free',
+          status: 'draft',
+          isStandardTHPT: true,
+          description: `Đề nháp AI ráp theo ma trận QĐ 764 (${res.matchedTotal}/${res.requestedTotal} câu từ ngân hàng đã duyệt).`,
+          totalSubmissions: 0,
+          parts: [],
+        };
+        addOrUpdateExam(createdExam);
+        showToast(`Đã tạo đề NHÁP ${res.exam.ma_de} (${res.matchedTotal} câu) trong PostgreSQL. Vui lòng duyệt trước khi xuất bản!`);
+        setIsGeneratingExam(false);
+        return;
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : 'Không tạo được đề theo ma trận từ máy chủ.');
+        setIsGeneratingExam(false);
+        return;
+      }
+    }
+
     setTimeout(() => {
       const subQuestions = questions.filter(q => q.subjectId === matrixSubject);
       const newExam: Exam = {
@@ -287,7 +332,7 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
       addOrUpdateExam(newExam);
       setIsGeneratingExam(false);
       showToast('AI đã tổng hợp câu hỏi từ ngân hàng và tạo đề thi mới thành công!');
-    }, 1200);
+    }, 600);
   };
 
   // RAG upload handler
@@ -335,6 +380,7 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
         <div className="flex items-center gap-1.5 bg-[#0a0e22] p-1 rounded-xl border border-white/5 overflow-x-auto">
           {[
             { id: 'questions', label: 'Ngân Hàng Câu Hỏi' },
+            { id: 'key_points', label: 'Kiến Thức Trọng Tâm' },
             { id: 'exam_matrix', label: 'Tạo Đề Bằng AI' },
             { id: 'rag', label: 'Kho Tri Thức RAG' },
           ].map(t => (
@@ -363,6 +409,11 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
             ✕
           </button>
         </div>
+      )}
+
+      {/* Tab 1.5: Quản lý Kiến thức trọng tâm & Hình ảnh minh họa (QTND -> đồng bộ Học sinh) */}
+      {(activeTab as string) === 'key_points' && (
+        <KeyPointsManagerPanel subjects={subjects} lessons={lessons} />
       )}
 
       {/* Tab 1: Question Bank Management (FR-CMS-04, 05) */}
@@ -708,7 +759,7 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
                   type="text"
                   value={ragSource}
                   onChange={e => setRagSource(e.target.value)}
-                  placeholder="Ví dụ: Bản quyền GDPT 2018 NXB GDVN"
+                  placeholder="Ví dụ: Bản quyền THPT Lớp 12 NXB GDVN"
                   className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-xs text-white focus:outline-none"
                 />
               </div>
@@ -796,7 +847,7 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
       {/* Modal: Create/Edit Question */}
       {showQuestionModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-2xl p-6 sm:p-8 rounded-3xl cosmic-card border border-emerald-500/40 space-y-4 my-auto max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-2xl p-6 sm:p-8 rounded-xl cosmic-card border border-emerald-500/40 space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <h3 className="font-bold text-white text-base">Biên Soạn Câu Hỏi Mới</h3>
               <button onClick={() => setShowQuestionModal(false)} className="text-slate-400 hover:text-white">✕</button>

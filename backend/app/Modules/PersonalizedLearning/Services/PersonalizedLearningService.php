@@ -131,18 +131,16 @@ final class PersonalizedLearningService
             $timeWarning = ($daysUntilExam * $input['dailyStudyMinutes']) < (count($prioritizedTopics) * 90);
 
             $aiNote = 'Lộ trình cá nhân hóa được tạo tự động bởi hệ thống dựa trên kết quả làm bài và mục tiêu môn học.';
-            if (AIService::isPythonAiConfigured()) {
-                $aiAnalysis = AIService::callPythonAiService('/chat/roadmap-analyze', [
-                    'lop_dang_hoc' => (int)($profile['lop_dang_hoc'] ?? 12),
-                    'so_phut_hoc_moi_ngay' => $input['dailyStudyMinutes'],
-                    'days_until_exam' => $daysUntilExam,
-                    'average_mastery' => $avgMastery,
-                    'weak_topics' => array_slice($prioritizedTopics, 0, 6),
-                ], 6);
-                if ($aiAnalysis !== null && is_string($aiAnalysis['summary'] ?? null) && trim($aiAnalysis['summary']) !== '') {
-                    $aiNote = trim($aiAnalysis['summary']);
-                    $weakAssessment['aiSummary'] = $aiNote;
-                }
+            $aiSummary = AIService::analyzeRoadmapSummary([
+                'lop_dang_hoc' => (int)($profile['lop_dang_hoc'] ?? 12),
+                'so_phut_hoc_moi_ngay' => $input['dailyStudyMinutes'],
+                'days_until_exam' => $daysUntilExam,
+                'average_mastery' => $avgMastery,
+                'weak_topics' => array_slice($prioritizedTopics, 0, 6),
+            ]);
+            if ($aiSummary !== null && trim($aiSummary) !== '') {
+                $aiNote = trim($aiSummary);
+                $weakAssessment['aiSummary'] = $aiNote;
             }
 
             $insRoadmap = $pdo->prepare(

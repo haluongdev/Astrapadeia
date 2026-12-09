@@ -12,7 +12,10 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { ScreenId } from '../../types';
-import { authApi } from '../../services/authApi';
+import {
+  requestPasswordResetOtpLocal,
+  resetPasswordWithOtpLocal,
+} from '../../services/localAuthStore';
 
 interface AuthForgotPasswordScreenProps {
   onNavigate: (screenId: ScreenId) => void;
@@ -45,16 +48,16 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
     setIsLoading(true);
 
     try {
-      const result = await authApi.forgotPassword(normalizedEmail);
+      const result = await requestPasswordResetOtpLocal(normalizedEmail);
+      if (!result.success) {
+        setErrorMessage(result.message);
+        return;
+      }
       setEmail(normalizedEmail);
       setStep(2);
 
-      // Only show test OTP on a locally served development frontend.
-      const localFrontend = ['localhost', '127.0.0.1']
-        .includes(window.location.hostname);
-
-      if (import.meta.env.DEV && localFrontend && result.devOtp) {
-        setDevResetOtp(result.devOtp);
+      if (result.otpRecord?.deliveryMode === 'local_preview' && result.otpRecord.code) {
+        setDevResetOtp(result.otpRecord.code);
         setShowDevResetOtp(true);
       }
     } catch (error) {
@@ -89,11 +92,15 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
     setIsLoading(true);
 
     try {
-      await authApi.resetPassword(
+      const res = resetPasswordWithOtpLocal(
         email.trim().toLowerCase(),
         resetCode.trim(),
         newPassword
       );
+      if (!res.success) {
+        setErrorMessage(res.message);
+        return;
+      }
 
       setResetCode('');
       setNewPassword('');
@@ -112,15 +119,15 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
     }
   };
   return (
-    <div className="max-w-md mx-auto my-6 p-6 sm:p-8 rounded-3xl cosmic-card border border-indigo-500/30 relative shadow-2xl">
+    <div className="max-w-md mx-auto my-6 p-6 sm:p-8 rounded-xl cosmic-card border border-indigo-500/30 relative shadow-2xl">
       <div className="text-center space-y-2 mb-6">
-        <div className="inline-flex p-3 rounded-2xl bg-gradient-to-tr from-amber-500/30 via-indigo-600/30 to-cyan-500/30 border border-amber-500/40 text-amber-300 shadow-inner">
-          <Key className="w-7 h-7" />
-        </div>
-        <div className="flex items-center justify-center gap-1.5 text-xs uppercase font-bold text-cyan-400">
-          <span className="font-mono">Màn hình 05</span>
-          <span>•</span>
-          <span>Khôi phục Mật khẩu</span>
+        <img
+          src="/astrapeidia-logo.png"
+          alt="Logo Astrapeidia"
+          className="w-12 h-12 mx-auto rounded-2xl object-cover shadow-md ring-1 ring-indigo-500/30"
+        />
+        <div className="text-xs uppercase font-bold text-cyan-400">
+          Khôi phục Mật khẩu Astrapeidia
         </div>
         <h2 className="text-2xl font-extrabold text-white font-space">
           {step === 1 && 'Khôi Phục Mật Khẩu'}
@@ -144,7 +151,7 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
               role="dialog"
               aria-modal="true"
               aria-label="OTP khôi phục thử nghiệm"
-              className="w-full max-w-sm rounded-3xl border border-cyan-500/40 bg-[#11172e] p-6 shadow-2xl text-center space-y-4"
+              className="w-full max-w-sm rounded-xl border border-cyan-500/40 bg-[#11172e] p-6 shadow-2xl text-center space-y-4"
             >
               <div className="text-xs font-bold uppercase tracking-widest text-cyan-300">
                 Astrapeidia - Mã xác nhận khôi phục
@@ -200,7 +207,7 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 via-indigo-500 to-cyan-500 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg hover:brightness-110 transition interactive-bounce disabled:opacity-50"
+            className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg transition interactive-bounce disabled:opacity-50"
           >
             {isLoading ? <span>Đang kiểm tra tài khoản...</span> : <span>Gửi Mã Đặt Lại Mật Khẩu</span>}
           </button>
@@ -264,7 +271,7 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-400 via-teal-500 to-cyan-500 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg hover:brightness-110 transition interactive-bounce disabled:opacity-50"
+            className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg transition interactive-bounce disabled:opacity-50"
           >
             {isLoading ? <span>Đang cập nhật...</span> : <span>Lưu Mật Khẩu & Đăng Xuất Mọi Thiết Bị</span>}
           </button>
@@ -280,7 +287,7 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
           </p>
           <button
             onClick={() => onNavigate('auth-login')}
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg hover:brightness-110 transition interactive-bounce"
+            className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition interactive-bounce"
           >
             <span>Đến Trang Đăng Nhập</span>
             <ArrowRight className="w-4 h-4" />

@@ -93,8 +93,8 @@ _shared_embedder = None
 def _get_embedder(model_name: str = os.getenv("CHUNK_EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")):
     global _shared_embedder
     if _shared_embedder is None:
-        from sentence_transformers import SentenceTransformer
-        _shared_embedder = SentenceTransformer(model_name)
+        from ..core.embedding import get_sentence_embedder
+        _shared_embedder = get_sentence_embedder(model_name)
     return _shared_embedder
 
 
@@ -116,7 +116,7 @@ _NOISE_RE = re.compile(
     (?:aaa|eee|nnn|rrr){2,}
     | (?:Siiee|BOPRNTETIEE|fentty|yaregtt|Pyeeneey)
     | (?:Asan\s*\||Wace\s*\||Tame\s+fa|NE\s+ft)
-    | ^[^a-zA-Z]{6,}$
+    | ^[\W\d_]{6,}$
     | ^[=\-\+\*\.]{3,}
     """,
     re.VERBOSE | re.IGNORECASE,
@@ -258,7 +258,7 @@ class SemanticChunker:
             r"\1<DOT>", text, flags=re.IGNORECASE
         )
         text = re.sub(r"(\d)\.(\d)", r"\1<DOT>\2", text)
-        parts = re.split(r"(?<=[.!?])\s+(?=[A-Z\"(•])", text)
+        parts = re.split(r"(?<=[.!?])\s+(?=[^\W\da-z_]|[\"(•])", text)
         return [p.replace("<DOT>", ".").strip() for p in parts if p.strip()]
 
     # ── embedding ─────────────────────────────────────────────────────────────
@@ -558,6 +558,20 @@ def chunk_text(text: str, source_type: str) -> List[Dict]:
     output = _remove_intra_repetition(output)
     output = _filter_by_size(output, min_words=cfg.min_words, max_words=cfg.max_words)
     output = _deduplicate_chunks(output, cfg.dedup_similarity_threshold)
+
+    if not output:
+        fallback_txt = _strip_page_placeholders(re.sub(r"\s+", " ", text or "").strip())
+        if fallback_txt:
+            words = fallback_txt.split()
+            output.append({
+                "source_type": source_type,
+                "page_start": None,
+                "page_end": None,
+                "text": fallback_txt,
+                "word_count": len(words),
+                "token_count": _tokens(fallback_txt),
+                "semantic_score": 1.0,
+            })
 
     print(f"[RAG Chunking] Final chunks after post-processing: {len(output)}", flush=True)
     return output

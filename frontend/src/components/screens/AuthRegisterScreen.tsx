@@ -6,32 +6,35 @@ import {
   User,
   GraduationCap,
   ArrowRight,
-  ShieldCheck,
   AlertCircle,
   Eye,
-  EyeOff,
-  CheckCircle2
+  EyeOff
 } from 'lucide-react';
 import { ScreenId } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { authApi } from '../../services/authApi';
+import { GoogleAuthModal, GoogleLogoSvg } from '../common/GoogleAuthModal';
+import type { GoogleAccountInput } from '../../services/localAuthStore';
 
 interface AuthRegisterScreenProps {
   onNavigate: (screenId: ScreenId) => void;
 }
 
 export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNavigate }) => {
-  const { setPendingRegistration } = useApp();
+  const { registerWithEmailOtp, registerWithGoogle } = useApp();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [grade, setGrade] = useState<'10' | '11' | '12'>('12');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [agreeTerms, setAgreeTerms] = useState(false);
-  const [agreePrivacy, setAgreePrivacy] = useState(false);
+  const [agreeTerms, setAgreeTerms] = useState(true);
+  const [agreePrivacy, setAgreePrivacy] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  // Google Quick Register state
+  const [googleModalOpen, setGoogleModalOpen] = useState(false);
+  const [googleError, setGoogleError] = useState('');
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,7 +44,7 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
       return;
     }
     if (!email.includes('@') || !email.includes('.')) {
-      setErrorMessage('Email không hợp lệ.');
+      setErrorMessage('Địa chỉ Gmail/Email không hợp lệ.');
       return;
     }
     if (password.length < 8) {
@@ -56,20 +59,19 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
       setErrorMessage('Bạn cần đồng ý với Điều khoản và Chính sách bảo vệ dữ liệu.');
       return;
     }
+
     setIsLoading(true);
     try {
-      await authApi.register({
+      const res = await registerWithEmailOtp({
         fullName: name.trim(),
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
         grade: Number(grade) as 10 | 11 | 12,
         password,
-        agreeTerms,
-        agreePrivacy,
-        termsVersion: '1.0',
-        privacyVersion: '1.0'
       });
-      // Never persist passwords, even temporarily.
-      setPendingRegistration({ name: name.trim(), email: email.trim(), grade: Number(grade) as 10 | 11 | 12 });
+      if (!res.success) {
+        setErrorMessage(res.message);
+        return;
+      }
       setPassword('');
       setConfirmPassword('');
       onNavigate('auth-otp');
@@ -79,26 +81,60 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
       setIsLoading(false);
     }
   };
+
+  const handleGoogleRegisterSelect = (account: GoogleAccountInput) => {
+    setGoogleError('');
+    setErrorMessage('');
+    const res = registerWithGoogle(account);
+    if (!res.success) {
+      setGoogleError(res.message);
+      return;
+    }
+    setGoogleModalOpen(false);
+    onNavigate(res.targetScreen || 'home');
+  };
+
   return (
-    <div className="max-w-md mx-auto my-6 p-6 sm:p-8 rounded-3xl cosmic-card border border-indigo-500/30 relative shadow-2xl">
+    <div className="max-w-md mx-auto my-6 p-6 sm:p-8 rounded-xl cosmic-card border border-indigo-500/30 relative shadow-2xl">
       <div className="absolute -top-12 -right-12 w-48 h-48 bg-purple-500/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-10 -left-10 w-44 h-44 bg-cyan-500/15 rounded-full blur-2xl pointer-events-none" />
 
-      <div className="relative z-10 space-y-6">
+      <div className="relative z-10 space-y-5">
         {/* Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex p-3 rounded-2xl bg-gradient-to-tr from-cyan-500/30 via-indigo-600/30 to-purple-600/30 border border-cyan-500/40 text-cyan-300 shadow-inner">
-            <UserPlus className="w-7 h-7" />
-          </div>
-          <div className="flex items-center justify-center gap-1.5 text-xs uppercase font-bold text-cyan-400">
-            <span>Đăng ký Học sinh</span>
+          <img
+            src="/astrapeidia-logo.png"
+            alt="Logo Astrapeidia"
+            className="w-12 h-12 mx-auto rounded-2xl object-cover shadow-md ring-1 ring-indigo-500/30"
+          />
+          <div className="text-xs uppercase font-bold text-cyan-400">
+            Đăng ký Học sinh Astrapeidia
           </div>
           <h2 className="text-2xl font-extrabold text-white font-space">
             Tạo Tài Khoản Mới
           </h2>
           <p className="text-xs text-slate-400">
-            Bắt đầu hành trình chinh phục kỳ thi tốt nghiệp THPT chuẩn GDPT 2018
+            Bắt đầu hành trình chinh phục kỳ thi tốt nghiệp THPT chương trình lớp 12
           </p>
+        </div>
+
+        {/* Google Quick Register Button */}
+        <button
+          type="button"
+          onClick={() => {
+            setGoogleError('');
+            setGoogleModalOpen(true);
+          }}
+          className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-md transition"
+        >
+          <GoogleLogoSvg className="w-4 h-4" />
+          <span>Đăng ký nhanh với Google</span>
+        </button>
+
+        <div className="flex items-center gap-3 text-[11px] text-slate-400">
+          <div className="flex-1 h-px bg-white/10" />
+          <span>hoặc đăng ký bằng Gmail + OTP</span>
+          <div className="flex-1 h-px bg-white/10" />
         </div>
 
         {errorMessage && (
@@ -128,7 +164,7 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
 
           <div>
             <label className="text-slate-300 font-semibold block mb-1">
-              Email đăng ký: <span className="text-rose-400">*</span>
+              Gmail nhận mã OTP xác thực: <span className="text-rose-400">*</span>
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -136,7 +172,7 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
                 type="email"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
-                placeholder="hocsinh@scholyx.edu.vn"
+                placeholder="hocsinh@gmail.com"
                 className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#0a0e22] border border-white/10 text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none transition"
               />
             </div>
@@ -144,7 +180,7 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
 
           <div>
             <label className="text-slate-300 font-semibold block mb-1">
-              Khối lớp đang học (GDPT 2018): <span className="text-rose-400">*</span>
+              Khối lớp đang học: <span className="text-rose-400">*</span>
             </label>
             <div className="grid grid-cols-3 gap-2">
               {(['10', '11', '12'] as const).map(g => (
@@ -204,7 +240,7 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
             </div>
           </div>
 
-          {/* Legal Compliance (FR-AUTH-02, Law 91/2025/QH15) */}
+          {/* Legal Compliance */}
           <div className="space-y-2 pt-1 border-t border-white/5">
             <label className="flex items-start gap-2 cursor-pointer text-slate-300">
               <input
@@ -237,7 +273,7 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
             className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 via-indigo-500 to-purple-600 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20 hover:brightness-110 transition interactive-bounce disabled:opacity-50"
           >
             {isLoading ? (
-              <span>Đang gửi mã kích hoạt...</span>
+              <span>Đang gửi mã OTP về Gmail...</span>
             ) : (
               <>
                 <UserPlus className="w-4 h-4" />
@@ -248,8 +284,7 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
           </button>
         </form>
 
-        {/* Link back to login */}
-        <div className="text-center pt-2 border-t border-white/5 text-xs text-slate-400">
+        <div className="text-center text-xs text-slate-400 pt-2 border-t border-white/5">
           Đã có tài khoản?{' '}
           <button
             onClick={() => onNavigate('auth-login')}
@@ -259,6 +294,14 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
           </button>
         </div>
       </div>
+
+      <GoogleAuthModal
+        open={googleModalOpen}
+        mode="register"
+        externalError={googleError}
+        onClose={() => setGoogleModalOpen(false)}
+        onSelectAccount={handleGoogleRegisterSelect}
+      />
     </div>
   );
 };

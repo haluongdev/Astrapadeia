@@ -19,6 +19,14 @@ import {
   RankedOpponent,
   RankTier
 } from '../types';
+import {
+  GRADE12_CHAPTERS,
+  GRADE12_LESSONS,
+  GRADE12_RAG_DOCS
+} from './grade12Curriculum';
+import { LESSON_KEY_POINTS } from './curriculum/lessonKeyPoints';
+import { LESSON_QUESTION_BANK } from './curriculum/lessonQuestionBank';
+import { PAST_NATIONAL_EXAMS } from './curriculum/pastNationalExams';
 
 export const INITIAL_SUBJECTS: Subject[] = [
   {
@@ -86,197 +94,21 @@ export const INITIAL_SUBJECTS: Subject[] = [
   }
 ];
 
-export const INITIAL_CHAPTERS: Chapter[] = [
-  // Toán 12
-  {
-    id: 'chap-toan-1',
-    subjectId: 'toan',
-    grade: 12,
-    title: 'Chương I: Ứng Dụng Đạo Hàm Khảo Sát & Vẽ Đồ Thị Hàm Số',
-    order: 1,
-    description: 'Tính đơn điệu, cực trị, giá trị lớn nhất - nhỏ nhất, tiệm cận và đồ thị'
-  },
-  {
-    id: 'chap-toan-2',
-    subjectId: 'toan',
-    grade: 12,
-    title: 'Chương II: Toạ Độ Không Gian Oxyz & Véctơ',
-    order: 2,
-    description: 'Véctơ trong không gian, hệ toạ độ Oxyz, phương trình mặt phẳng, đường thẳng'
-  },
-  {
-    id: 'chap-toan-3',
-    subjectId: 'toan',
-    grade: 12,
-    title: 'Chương III: Nguyên Hàm, Tích Phân & Ứng Dụng',
-    order: 3,
-    description: 'Định nghĩa, tính chất, phương pháp đổi biến, từng phần, diện tích và thể tích'
-  },
-  {
-    id: 'chap-toan-4',
-    subjectId: 'toan',
-    grade: 12,
-    title: 'Chương IV: Xác Suất Có Điều Kiện & Biến Cố Độc Lập',
-    order: 4,
-    description: 'Công thức nhân xác suất, xác suất có điều kiện, công thức xác suất toàn phần'
-  },
-  // Vật lí 12
-  {
-    id: 'chap-ly-1',
-    subjectId: 'ly',
-    grade: 12,
-    title: 'Chương I: Vật Lí Nhiệt & Động Học Phân Tử',
-    order: 1,
-    description: 'Mô hình động học phân tử, nhiệt dung riêng, nhiệt hóa hơi, nguyên lý nhiệt động học'
-  },
-  {
-    id: 'chap-ly-2',
-    subjectId: 'ly',
-    grade: 12,
-    title: 'Chương II: Khí Lí Tưởng & Các Định Luật Khí',
-    order: 2,
-    description: 'Phương trình trạng thái khí lí tưởng, định luật Boyle, Charles'
-  },
-  {
-    id: 'chap-ly-3',
-    subjectId: 'ly',
-    grade: 12,
-    title: 'Chương III: Từ Trường & Cảm Ứng Điện Từ',
-    order: 3,
-    description: 'Lực từ, cảm ứng từ, hiện tượng tự cảm, sóng điện từ'
-  },
-  // Hóa 12
-  {
-    id: 'chap-hoa-1',
-    subjectId: 'hoa',
-    grade: 12,
-    title: 'Chương I: Ester - Lipid & Chất Giặt Rửa',
-    order: 1,
-    description: 'Đồng phân danh pháp ester, phản ứng xà phòng hóa, chất béo'
-  },
-  {
-    id: 'chap-hoa-2',
-    subjectId: 'hoa',
-    grade: 12,
-    title: 'Chương II: Carbohydrate',
-    order: 2,
-    description: 'Glucose, Fructose, Saccharose, Tinh bột và Cellulose'
-  }
-];
+export const INITIAL_CHAPTERS: Chapter[] = GRADE12_CHAPTERS;
 
-export const INITIAL_LESSONS: Lesson[] = [
-  {
-    id: 'les-toan-1',
-    chapterId: 'chap-toan-1',
-    subjectId: 'toan',
-    grade: 12,
-    title: 'Bài 1: Tính đơn điệu và dấu của đạo hàm cấp một',
-    accessTier: 'public',
-    status: 'published',
-    order: 1,
-    summary: 'Quy tắc xét tính đồng biến, nghịch biến của hàm số trên các khoảng xác định qua đạo hàm f\'(x).',
-    keyFormulas: [
-      'f\'(x) ≥ 0, ∀x ∈ K và dấu "=" chỉ xảy ra tại hữu hạn điểm ⟺ f(x) đồng biến trên K',
-      'f\'(x) ≤ 0, ∀x ∈ K và dấu "=" chỉ xảy ra tại hữu hạn điểm ⟺ f(x) nghịch biến trên K'
-    ],
-    videoUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
-    content: `### 1. Khái niệm hàm số đồng biến và nghịch biến
-Cho hàm số $y = f(x)$ xác định trên khoảng $K$.
-- Hàm số gọi là **đồng biến** (tăng) trên $K$ nếu:
-  $\\forall x_1, x_2 \\in K, x_1 < x_2 \\Rightarrow f(x_1) < f(x_2)$.
-- Hàm số gọi là **nghịch biến** (giảm) trên $K$ nếu:
-  $\\forall x_1, x_2 \\in K, x_1 < x_2 \\Rightarrow f(x_1) > f(x_2)$.
-
-### 2. Định lí về dấu của đạo hàm
-Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
-- Nếu $f'(x) > 0$ với mọi $x \\in K$ thì hàm số $f(x)$ đồng biến trên $K$.
-- Nếu $f'(x) < 0$ với mọi $x \\in K$ thì hàm số $f(x)$ nghịch biến trên $K$.
-- Nếu $f'(x) = 0$ với mọi $x \\in K$ thì $f(x)$ là hàm không đổi (hằng số) trên $K$.
-
-### 3. Ví dụ vận dụng thực tế
-Tìm các khoảng đồng biến của hàm số $y = x^3 - 3x^2 + 2$:
-1. $y' = 3x^2 - 6x = 3x(x - 2)$.
-2. Cho $y' = 0 \\Leftrightarrow x = 0$ hoặc $x = 2$.
-3. Bảng xét dấu cho thấy $y' > 0$ trên $(-\\infty; 0)$ và $(2; +\\infty)$.
-Vậy hàm số đồng biến trên hai khoảng $(-\\infty; 0)$ và $(2; +\\infty)$.`,
-    createdAt: '2025-09-01'
-  },
-  {
-    id: 'les-toan-2',
-    chapterId: 'chap-toan-1',
-    subjectId: 'toan',
-    grade: 12,
-    title: 'Bài 2: Cực trị của hàm số và định lí Fermat',
-    accessTier: 'free',
-    status: 'published',
-    order: 2,
-    summary: 'Điều kiện cần và đủ để hàm số đạt cực đại, cực tiểu tại điểm x_0.',
-    keyFormulas: [
-      'f\'(x_0) = 0 và f\'(x) đổi dấu từ dương sang âm qua x_0 ⟺ Cực đại',
-      'f\'(x_0) = 0 và f\'(x) đổi dấu từ âm sang dương qua x_0 ⟺ Cực tiểu'
-    ],
-    content: `### 1. Định nghĩa cực trị
-Điểm $x_0$ được gọi là điểm cực đại của hàm số $y = f(x)$ nếu tồn tại khoảng mở $(a; b)$ chứa $x_0$ sao cho $f(x) < f(x_0)$ với mọi $x \\in (a; b) \\setminus \\{x_0\\}$.
-Giá trị $f(x_0)$ được gọi là **giá trị cực đại** của hàm số.
-
-### 2. Quy tắc 1 tìm cực trị (dấu đạo hàm cấp 1)
-- Bước 1: Tìm tập xác định, tính $f'(x)$.
-- Bước 2: Tìm các điểm tới hạn (nghiệm của $f'(x) = 0$ hoặc nơi $f'(x)$ không xác định).
-- Bước 3: Lập bảng biến thiên và kết luận.`,
-    createdAt: '2025-09-03'
-  },
-  {
-    id: 'les-toan-3',
-    chapterId: 'chap-toan-2',
-    subjectId: 'toan',
-    grade: 12,
-    title: 'Bài 3: Phương trình mặt phẳng trong không gian Oxyz',
-    accessTier: 'vip',
-    status: 'published',
-    order: 1,
-    summary: 'Véctơ pháp tuyến, phương trình tổng quát của mặt phẳng Ax + By + Cz + D = 0 và khoảng cách.',
-    keyFormulas: [
-      'Mặt phẳng (P) đi qua M_0(x_0, y_0, z_0) có VTPT n=(A, B, C): A(x - x_0) + B(y - y_0) + C(z - z_0) = 0',
-      'd(M, (P)) = |Ax_M + By_M + Cz_M + D| / sqrt(A^2 + B^2 + C^2)'
-    ],
-    content: `### 1. Véctơ pháp tuyến của mặt phẳng
-Véctơ $\\vec{n} \\neq \\vec{0}$ được gọi là véctơ pháp tuyến (VTPT) của mặt phẳng $(\\alpha)$ nếu giá của $\\vec{n}$ vuông góc với mặt phẳng $(\\alpha)$.
-
-### 2. Phương trình tổng quát của mặt phẳng
-Mỗi mặt phẳng trong không gian đều có phương trình tổng quát dạng:
-$$Ax + By + Cz + D = 0$$
-với $A^2 + B^2 + C^2 > 0$. Khi đó $\\vec{n} = (A; B; C)$ là một VTPT của mặt phẳng.`,
-    createdAt: '2025-09-05'
-  },
-  {
-    id: 'les-ly-1',
-    chapterId: 'chap-ly-1',
-    subjectId: 'ly',
-    grade: 12,
-    title: 'Bài 1: Cấu trúc vi mô và mô hình động học phân tử chất khí',
-    accessTier: 'free',
-    status: 'published',
-    order: 1,
-    summary: 'Chuyển động nhiệt của các phân tử, tương tác phân tử và các trạng thái của vật chất.',
-    keyFormulas: [
-      'Áp suất khí: p = (1/3) * \\rho * v^2',
-      'Nhiệt động học: ΔU = A + Q'
-    ],
-    content: `### 1. Thuyết động học phân tử chất khí
-- Các chất được cấu tạo từ các phân tử riêng biệt có kích thước rất nhỏ so với khoảng cách giữa chúng.
-- Các phân tử chuyển động hỗn loạn không ngừng (chuyển động nhiệt). Nhiệt độ càng cao thì phân tử chuyển động càng nhanh.
-- Khi chuyển động, các phân tử va chạm với nhau và va chạm vào thành bình gây nên áp suất lên thành bình.`,
-    createdAt: '2025-09-08'
-  }
-];
+export const INITIAL_LESSONS: Lesson[] = GRADE12_LESSONS.map((lesson) => ({
+  ...lesson,
+  keyPoints: lesson.keyPoints?.length ? lesson.keyPoints : (LESSON_KEY_POINTS[lesson.id] || []),
+}));
 
 export const INITIAL_QUESTIONS: Question[] = [
+  ...LESSON_QUESTION_BANK,
   // 1. Trắc nghiệm 4 lựa chọn (Choice)
   {
     id: 'q-toan-01',
     subjectId: 'toan',
     grade: 12,
-    chapterId: 'chap-toan-1',
+    chapterId: 'TOAN_KSHS',
     topic: 'Tính đơn điệu hàm số',
     type: 'choice',
     level: 'nhan_biet',
@@ -298,7 +130,7 @@ export const INITIAL_QUESTIONS: Question[] = [
     id: 'q-toan-02',
     subjectId: 'toan',
     grade: 12,
-    chapterId: 'chap-toan-1',
+    chapterId: 'TOAN_KSHS',
     topic: 'Cực trị của hàm số',
     type: 'choice',
     level: 'thong_hieu',
@@ -320,7 +152,7 @@ export const INITIAL_QUESTIONS: Question[] = [
     id: 'q-toan-03',
     subjectId: 'toan',
     grade: 12,
-    chapterId: 'chap-toan-2',
+    chapterId: 'TOAN_OXYZ_PT',
     topic: 'Toạ độ Oxyz',
     type: 'choice',
     level: 'van_dung',
@@ -344,7 +176,7 @@ export const INITIAL_QUESTIONS: Question[] = [
     id: 'q-toan-04',
     subjectId: 'toan',
     grade: 12,
-    chapterId: 'chap-toan-1',
+    chapterId: 'TOAN_KSHS',
     topic: 'Khảo sát hàm phân thức hữu tỉ',
     type: 'true_false',
     level: 'thong_hieu',
@@ -367,7 +199,7 @@ export const INITIAL_QUESTIONS: Question[] = [
     id: 'q-toan-05',
     subjectId: 'toan',
     grade: 12,
-    chapterId: 'chap-toan-4',
+    chapterId: 'TOAN_XACSUAT_12',
     topic: 'Xác suất có điều kiện',
     type: 'short_answer',
     level: 'van_dung',
@@ -385,7 +217,7 @@ export const INITIAL_QUESTIONS: Question[] = [
     id: 'q-ly-01',
     subjectId: 'ly',
     grade: 12,
-    chapterId: 'chap-ly-1',
+    chapterId: 'LI_NHIET_12',
     topic: 'Nhiệt động học',
     type: 'choice',
     level: 'nhan_biet',
@@ -407,6 +239,7 @@ export const INITIAL_QUESTIONS: Question[] = [
 ];
 
 export const INITIAL_EXAMS: Exam[] = [
+  ...PAST_NATIONAL_EXAMS,
   {
     id: 'exam-thpt-toan-2025',
     title: 'Đề Thi Thử Tốt Nghiệp THPT 2025 - 2026 Môn Toán (Chuẩn Cấu Trúc Bộ GD&ĐT)',
@@ -480,7 +313,7 @@ export const INITIAL_RAG_DOCS: RAGDocument[] = [
     subjectId: 'toan',
     grade: 12,
     source: 'NXB Giáo Dục Việt Nam (Bản quyền thẩm định Bộ GD&ĐT)',
-    license: 'Giấy phép giáo dục phổ thông 2018',
+    license: 'Giấy phép học liệu giáo dục phổ thông',
     status: 'approved',
     uploadedAt: '2025-08-15',
     snippetCount: 1420,
@@ -509,7 +342,8 @@ export const INITIAL_RAG_DOCS: RAGDocument[] = [
     uploadedAt: '2025-09-01',
     snippetCount: 650,
     contentSnippet: 'Công thức nhiệt lượng Q = mcΔT, nhiệt nóng chảy Q = λm, nhiệt hóa hơi Q = Lm. Mô hình khí lý tưởng và phương trình Clapayron - Mendeleev: pV = nRT = (m/M)RT.'
-  }
+  },
+  ...GRADE12_RAG_DOCS
 ];
 
 export const INITIAL_VIP_PLANS: VIPPlan[] = [
@@ -1042,7 +876,7 @@ export const INITIAL_GAME_QUESTS: GameQuest[] = [
   {
     id: 'quest-d3',
     title: 'Thám Hiểm Kiến Thức Mới',
-    description: 'Học và hoàn thành ít nhất 1 bài học lý thuyết mới trong chương trình 2018',
+    description: 'Học và hoàn thành ít nhất 1 bài học lý thuyết mới trong chương trình lớp 12',
     category: 'daily',
     rewardCP: 220,
     rewardCrystals: 25,

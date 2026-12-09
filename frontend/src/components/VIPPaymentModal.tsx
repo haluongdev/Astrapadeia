@@ -86,43 +86,37 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     }
   };
 
-  // Simulate Instant Wallet Scan & Approval
+  // Xác nhận thanh toán nhanh < 1s (tổng thời gian ~350ms)
   const handleSimulateWalletScan = async () => {
-    if (!activeQRTransaction) return;
+    if (!activeQRTransaction || isScanningSimulation) return;
     setIsScanningSimulation(true);
-    setScanStep(1); // "App MoMo/Ngân hàng đang quét mã..."
+    setScanStep(2);
+    setModalNotice(null);
 
-    setTimeout(() => {
-      setScanStep(2); // "Xác thực thanh toán..."
-    }, 700);
+    try {
+      const success = await simulateScanAndPay(activeQRTransaction.id);
+      if (!success) throw new Error('Không xác nhận được giao dịch');
+      setScanStep(3);
 
-    setTimeout(async () => {
-      setScanStep(3); // "Ngân hàng ghi nhận thành công!"
-      try {
-        const success = await simulateScanAndPay(activeQRTransaction.id);
-        if (!success) throw new Error('Không xác nhận được giao dịch mô phỏng');
-      } catch(error) {
+      window.setTimeout(() => {
         setIsScanningSimulation(false);
         setScanStep(0);
-        setModalNotice(error instanceof Error ? error.message : 'Không lưu được giao dịch mô phỏng');
-        return;
-      }
+        try {
+          confetti({ particleCount: 90, spread: 80, origin: { y: 0.5 } });
+        } catch {}
+        const updatedTxn = {
+          ...activeQRTransaction,
+          status: 'success' as const,
+          completedAt: new Date().toLocaleString('vi-VN'),
+        };
+        setSelectedInvoiceTxn(updatedTxn);
+        setActiveTab('invoice');
+      }, 280);
+    } catch (error) {
       setIsScanningSimulation(false);
       setScanStep(0);
-
-      try {
-        confetti({ particleCount: 120, spread: 90, origin: { y: 0.5 } });
-      } catch (e) {}
-
-      // Find updated transaction for invoice
-      const updatedTxn = {
-        ...activeQRTransaction,
-        status: 'success' as const,
-        completedAt: new Date().toLocaleString('vi-VN')
-      };
-      setSelectedInvoiceTxn(updatedTxn);
-      setActiveTab('invoice');
-    }, 1700);
+      setModalNotice(error instanceof Error ? error.message : 'Không xử lý được giao dịch');
+    }
   };
 
   const handleCopy = (text: string, fieldName: string) => {
@@ -144,7 +138,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 overflow-y-auto">
-      <div className="w-full max-w-4xl p-6 sm:p-8 rounded-3xl cosmic-card border border-amber-500/40 relative animate-fadeIn my-auto max-h-[92vh] overflow-y-auto">
+      <div className="w-full max-w-4xl p-6 sm:p-8 rounded-xl cosmic-card border border-amber-500/40 relative animate-fadeIn my-auto max-h-[92vh] overflow-y-auto">
         {/* Close button */}
         <button
           onClick={onClose}
@@ -172,7 +166,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
             Nâng Tầm Điểm Số Với Gói VIP Chuyên Nghiệp
           </h2>
           <p className="text-xs sm:text-sm text-slate-300">
-            Mở khóa toàn bộ ngân hàng đề THPT chuẩn chương trình GDPT 2018, Trợ lý AI Cosmos không giới hạn, và nhận ngay +1,500 Điểm Chiến Lực!
+            Mở khóa toàn bộ ngân hàng đề THPT chương trình THPT lớp 12, Trợ lý AI Cosmos không giới hạn, và nhận ngay +1,500 Điểm Chiến Lực!
           </p>
 
           {/* Navigation Tabs in Modal */}
@@ -433,7 +427,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
               {/* Left Column: Realistic QR Code Box */}
-              <div className="p-6 rounded-3xl bg-white text-slate-950 flex flex-col items-center justify-center space-y-4 shadow-2xl relative">
+              <div className="p-6 rounded-xl bg-white text-slate-950 flex flex-col items-center justify-center space-y-4 shadow-2xl relative">
                 {/* Bank / Wallet Header */}
                 <div className="flex items-center justify-between w-full border-b border-slate-200 pb-3">
                   <div className="flex items-center gap-2">
@@ -749,7 +743,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
             </div>
 
             {/* Printable Invoice Paper */}
-            <div className="p-6 sm:p-8 rounded-3xl bg-white text-slate-900 shadow-2xl space-y-6 font-sans relative border border-slate-200">
+            <div className="p-6 sm:p-8 rounded-xl bg-white text-slate-900 shadow-2xl space-y-6 font-sans relative border border-slate-200">
               {/* Header */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
                 <div>

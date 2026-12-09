@@ -12,6 +12,7 @@ import {
   FileText,
   Star,
   ExternalLink,
+  PlayCircle,
   Save,
   MessageSquare,
   ArrowLeft,
@@ -23,6 +24,8 @@ import { Lesson, Subject } from '../types';
 import { RichLessonContent } from './common/RichLessonContent';
 import { learningApi, type ApiCourse, type ApiCourseEnrollment, type ApiLesson } from '../services/learningApi';
 import { matchesVietnameseSearch } from '../utils/contentAccess';
+import { LessonStudyWorkspace } from './learning/LessonStudyWorkspace';
+import { SubjectVisualShowcase } from './learning/SubjectVisualShowcase';
 
 interface LearningModuleProps {
   onOpenVIPModal: () => void;
@@ -37,6 +40,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
     subjects,
     chapters,
     lessons,
+    questions,
     currentUser,
     completedLessonIds,
     favoriteLessonIds,
@@ -179,6 +183,30 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
 
   const currentSubject = subjects.find(s => s.id === selectedSubjectId);
   const subjectChapters = chapters.filter(c => c.subjectId === selectedSubjectId && c.grade === selectedGrade);
+  const lessonsInSelectedSubject = lessons.filter(l => l.subjectId === selectedSubjectId && l.grade === selectedGrade);
+
+  // Chế độ học chi tiết bài giảng: hiển thị gọn toàn khung không cuộn mất video
+  if (activeLesson) {
+    return (
+      <LessonStudyWorkspace
+        lesson={activeLesson}
+        subject={currentSubject}
+        chapters={subjectChapters}
+        lessonsInSubject={lessonsInSelectedSubject}
+        qtndQuestions={questions}
+        currentUser={currentUser}
+        isCompleted={completedLessonIds.includes(activeLesson.id)}
+        isFavorite={favoriteLessonIds.includes(activeLesson.id)}
+        noteValue={lessonNotes[activeLesson.id] || ''}
+        onBack={handleBackToCatalog}
+        onSelectLesson={handleSelectLesson}
+        onToggleCompleted={() => toggleLessonCompleted(activeLesson.id)}
+        onToggleFavorite={() => toggleLessonFavorite(activeLesson.id)}
+        onSaveNote={(text) => saveLessonNote(activeLesson.id, text)}
+        onAskAI={onAskAIWithContext}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6 pb-16">
@@ -187,7 +215,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
             <BookOpen className="w-4 h-4" />
-            <span>Kho Học Liệu GDPT 2018</span>
+            <span>Kho Học Liệu Lớp 12</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             Chương Trình Học Tập & Khám Phá Kiến Thức
@@ -305,203 +333,14 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
         })}
       </div>
 
-      {/* Lesson View: Split View or Detail */}
-      {activeLesson ? (
-        <div className="space-y-4">
-          {/* Back button & Quick actions */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              onClick={handleBackToCatalog}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-white px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition interactive-bounce"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>← Quay lại danh sách bài học (08)</span>
-            </button>
+      {/* Mô hình 3D trực quan theo môn học (gọn gàng, không chèn sang khối khác) */}
+      <SubjectVisualShowcase
+        subjectId={selectedSubjectId}
+        subjectName={currentSubject?.name}
+      />
 
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => navigateTo('practice-setup')}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 hover:bg-indigo-600/50 transition flex items-center gap-1.5"
-                title="Luyện tập trắc nghiệm chuyên đề này"
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>Luyện Tập Chuyên Đề</span>
-              </button>
-
-              <button
-                onClick={() => toggleLessonFavorite(activeLesson.id)}
-                className={`p-2 rounded-xl border transition ${
-                  favoriteLessonIds.includes(activeLesson.id)
-                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                    : 'bg-white/5 text-slate-400 hover:text-white border-white/10'
-                }`}
-                title="Lưu vào danh sách yêu thích"
-              >
-                <Bookmark className="w-4 h-4 fill-current" />
-              </button>
-
-              <button
-                onClick={() => toggleLessonCompleted(activeLesson.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 ${
-                  completedLessonIds.includes(activeLesson.id)
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                    : 'bg-white/5 text-slate-300 hover:text-white border-white/10'
-                }`}
-              >
-                <CheckCircle className="w-4 h-4" />
-                <span>
-                  {completedLessonIds.includes(activeLesson.id) ? 'Đã Hoàn Thành' : 'Đánh Dấu Hoàn Thành'}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* Lesson Container */}
-          <div className="rounded-2xl cosmic-card border border-indigo-500/30 overflow-hidden">
-            {/* Header info */}
-            <div className="p-6 border-b border-white/10 bg-gradient-to-r from-indigo-950/40 via-transparent to-transparent">
-              <div className="flex items-center gap-2 text-xs text-cyan-400 font-semibold mb-2">
-                <span>{currentSubject?.name} {selectedGrade}</span>
-                <span>•</span>
-                <span className="capitalize">{activeLesson.accessTier === 'vip' ? 'Gói VIP' : 'Miễn Phí'}</span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-space mb-2">
-                {activeLesson.title}
-              </h1>
-              <p className="text-slate-300 text-sm">{activeLesson.summary}</p>
-            </div>
-
-            {/* Content Tabs */}
-            <div className="flex items-center border-b border-white/10 px-6 gap-2 bg-[#090d20]">
-              <button
-                onClick={() => setActiveTab('content')}
-                className={`py-3 px-3 text-xs sm:text-sm font-bold border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'content'
-                    ? 'border-cyan-400 text-cyan-300'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <FileText className="w-4 h-4" />
-                <span>Lý Thuyết Trọng Tâm</span>
-              </button>
-
-              {activeLesson.keyFormulas && activeLesson.keyFormulas.length > 0 && (
-                <button
-                  onClick={() => setActiveTab('formulas')}
-                  className={`py-3 px-3 text-xs sm:text-sm font-bold border-b-2 transition flex items-center gap-1.5 ${
-                    activeTab === 'formulas'
-                      ? 'border-cyan-400 text-cyan-300'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <Sparkles className="w-4 h-4 text-amber-300" />
-                  <span>Công Thức Cốt Lõi</span>
-                </button>
-              )}
-
-              {activeLesson.videoUrl && (
-                <button
-                  onClick={() => setActiveTab('video')}
-                  className={`py-3 px-3 text-xs sm:text-sm font-bold border-b-2 transition flex items-center gap-1.5 ${
-                    activeTab === 'video'
-                      ? 'border-cyan-400 text-cyan-300'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <Video className="w-4 h-4 text-rose-400" />
-                  <span>Video Bài Giảng</span>
-                </button>
-              )}
-
-              <button
-                onClick={() => setActiveTab('notes')}
-                className={`py-3 px-3 text-xs sm:text-sm font-bold border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'notes'
-                    ? 'border-cyan-400 text-cyan-300'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <MessageSquare className="w-4 h-4 text-purple-400" />
-                <span>Ghi Chú Của Tôi</span>
-              </button>
-            </div>
-
-            {/* Tab Panels */}
-            <div className="p-6">
-              {activeTab === 'content' && (
-                <div className="prose prose-invert max-w-none space-y-4 text-slate-200 text-sm sm:text-base leading-relaxed">
-                  <div className="font-sans bg-[#080c1d] p-5 rounded-xl border border-white/5">
-                    <RichLessonContent content={activeLesson.content} />
-                  </div>
-                </div>
-              )}
-
-              {activeTab === 'formulas' && activeLesson.keyFormulas && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-bold text-cyan-300 uppercase tracking-wider">
-                      Các hệ thức & công thức cần ghi nhớ:
-                    </h4>
-                    <span className="text-[11px] text-slate-400">Bấm vào công thức để xem Lightbox phóng to</span>
-                  </div>
-                  {activeLesson.keyFormulas.map((form, idx) => (
-                    <div
-                      key={idx}
-                      onClick={() => setLightboxFormula(form)}
-                      className="p-4 rounded-xl bg-[#0a0f26] border border-cyan-500/20 text-cyan-100 font-mono text-sm shadow-inner box-lift-subtle cursor-pointer flex items-center justify-between group"
-                    >
-                      <span>{form}</span>
-                      <Maximize2 className="w-4 h-4 text-slate-500 group-hover:text-cyan-300 transition" />
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {activeTab === 'video' && activeLesson.videoUrl && (
-                <div className="space-y-3">
-                  <div className="aspect-video w-full rounded-xl overflow-hidden border border-white/10 bg-black">
-                    <iframe
-                      src={activeLesson.videoUrl}
-                      title={activeLesson.title}
-                      className="w-full h-full"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                    />
-                  </div>
-                  <p className="text-xs text-slate-400">
-                    Video tóm tắt nhanh phương pháp giải nhanh trắc nghiệm do tổ chuyên môn biên soạn.
-                  </p>
-                </div>
-              )}
-
-              {activeTab === 'notes' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-slate-400">
-                      Ghi chú được tự động lưu vào bộ nhớ cá nhân của bạn
-                    </span>
-                    <button
-                      onClick={handleSaveNote}
-                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 transition"
-                    >
-                      <Save className="w-3.5 h-3.5" />
-                      <span>Lưu Ghi Chú</span>
-                    </button>
-                  </div>
-                  <textarea
-                    rows={6}
-                    value={currentNote}
-                    onChange={e => setCurrentNote(e.target.value)}
-                    placeholder="Viết ghi chú cá nhân, mẹo giải nhanh, hoặc công thức bạn hay nhầm lẫn ở bài này..."
-                    className="w-full p-4 rounded-xl bg-[#090d20] border border-white/10 text-slate-200 text-sm focus:border-cyan-400 focus:outline-none"
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : (
-        /* Lesson Listing & Search */
+      {/* Danh sách bài học theo môn & chương */}
+        
         <div className="space-y-6">
           {/* Search bar */}
           <div className="relative">
@@ -519,13 +358,30 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
           <div className="space-y-6">
             {subjectChapters.map(chap => {
               const chapLessons = filteredLessons.filter(l => l.chapterId === chap.id);
-              if (chapLessons.length === 0 && searchQuery) return null;
+              if (chapLessons.length === 0) return null;
+              const chapterPlaylistUrl = chap.playlistUrl || chapLessons.find(l => l.playlistUrl)?.playlistUrl;
+              const chapterChannel = chap.videoChannel || chapLessons.find(l => l.videoChannel)?.videoChannel;
 
               return (
                 <div key={chap.id} className="space-y-3">
-                  <div className="flex items-center gap-2 border-b border-white/10 pb-2">
-                    <div className="w-2 h-2 rounded-full bg-cyan-400" />
-                    <h3 className="font-bold text-white text-base sm:text-lg">{chap.title}</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-2 h-2 rounded-full bg-cyan-400 shrink-0" />
+                      <h3 className="font-bold text-white text-base sm:text-lg">{chap.title}</h3>
+                    </div>
+                    {chapterPlaylistUrl && (
+                      <a
+                        href={chapterPlaylistUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-semibold transition shrink-0"
+                        title={chapterChannel ? `Kênh: ${chapterChannel}` : 'Xem playlist video của chương'}
+                      >
+                        <Video className="w-3.5 h-3.5" />
+                        <span>Video Chương{chapterChannel ? ` • ${chapterChannel}` : ''}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -581,8 +437,16 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
                             </p>
                           </div>
 
-                          <div className="pt-3 border-t border-white/5 flex items-center justify-between text-xs text-slate-400">
-                            <span>Bài {lesson.order}</span>
+                          <div className="pt-3 border-t border-white/5 flex items-center justify-between gap-2 text-xs text-slate-400">
+                            <span className="flex items-center gap-1.5">
+                              <span>Bài {lesson.order}</span>
+                              {lesson.videoUrl && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/25">
+                                  <Video className="w-3 h-3" />
+                                  <span>Video</span>
+                                </span>
+                              )}
+                            </span>
                             <span className="group-hover:translate-x-1 transition text-cyan-400 font-semibold flex items-center gap-1">
                               {isLocked ? 'Mở khóa VIP' : 'Học ngay'}
                               <ChevronRight className="w-3.5 h-3.5" />
@@ -597,7 +461,6 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
             })}
           </div>
         </div>
-      )}
 
       {/* Lightbox Modal (Lightbox effect phóng to) */}
       {lightboxFormula && (
@@ -607,7 +470,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
         >
           <div
             onClick={e => e.stopPropagation()}
-            className="w-full max-w-xl p-6 sm:p-8 rounded-3xl cosmic-glass border border-cyan-400/50 shadow-2xl relative space-y-4"
+            className="w-full max-w-xl p-6 sm:p-8 rounded-xl cosmic-glass border border-cyan-400/50 shadow-2xl relative space-y-4"
           >
             <button
               onClick={() => setLightboxFormula(null)}

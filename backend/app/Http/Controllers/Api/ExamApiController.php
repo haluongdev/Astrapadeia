@@ -4,70 +4,53 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Scholyx\Modules\Exam\Controllers\ExamController;
 
 final class ExamApiController
 {
-    public function __construct(private readonly ExamController $controller = new ExamController())
+    public function __construct(private readonly ExamController $controller)
     {
     }
 
-    public function list(Request $request): Response
+    public function list(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->list(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->list($request);
     }
 
-    public function activeSession(Request $request): Response
+    public function activeSession(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->activeSession(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->activeSession($request);
     }
 
-    public function attemptResult(Request $request): Response
+    public function attemptResult(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->attemptResult(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->attemptResult($request);
     }
 
-    public function submitAttempt(Request $request): Response
+    public function submitAttempt(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->submitAttempt(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->submitAttempt($request);
     }
 
-    public function detail(Request $request): Response
+    public function detail(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->detail(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->detail($request);
     }
 
-    public function statistics(Request $request): Response
+    public function statistics(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->statistics(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->statistics($request);
     }
 
-    public function leaderboard(Request $request): Response
+    public function leaderboard(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->leaderboard(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->leaderboard($request);
     }
 
-    public function startOrRecover(Request $request): Response
+    public function startOrRecover(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->startOrRecover(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->startOrRecover($request);
     }
 }

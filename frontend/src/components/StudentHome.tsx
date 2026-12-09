@@ -69,7 +69,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const lastLesson = lessons.find(l => !completedLessonIds.includes(l.id)) || lessons[0];
 
   const heroTypingSlogans = [
-    'Hệ Thống Học Tập & Ôn Luyện Chuẩn GDPT 2018',
+    'Hệ Thống Học Tập & Ôn Luyện Chương trình lớp 12',
     'Cấu Trúc Đề Mới 3 Phần Chuẩn Bộ GD&ĐT',
     'Trợ Lý AI Cosmos Đồng Hành 24/7',
     'Lộ Trình Cá Nhân Hóa Thích Ứng Năng Lực'
@@ -89,7 +89,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
     {
       id: 'lessons',
       title: 'Khóa Ôn Luyện',
-      description: 'Kho bài giảng GDPT 2018 theo chương mục và lý thuyết trọng tâm',
+      description: 'Kho bài giảng THPT Lớp 12 theo chương mục và lý thuyết trọng tâm',
       icon: BookOpen,
       color: 'from-blue-600/20 to-indigo-600/30 border-blue-500/30 hover:border-blue-400',
       iconColor: 'text-blue-400 bg-blue-500/10'
@@ -180,15 +180,14 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
       {/* ========================================================= */}
       {/* 1. HERO BANNER NỔI BẬT (Yêu cầu mục 3)                    */}
       {/* ========================================================= */}
-      <section className="relative overflow-hidden rounded-3xl p-6 sm:p-10 cosmic-card border border-indigo-500/30 animated-cosmic-gradient box-lift">
+      <section className="relative overflow-hidden rounded-xl p-6 sm:p-10 cosmic-card border border-indigo-500/30 animated-cosmic-gradient box-lift">
         {/* Ambient atmospheric cosmic glows */}
         <div className="absolute top-0 right-0 -mt-16 -mr-16 w-96 h-96 bg-gradient-to-br from-indigo-500/20 via-purple-500/15 to-transparent rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-1/3 -mb-20 w-80 h-80 bg-cyan-500/10 rounded-full blur-2xl pointer-events-none" />
 
         <div className="relative z-10 max-w-3xl space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-cyan-300 text-xs font-semibold">
-            <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-spin" style={{ animationDuration: '6s' }} />
-            <span>Kỳ Thi Tốt Nghiệp THPT 2026 Chuẩn Bộ GD&ĐT (ISO/IEC/IEEE 29148)</span>
+          <div className="inline-flex items-center px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-cyan-300 text-xs font-semibold">
+            <span>Kỳ Thi Tốt Nghiệp THPT 2026 Chuẩn Bộ GD&ĐT</span>
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-black font-space tracking-tight text-white leading-tight">
@@ -200,25 +199,24 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           </div>
 
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed max-w-2xl pt-1">
-            Hệ thống học tập, ôn luyện và thi thử tốt nghiệp THPT chuẩn Chương trình GDPT 2018. Tích hợp cấu trúc đề thi 3 phần chuẩn Bộ GD&ĐT (Trắc nghiệm nhiều lựa chọn, Đúng/Sai 4 ý, Trả lời ngắn), ngân hàng câu hỏi phân cấp tư duy và Trợ lý AI Cosmos giải đáp tức thì theo kho tri thức sách giáo khoa.
+            Hệ thống học tập, ôn luyện và thi thử tốt nghiệp THPT chuẩn Chương trình THPT Lớp 12. Tích hợp cấu trúc đề thi 3 phần chuẩn Bộ GD&ĐT (Trắc nghiệm nhiều lựa chọn, Đúng/Sai 4 ý, Trả lời ngắn), ngân hàng câu hỏi phân cấp tư duy và Trợ lý AI Cosmos giải đáp tức thì theo kho tri thức sách giáo khoa.
           </p>
 
           {/* Action CTA Buttons */}
           <div className="flex flex-wrap items-center gap-3 pt-4">
             <button
               onClick={() => navigateTo('lessons')}
-              className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 to-indigo-500 hover:from-cyan-300 hover:to-indigo-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow-xl shadow-cyan-500/25 flex items-center gap-2 transition interactive-bounce box-lift-subtle"
+              className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-extrabold text-xs sm:text-sm shadow-xl shadow-indigo-500/25 flex items-center gap-2 transition interactive-bounce box-lift-subtle"
             >
-              <BookOpen className="w-4 h-4 text-slate-950" />
               <span>Bắt Đầu Ôn Luyện</span>
-              <ArrowRight className="w-4 h-4 text-slate-950" />
+              <ArrowRight className="w-4 h-4" />
             </button>
 
             <button
               onClick={() => navigateTo('exam-catalog')}
               className="px-6 py-3.5 rounded-2xl cosmic-glass text-white hover:text-cyan-300 hover:border-cyan-400/50 font-bold text-xs sm:text-sm transition flex items-center gap-2 interactive-bounce"
             >
-              <Award className="w-4 h-4 text-amber-300" />
+              <Award className="w-4 h-4 text-amber-400" />
               <span>Thi Thử Ngay</span>
             </button>
 
@@ -256,16 +254,15 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
-              <Sparkles className="w-4 h-4 text-amber-300" />
-              <span>Trung Tâm Điều Hướng Toàn Diện</span>
+            <div className="text-xs font-semibold uppercase text-cyan-400">
+              Trung Tâm Điều Hướng Toàn Diện
             </div>
             <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
               Khám Phá Chức Năng Hệ Thống
             </h2>
           </div>
           <p className="text-xs text-slate-400 max-w-sm">
-            Truy cập nhanh 8 module học tập và ôn thi tốt nghiệp THPT chuẩn GDPT 2018
+            Truy cập nhanh 8 module học tập và ôn thi tốt nghiệp THPT chương trình lớp 12
           </p>
         </div>
 
@@ -316,9 +313,8 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
       <section className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
-              <Target className="w-4 h-4" />
-              <span>Tiến Trình & Trải Nghiệm Học Sinh</span>
+            <div className="text-xs font-semibold uppercase text-cyan-400">
+              Tiến Trình & Trải Nghiệm Học Sinh
             </div>
             <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
               Hành Trình Học Tập Của Bạn
@@ -329,7 +325,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
               <span className="text-amber-300 font-medium">Chế độ Khách tham quan</span>
             ) : (
               <span>
-                Lời chào: <strong className="text-cyan-300">Chào mừng trở lại, {currentUser.name}! 👋</strong>
+                Lời chào: <strong className="text-cyan-300">Chào mừng trở lại, {currentUser.name}!</strong>
               </span>
             )}
           </div>
@@ -337,11 +333,10 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
 
         {/* Guest Banner Notice if not logged in */}
         {isGuest ? (
-          <div className="p-6 rounded-3xl cosmic-card border border-amber-500/30 bg-gradient-to-br from-indigo-950/40 via-purple-950/30 to-amber-950/20 flex flex-col md:flex-row items-center justify-between gap-4">
+          <div className="p-6 rounded-xl cosmic-card border border-amber-500/30 bg-gradient-to-br from-indigo-950/40 via-purple-950/30 to-amber-950/20 flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="space-y-1">
-              <div className="flex items-center gap-2 text-amber-300 font-bold text-xs uppercase">
-                <Sparkles className="w-4 h-4" />
-                <span>Trải Nghiệm Khách Tham Quan (SRS Phase 1)</span>
+              <div className="text-amber-300 font-bold text-xs uppercase">
+                Trải Nghiệm Khách Tham Quan
               </div>
               <h3 className="text-base sm:text-lg font-bold text-white">
                 Đăng ký tài khoản để lưu trữ tiến trình học tập và sổ câu sai
@@ -436,21 +431,21 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                   </div>
 
                   <div className="flex flex-col sm:flex-row gap-5 items-start">
-                    {/* Video thumbnail preview */}
+                    {/* Branded Lesson Cover Preview */}
                     <div
                       onClick={() => {
                         setActiveLessonId(lastLesson.id);
                         navigateTo('lesson-detail', { lessonId: lastLesson.id });
                       }}
-                      className="relative w-full sm:w-56 aspect-video sm:aspect-auto sm:h-32 rounded-xl overflow-hidden bg-black/60 border border-white/10 shrink-0 group-hover:border-cyan-400/50 transition cursor-pointer"
+                      className="relative w-full sm:w-56 aspect-video sm:aspect-auto sm:h-32 rounded-xl overflow-hidden bg-gradient-to-br from-indigo-900 via-slate-900 to-cyan-900 border border-white/10 shrink-0 group-hover:border-cyan-400/50 transition cursor-pointer flex items-center justify-center"
                     >
                       <img
-                        src="https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=400&auto=format&fit=crop&q=80"
-                        alt="Lesson thumbnail"
-                        className="w-full h-full object-cover opacity-60 group-hover:opacity-80 transition duration-300"
+                        src="/astrapeidia-logo.png"
+                        alt="Astrapeidia Bài học"
+                        className="w-16 h-16 object-contain opacity-30 group-hover:scale-105 transition duration-300"
                       />
                       <div className="absolute inset-0 flex items-center justify-center">
-                        <div className="w-10 h-10 rounded-full bg-cyan-500/80 text-slate-950 flex items-center justify-center shadow-lg group-hover:scale-110 transition interactive-bounce">
+                        <div className="w-10 h-10 rounded-full bg-cyan-500/90 text-slate-950 flex items-center justify-center shadow-lg group-hover:scale-110 transition interactive-bounce">
                           <Play className="w-4 h-4 fill-slate-950 ml-0.5" />
                         </div>
                       </div>
@@ -603,9 +598,8 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
       <section className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
-              <Sparkles className="w-4 h-4 text-cyan-400" />
-              <span>Cá Nhân Hóa Học Tập (AI Recommendations)</span>
+            <div className="text-xs font-semibold uppercase text-cyan-400">
+              Cá Nhân Hóa Học Tập
             </div>
             <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
               Đề Xuất Dành Cho Bạn
@@ -621,7 +615,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm sm:text-base text-white flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-cyan-400" />
-              <span>1. Khóa Học Trọng Tâm GDPT 2018</span>
+              <span>1. Khóa Học Trọng Tâm THPT Lớp 12</span>
             </h3>
             <button
               onClick={() => navigateTo('lessons')}
@@ -713,10 +707,9 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
 
                   <button
                     onClick={() => navigateTo('practice-setup', { subjectId: wt.subjectId, topic: wt.topic })}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-cyan-300 hover:text-white border border-cyan-500/30 font-bold text-xs transition flex items-center gap-1 shrink-0"
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-cyan-300 hover:text-white border border-cyan-500/30 font-bold text-xs transition shrink-0"
                   >
-                    <span>Luyện Ngay</span>
-                    <ArrowRight className="w-3 h-3" />
+                    Luyện Ngay
                   </button>
                 </div>
               ))}
@@ -766,9 +759,9 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                       setActiveExamId(exam.id);
                       navigateTo('exam-catalog', { examId: exam.id });
                     }}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-extrabold text-xs shadow-md shadow-cyan-500/20 hover:brightness-110 transition flex items-center justify-center gap-1.5 shrink-0"
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs shadow-md shadow-indigo-500/20 transition flex items-center justify-center gap-1.5 shrink-0"
                   >
-                    <Play className="w-3.5 h-3.5 fill-slate-950" />
+                    <Play className="w-3.5 h-3.5 fill-current" />
                     <span>Làm Bài Ngay</span>
                   </button>
                 </div>

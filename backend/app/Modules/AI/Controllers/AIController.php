@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\AI\Controllers;
 
+use App\Http\Support\ScholyxJsonResponse;
+use App\Http\Support\ScholyxRequestInput;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Scholyx\Modules\AI\Services\AIService;
-use Scholyx\Shared\Http\Request;
-use Scholyx\Shared\Http\Response;
-use Scholyx\Shared\Middleware\AuthMiddleware;
 
 final class AIController
 {
@@ -15,70 +16,114 @@ final class AIController
     {
     }
 
-    public function status(Request $req): Response
+    public function status(Request $req): JsonResponse
     {
-        $account = AuthMiddleware::resolveOptionalAccount($req);
-        return Response::noStoreJson($this->service->getStatus($account['id'] ?? null));
+        $account = ScholyxRequestInput::account($req);
+        return ScholyxJsonResponse::noStore($this->service->getStatus($account['id'] ?? null));
     }
 
-    public function history(Request $req): Response
+    public function history(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->service->getHistory($req->actorId()));
+        return ScholyxJsonResponse::noStore($this->service->getHistory(ScholyxRequestInput::actorId($req)));
     }
 
-    public function chat(Request $req): Response
+    public function chat(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->service->chat($req->actorId(), $req->body));
+        return ScholyxJsonResponse::noStore(
+            $this->service->chat(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req))
+        );
     }
 
-    public function feedback(Request $req): Response
+    public function feedback(Request $req): JsonResponse
     {
-        $messageId = (int)$req->param('messageId', '0');
-        return Response::json($this->service->submitFeedback($req->actorId(), $messageId, $req->body));
+        $messageId = (int)ScholyxRequestInput::route($req, 'messageId', '0');
+        return ScholyxJsonResponse::make(
+            $this->service->submitFeedback(ScholyxRequestInput::actorId($req), $messageId, ScholyxRequestInput::body($req))
+        );
     }
 
-    public function listRagDocuments(Request $req): Response
+    public function explainMistake(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->service->listRagDocuments());
+        return ScholyxJsonResponse::noStore(
+            $this->service->explainMistake(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req))
+        );
     }
 
-    public function saveRagDocument(Request $req): Response
+    public function listRagDocuments(Request $req): JsonResponse
     {
-        return Response::json($this->service->saveRagDocument($req->actorId(), $req->body));
+        return ScholyxJsonResponse::noStore($this->service->listRagDocuments());
     }
 
-    public function updateRagDocumentStatus(Request $req): Response
+    public function saveRagDocument(Request $req): JsonResponse
     {
-        $docId = (string)$req->param('docId', '');
-        $status = (string)($req->body['status'] ?? '');
-        return Response::json($this->service->updateRagDocumentStatus($req->actorId(), $docId, $status));
+        return ScholyxJsonResponse::make(
+            $this->service->saveRagDocument(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req))
+        );
     }
 
-    public function indexRagDocument(Request $req): Response
+    public function updateRagDocumentStatus(Request $req): JsonResponse
     {
-        $docId = (string)$req->param('docId', '');
-        return Response::json($this->service->indexRagDocument($docId));
+        $docId = (string)ScholyxRequestInput::route($req, 'docId', '');
+        $body = ScholyxRequestInput::body($req);
+        $status = (string)($body['status'] ?? '');
+        return ScholyxJsonResponse::make(
+            $this->service->updateRagDocumentStatus(ScholyxRequestInput::actorId($req), $docId, $status)
+        );
     }
 
-    public function generateDraftQuestions(Request $req): Response
+    public function indexRagDocument(Request $req): JsonResponse
     {
-        return Response::json($this->service->generateDraftQuestions($req->actorId(), $req->body), 201);
+        $docId = (string)ScholyxRequestInput::route($req, 'docId', '');
+        return ScholyxJsonResponse::make($this->service->indexRagDocument($docId));
     }
 
-    public function listDraftQuestions(Request $req): Response
+    public function generateDraftQuestions(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->service->listDraftQuestions());
+        return ScholyxJsonResponse::make(
+            $this->service->generateDraftQuestions(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req)),
+            201
+        );
     }
 
-    public function approveDraftQuestion(Request $req): Response
+    public function listDraftQuestions(Request $req): JsonResponse
     {
-        $questionId = (string)$req->param('questionId', '');
-        return Response::json($this->service->approveDraftQuestion($questionId));
+        return ScholyxJsonResponse::noStore($this->service->listDraftQuestions());
     }
 
-    public function rejectDraftQuestion(Request $req): Response
+    public function approveDraftQuestion(Request $req): JsonResponse
     {
-        $questionId = (string)$req->param('questionId', '');
-        return Response::json($this->service->rejectDraftQuestion($questionId));
+        $questionId = (string)ScholyxRequestInput::route($req, 'questionId', '');
+        return ScholyxJsonResponse::make($this->service->approveDraftQuestion($questionId));
+    }
+
+    public function rejectDraftQuestion(Request $req): JsonResponse
+    {
+        $questionId = (string)ScholyxRequestInput::route($req, 'questionId', '');
+        return ScholyxJsonResponse::make($this->service->rejectDraftQuestion($questionId));
+    }
+
+    public function generateExamFromMatrix(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::make(
+            $this->service->generateExamFromMatrix(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req)),
+            201
+        );
+    }
+
+    public function getAiConfig(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->getAiConfig());
+    }
+
+    public function updateAiConfig(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::make(
+            $this->service->updateAiConfig(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req))
+        );
+    }
+
+    public function testAiConnection(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->testAiConnection(ScholyxRequestInput::body($req)));
     }
 }

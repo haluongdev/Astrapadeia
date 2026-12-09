@@ -108,6 +108,14 @@ final class AIRagAndAdminVipContractTest extends TestCaseHelper
         $draftForbid = $this->request('GET', '/api/ai/quiz/drafts', [], null, [], $this->student['cookies']);
         $this->assertSame(403, $draftForbid['status']);
 
+        // 8. QTV can read AI config & student cannot access AI config
+        $cfgForbid = $this->request('GET', '/api/ai/config', [], null, [], $this->student['cookies']);
+        $this->assertSame(403, $cfgForbid['status']);
+        $cfgRes = $this->request('GET', '/api/ai/config', [], null, [], $this->qtv['cookies']);
+        $this->assertSame(200, $cfgRes['status']);
+        $this->assertArrayHasKey('provider', $cfgRes['body']);
+        $this->assertArrayHasKey('configured', $cfgRes['body']);
+
         // Cleanup test RAG document
         $this->request('DELETE', "/api/cms/rag/{$ragId}", [], null, [], $this->qtnd['cookies']);
         \Scholyx\Shared\Database\DatabaseConnection::getInstance()

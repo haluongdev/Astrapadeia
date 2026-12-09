@@ -4,48 +4,45 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
+use App\Http\Middleware\ScholyxPermissionMiddleware;
+use App\Http\Support\ScholyxRequestInput;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Scholyx\Modules\Cms\Controllers\CmsController;
 use Scholyx\Modules\Cms\Services\CmsService;
 use Scholyx\Shared\Exceptions\NotFoundException;
-use Scholyx\Shared\Middleware\PermissionMiddleware;
 
 final class CmsApiController
 {
-    public function __construct(private readonly CmsController $controller = new CmsController())
-    {
-    }
+    public function __construct(
+        private readonly CmsController $controller,
+        private readonly ScholyxPermissionMiddleware $permissions,
+    ) {}
 
-    private function guardKind(\Scholyx\Shared\Http\Request $domainReq): void
+    private function guardKind(Request $request): void
     {
-        $kind = (string)$domainReq->param('kind', '');
+        $kind = (string)ScholyxRequestInput::route($request, 'kind', '');
         if (!isset(CmsService::CMS_KIND_PERMISSIONS[$kind])) {
             throw new NotFoundException('Unknown CMS resource', 'NOT_FOUND');
         }
-        $permMw = PermissionMiddleware::requirePermission(CmsService::CMS_KIND_PERMISSIONS[$kind]);
-        $permMw($domainReq);
+        $this->permissions->authorize(ScholyxRequestInput::account($request), CmsService::CMS_KIND_PERMISSIONS[$kind]);
     }
 
-    public function list(Request $request): Response
+    public function list(Request $request): JsonResponse
     {
-        $domainReq = ScholyxHttpBridge::toDomainRequest($request);
-        $this->guardKind($domainReq);
-        return ScholyxHttpBridge::toIlluminateResponse($this->controller->list($domainReq));
+        $this->guardKind($request);
+        return $this->controller->list($request);
     }
 
-    public function upsert(Request $request): Response
+    public function upsert(Request $request): JsonResponse
     {
-        $domainReq = ScholyxHttpBridge::toDomainRequest($request);
-        $this->guardKind($domainReq);
-        return ScholyxHttpBridge::toIlluminateResponse($this->controller->upsert($domainReq));
+        $this->guardKind($request);
+        return $this->controller->upsert($request);
     }
 
-    public function remove(Request $request): Response
+    public function remove(Request $request): JsonResponse
     {
-        $domainReq = ScholyxHttpBridge::toDomainRequest($request);
-        $this->guardKind($domainReq);
-        return ScholyxHttpBridge::toIlluminateResponse($this->controller->remove($domainReq));
+        $this->guardKind($request);
+        return $this->controller->remove($request);
     }
 }

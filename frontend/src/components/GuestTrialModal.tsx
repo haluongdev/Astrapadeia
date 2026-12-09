@@ -39,7 +39,7 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 overflow-y-auto">
-      <div className="w-full max-w-xl p-6 sm:p-8 rounded-3xl cosmic-card border border-cyan-500/40 relative my-auto space-y-5 animate-fadeIn">
+      <div className="w-full max-w-xl p-6 sm:p-8 rounded-xl cosmic-card border border-cyan-500/40 relative my-auto space-y-5 animate-fadeIn">
         <button
           onClick={onClose}
           className="absolute top-5 right-5 text-slate-400 hover:text-white p-2 rounded-xl"
@@ -162,7 +162,7 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
                   onSignUpAsStudent();
                   onClose();
                 }}
-                className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-cyan-500/25"
+                className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-indigo-500/25"
               >
                 <UserPlus className="w-4 h-4" />
                 <span>Đăng Ký Tài Khoản Học Sinh Ngay</span>
