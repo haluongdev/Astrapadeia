@@ -1,0 +1,165 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Scholyx\Modules\Grading\Repositories;
+
+use PDO;
+use Scholyx\Shared\Database\DatabaseConnection;
+
+final class GradingRepository
+{
+    public function __construct(private readonly PDO $pdo)
+    {
+    }
+
+    public function getQuestionScore(string $attemptId, string $questionId): ?float
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT diem_dat FROM cau_tra_loi WHERE ma_bai_lam = :attempt_id AND ma_cau_hoi = :question_id'
+        );
+        $stmt->execute([
+            ':attempt_id' => $attemptId,
+            ':question_id' => $questionId,
+        ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row || $row['diem_dat'] === null) {
+            return null;
+        }
+        return (float)$row['diem_dat'];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function listPendingAttempts(int $limit = 50): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT
+               bl.ma_bai_lam, bl.ma_tai_khoan, a.full_name, a.email,
+               bl.ma_de, d.tieu_de AS ten_de, bl.ma_bai_luyen_tap,
+               bl.thoi_gian_bat_dau, bl.thoi_gian_nop, bl.tong_diem, bl.trang_thai
+             FROM bai_lam bl
+             JOIN accounts a ON a.id = bl.ma_tai_khoan
+             LEFT JOIN de_thi d ON d.ma_de = bl.ma_de
+             WHERE bl.trang_thai IN ('cho_cham', 'da_nop', 'da_cham')
+             ORDER BY COALESCE(bl.thoi_gian_nop, bl.thoi_gian_bat_dau) DESC
+             LIMIT :lim"
+        );
+        $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findAttemptForUpdate(string $attemptId): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT ma_bai_lam, ma_tai_khoan, tong_diem, trang_thai, ma_de, ma_bai_luyen_tap
+             FROM bai_lam
+             WHERE ma_bai_lam = :id
+             FOR UPDATE'
+        );
+        $stmt->execute([':id' => $attemptId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    public function updateQuestionScore(string $attemptId, string $questionId, float $score): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE cau_tra_loi SET diem_dat = :score WHERE ma_bai_lam = :attempt_id AND ma_cau_hoi = :question_id'
+        );
+        $stmt->execute([
+            ':score' => $score,
+            ':attempt_id' => $attemptId,
+            ':question_id' => $questionId,
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $answer
+     */
+    public function updateQuestionAnswer(string $attemptId, string $questionId, array $answer): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE cau_tra_loi SET dap_an_da_luu = CAST(:ans AS jsonb) WHERE ma_bai_lam = :attempt_id AND ma_cau_hoi = :question_id'
+        );
+        $stmt->execute([
+            ':ans' => json_encode($answer, JSON_UNESCAPED_UNICODE) ?: '{}',
+            ':attempt_id' => $attemptId,
+            ':question_id' => $questionId,
+        ]);
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    public function loadSavedAnswers(string $attemptId): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT ma_cau_hoi, dap_an_da_luu FROM cau_tra_loi WHERE ma_bai_lam = :id'
+        );
+        $stmt->execute([':id' => $attemptId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $map = [];
+        foreach ($rows as $row) {
+            $decoded = DatabaseConnection::decodeJson($row['dap_an_da_luu'] ?? '{}', []);
+            $map[(string)$row['ma_cau_hoi']] = is_array($decoded) ? $decoded : [];
+        }
+        return $map;
+    }
+
+    public function updateAttemptScore(string $attemptId, float $newScore): void
+    {
+        $stmt = $this->pdo->prepare(
+            "UPDATE bai_lam SET tong_diem = :score, trang_thai = 'da_cham' WHERE ma_bai_lam = :id"
+        );
+        $stmt->execute([
+            ':score' => $newScore,
+            ':id' => $attemptId,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function recordRegrade(
+        string $attemptId,
+        ?float $oldScore,
+        float $newScore,
+        string $reason,
+        string $actorId
+    ): array {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO lich_su_cham_lai (ma_bai_lam, diem_cu, diem_moi, ly_do, nguoi_thuc_hien)
+             VALUES (:attempt_id, :old_score, :new_score, :reason, :actor)
+             RETURNING id, ma_bai_lam, diem_cu, diem_moi, ly_do, nguoi_thuc_hien, created_at'
+        );
+        $stmt->execute([
+            ':attempt_id' => $attemptId,
+            ':old_score' => $oldScore,
+            ':new_score' => $newScore,
+            ':reason' => $reason,
+            ':actor' => $actorId,
+        ]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function listRegradeHistory(string $attemptId): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT id, ma_bai_lam, diem_cu, diem_moi, ly_do, nguoi_thuc_hien, created_at
+             FROM lich_su_cham_lai
+             WHERE ma_bai_lam = :id
+             ORDER BY created_at DESC'
+        );
+        $stmt->execute([':id' => $attemptId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+}

@@ -1,0 +1,21 @@
+# ============================================================================
+# Protect backend internal folders (.env, src/, config/, storage/, vendor/, tests/)
+# when placed inside XAMPP htdocs or Laragon www.
+# Only `backend/public/` is allowed to be served by Apache.
+# ============================================================================
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Deny access to hidden files (.env, .env.example, etc.)
+    RewriteRule (^|/)\. - [F,L]
+
+    # Deny direct access to internal directories
+    RewriteRule ^(src|config|storage|tests|vendor|scripts|docs)(/|$) - [F,L]
+    RewriteRule ^(composer\.(json|lock)|phpunit\.xml|README\.md)$ - [F,L]
+
+    # Forward API requests made to /scholyx/backend/api/* -> public/index.php
+    RewriteCond %{REQUEST_URI} !/public/
+    RewriteRule ^(.*)$ public/$1 [L,QSA]
+</IfModule>

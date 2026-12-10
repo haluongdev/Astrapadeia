@@ -1,0 +1,29 @@
+/** Student PRE (VIP) simulation service — /api/pre. Everything here is explicitly a demo flow. */
+import { createScopedClient } from './http/apiClient';
+
+export type DemoPaymentMethod = 'vietqr' | 'momo' | 'zalopay' | 'vnpay';
+
+export interface DemoEntitlement {
+  active: boolean;
+  kind: 'pre_demo';
+  simulation: boolean;
+  expiresAt: string | null;
+  clientReference: string | null;
+  notice: string;
+}
+
+const pre = createScopedClient('/api/pre');
+
+export const preApi = {
+  plans: () => pre.get<{ items: any[]; mode: 'simulation' }>('/plans'),
+  myTransactions: () => pre.get<{ items: any[] }>('/transactions'),
+  createTransaction: (planId: string) => pre.post<{ transaction: any; mode: 'simulation' }>('/transactions', { planId }),
+  simulateTransaction: (id: string) => pre.post<{ transaction: any; note: string }>(`/transactions/${id}/simulate`, {}),
+
+  /** QR/OTP bridge used by the mock payment modal. */
+  createDemo: (body: { clientReference: string; planCode: string; method: DemoPaymentMethod }) =>
+    pre.post<{ transaction: { id: string; client_reference: string; status: string }; simulation: true }>('/demo-transactions', body),
+  completeDemo: (clientReference: string) =>
+    pre.post<{ transaction: any; simulation: true; notice: string }>(`/demo-transactions/${encodeURIComponent(clientReference)}/complete`, {}),
+  demoEntitlement: () => pre.get<DemoEntitlement>('/demo-entitlement', { cache: 'no-store' }),
+};
