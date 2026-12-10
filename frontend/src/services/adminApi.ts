@@ -13,6 +13,8 @@ export interface AdminAccountRow {
   email: string | null;
   phone: string | null;
   status: string;
+  lock_reason?: string | null;
+  last_login_at?: string | null;
   roles: string[];
   created_at: string;
 }
@@ -42,7 +44,7 @@ export type AccountAction = 'lock' | 'unlock' | 'disable' | 'force-logout';
 const admin = createScopedClient('/api/admin');
 
 export const adminAccountsApi = {
-  list: (query: { q?: string; role?: string; status?: string; page?: number; limit?: number }) =>
+  list: (query: { q?: string; role?: string; status?: string; sort?: string; page?: number; limit?: number }) =>
     admin.get<Paged<AdminAccountRow>>('/accounts', { query }),
 
   recentAudit: () => admin.get<{ items: AuditLogRow[] }>('/audit'),
@@ -104,13 +106,32 @@ export interface AuditFilter {
   end?: string;
 }
 
+export interface OverviewFilter {
+  start?: string;
+  end?: string;
+}
+
+export interface DeletionRequestRow {
+  id: string;
+  account_id: string;
+  email?: string | null;
+  full_name?: string | null;
+  account_status?: string | null;
+  status: 'new' | 'in_review' | 'done' | 'rejected';
+  reason?: string | null;
+  handled_by?: string | null;
+  handled_by_email?: string | null;
+  created_at: string;
+  handled_at?: string | null;
+}
+
 const sys = createScopedClient('/api/admin/sys');
 
 export const systemDashboardApi = {
-  overview: () => sys.get<any>('/overview'),
+  overview: (filter?: OverviewFilter) => sys.get<any>('/overview', { query: filter }),
   audit: (filter: AuditFilter & { page?: number; limit?: number }) => sys.get<Paged<AuditLogRow>>('/audit', { query: filter }),
   auditCsv: (filter: AuditFilter) => sys.blob('/audit.csv', { query: filter }),
-  deletionRequests: () => sys.get<{ items: any[]; notice: string }>('/deletion-requests'),
+  deletionRequests: () => sys.get<{ items: DeletionRequestRow[]; notice: string }>('/deletion-requests'),
 };
 
 // ---------------------------------------------------------------------------
@@ -134,16 +155,36 @@ export const systemSettingsApi = {
 
 export const vipManagementApi = {
   listPlans: () => management.get<{ items: any[] }>('/vip/plans'),
+  planHistory: (id: string) => management.get<{ plan: any; items: AuditLogRow[]; note: string }>(`/vip/plans/${id}/history`),
   createPlan: (body: Record<string, unknown>) => management.post<any>('/vip/plans', body),
   updatePlan: (id: string, body: Record<string, unknown>) => management.patch<any>(`/vip/plans/${id}`, body),
   updatePlanBenefits: (id: string, benefits: Record<string, boolean>, limits: Record<string, number>) =>
     management.put<any>(`/vip/plans/${id}/benefits`, { benefits, limits }),
 
   transactions: (status?: string) => management.get<{ items: any[]; note: string }>('/vip/transactions', { query: { status } }),
-  transactionsDetailed: (query: { status?: string; account?: string; days?: number }) =>
+  transactionsDetailed: (query: { status?: string; account?: string; q?: string; days?: number; start?: string; end?: string }) =>
     management.get<{ items: any[]; providerConfigured: boolean; note: string }>('/vip/transactions-detailed', { query }),
+  transactionDetail: (id: string) => management.get<{ item: any; readOnly: boolean }>(`/vip/transactions/${id}`),
   reconciliation: () => management.get<{ items: any[]; requiresProviderConnection: boolean; note: string }>('/vip/reconciliation'),
   report: () => management.get<{ monthly: any[]; note: string }>('/vip/report'),
-  reportFull: (days?: number) => management.get<{ daily: any[]; monthly: any[]; conversion: any; note: string }>('/vip/report-full', { query: { days } }),
+  reportFull: (query?: number | { days?: number; start?: string; end?: string }) => {
+    const params = typeof query === 'number' ? { days: query } : query;
+    return management.get<{
+      timezone?: string;
+      summary?: any;
+      daily: any[];
+      monthly: any[];
+      conversion: any;
+      conversionFormula?: string;
+      note: string;
+    }>('/vip/report-full', { query: params });
+  },
   demoTransactions: () => management.get<{ items: any[]; simulation: boolean }>('/vip/demo-transactions'),
+
+  subscriptions: (query?: { status?: string; q?: string; source?: string }) =>
+    management.get<{ items: any[]; history: AuditLogRow[]; students: any[]; note: string }>('/vip/subscriptions', { query }),
+  grantSubscription: (body: { accountId: string; planId?: string; planCode?: string; durationDays?: number; mode?: 'grant' | 'extend'; reason: string }) =>
+    management.post<any>('/vip/subscriptions/grant', body),
+  revokeSubscription: (subscriptionCode: string, reason: string) =>
+    management.post<any>(`/vip/subscriptions/${encodeURIComponent(subscriptionCode)}/revoke`, { reason }),
 };

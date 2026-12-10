@@ -110,7 +110,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
             <div className="text-2xl font-black text-cyan-300 font-space">
               {aiDailyUsage} <span className="text-sm font-normal text-slate-400">/ {maxAIDailyUsage} lượt</span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">Hỏi đáp theo SGK chuẩn 2018</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">Hỏi đáp theo SGK</p>
           </div>
           <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
             <div
@@ -234,7 +234,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
                 <BookOpen className="w-5 h-5" />
               </div>
               <h4 className="font-bold text-sm text-white group-hover:text-cyan-300 transition">
-                Thư Viện Bài Học Chuẩn 2018
+                Thư Viện Bài Học
               </h4>
               <p className="text-xs text-slate-400 leading-relaxed">
                 Đã hoàn thành {completedLessonIds.length} bài học. Tiếp tục học lý thuyết trọng tâm và công thức.

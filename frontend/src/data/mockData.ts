@@ -27,7 +27,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     code: 'MATH',
     icon: 'Calculator',
     color: 'from-blue-500 to-indigo-600',
-    isCompulsory: false,
+    isCompulsory: true,
     description: 'Ứng dụng đạo hàm, tích phân, hình học Oxyz, xác suất có điều kiện'
   },
   {
@@ -403,7 +403,7 @@ export const INITIAL_QUESTIONS: Question[] = [
     points: 0.25,
     tags: ['Vật lí', 'Đơn vị']
   },
-
+ 
 ];
 
 export const INITIAL_EXAMS: Exam[] = [
@@ -480,7 +480,7 @@ export const INITIAL_RAG_DOCS: RAGDocument[] = [
     subjectId: 'toan',
     grade: 12,
     source: 'NXB Giáo Dục Việt Nam (Bản quyền thẩm định Bộ GD&ĐT)',
-    license: 'Giấy phép giáo dục phổ thông 2018',
+    license: 'Giấy phép giáo dục phổ thông',
     status: 'approved',
     uploadedAt: '2025-08-15',
     snippetCount: 1420,
@@ -1042,7 +1042,7 @@ export const INITIAL_GAME_QUESTS: GameQuest[] = [
   {
     id: 'quest-d3',
     title: 'Thám Hiểm Kiến Thức Mới',
-    description: 'Học và hoàn thành ít nhất 1 bài học lý thuyết mới trong chương trình 2018',
+    description: 'Học và hoàn thành ít nhất 1 bài học lý thuyết mới trong chương trình',
     category: 'daily',
     rewardCP: 220,
     rewardCrystals: 25,

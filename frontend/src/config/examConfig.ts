@@ -1,12 +1,12 @@
 /**
  * ASTRAPEIDIA Centralized Examination & Academic Configuration
- * Standardized according to MoET 2018 General Education Program (GDPT 2018)
+ * Standardized according to MoET High School Examination Framework
  * and Decision 764/QD-BGDDT format specification.
  */
 
 export const BRAND_CONFIG = {
   name: 'ASTRAPEIDIA',
-  tagline: 'Vũ Trụ Tri Thức & Ôn Thi Tốt Nghiệp THPT Chuẩn GDPT 2018',
+  tagline: 'Vũ Trụ Tri Thức & Ôn Thi Tốt Nghiệp THPT',
   appVersion: '2.5.0-sandbox',
   isDemoEnvironment: true,
   environmentNotice: 'Hệ thống hỗ trợ môi trường thử nghiệm; dữ liệu hiển thị là dữ liệu nội bộ.'

@@ -1,12 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  ShieldCheck,
   Clock,
   ArrowRight,
   RotateCcw,
   CheckCircle2,
-  AlertCircle,
-  KeyRound
+  AlertCircle
 } from 'lucide-react';
 import { ScreenId } from '../../types';
 import { useApp } from '../../context/AppContext';
@@ -158,9 +156,6 @@ export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
   return (
     <div className="max-w-md mx-auto my-6 p-6 sm:p-8 rounded-3xl cosmic-card border border-indigo-500/30 relative shadow-2xl">
       <div className="text-center space-y-2 mb-6">
-        <div className="inline-flex p-3 rounded-2xl bg-gradient-to-tr from-cyan-500/30 via-indigo-600/30 to-purple-600/30 border border-cyan-500/40 text-cyan-300 shadow-inner">
-          <KeyRound className="w-7 h-7" />
-        </div>
         <div className="flex items-center justify-center gap-1.5 text-xs uppercase font-bold text-cyan-400">
           <span>Xác thực OTP</span>
         </div>
@@ -293,7 +288,6 @@ export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
             type="submit"
             className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 via-indigo-500 to-purple-600 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20 hover:brightness-110 transition interactive-bounce"
           >
-            <ShieldCheck className="w-4 h-4" />
             <span>Xác Thực & Vào Học Ngay</span>
             <ArrowRight className="w-4 h-4" />
           </button>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bot,
   Send,
@@ -15,6 +15,8 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { aiApi, type AIStatusResponse } from '../services/aiApi';
+import { RichLessonContent } from './common/RichLessonContent';
 import { Question } from '../types';
 
 interface AIAssistantModuleProps {
@@ -42,6 +44,39 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
   const [inputPrompt, setInputPrompt] = useState<string>('');
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<AIStatusResponse | null>(null);
+
+  useEffect(() => {
+    if (currentUser.id === 'guest') {
+      setAiStatus(null);
+      return;
+    }
+    let active = true;
+    void aiApi
+      .status()
+      .then((res) => {
+        if (active) setAiStatus(res);
+      })
+      .catch(() => {
+        if (active) setAiStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser.id]);
+
+  const modeBadgeLabel = (() => {
+    if (currentUser.id === 'guest' || !aiStatus || aiStatus.enabled === false) {
+      return 'Trợ Lý Học Tập THPT';
+    }
+    if (aiStatus.mode === 'rag_local_demo') {
+      return 'Tra cứu kho tri thức nội bộ (chưa có API Key)';
+    }
+    if (aiStatus.mode === 'live_gemini_rag') {
+      return 'Gemini + Kho tri thức RAG';
+    }
+    return 'Trợ Lý Học Tập THPT';
+  })();
 
   const isLimitReached = aiDailyUsage >= maxAIDailyUsage;
 
@@ -80,16 +115,16 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
             <Bot className="w-4 h-4" />
-            <span>Trợ Lý Trí Tuệ Nhân Tạo RAG (AI COSMOS)</span>
+            <span>Trợ Lý Trí Tuệ Nhân Tạo RAG</span>
             <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-mono text-[10px] border border-cyan-500/30 normal-case tracking-normal">
-              Trợ Lý AI – Chế Độ Mô Phỏng
+              {modeBadgeLabel}
             </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             Cosmos - Trợ Lý Học Tập Vũ Trụ THPT
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Giải đáp dựa trên kho tri thức đã duyệt (SGK GDPT 2018, QĐ 764 Bộ GD&ĐT), kèm trích dẫn nguồn
+            Giải đáp dựa trên kho tri thức đã duyệt (SGK THPT, QĐ 764 Bộ GD&ĐT), kèm trích dẫn nguồn
           </p>
         </div>
 
@@ -180,7 +215,13 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                       : 'bg-[#0a0f24] border border-white/10 text-slate-200 rounded-tl-none space-y-3'
                   }`}
                 >
-                  <div className="whitespace-pre-line font-sans">{msg.content}</div>
+                  {isUser ? (
+                    <div className="whitespace-pre-line font-sans">{msg.content}</div>
+                  ) : (
+                    <div className="min-w-0 font-sans">
+                      <RichLessonContent content={msg.content} />
+                    </div>
+                  )}
 
                   {/* Sources citation (FR-AI-02) */}
                   {!isUser && msg.sources && msg.sources.length > 0 && (
@@ -247,7 +288,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
               <div className="p-4 rounded-2xl bg-[#0a0f24] border border-white/10 rounded-tl-none space-y-3 w-full">
                 <div className="flex items-center gap-2 text-xs text-cyan-400 font-medium">
                   <div className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-                  <span>Cosmos đang đối chiếu kho tri thức GDPT 2018 và soạn thảo...</span>
+                  <span>Cosmos đang đối chiếu kho tri thức sách giáo khoa và soạn thảo...</span>
                 </div>
                 {/* Skeleton Loading Lines (Skeleton loading animation) */}
                 <div className="space-y-2 pt-1">

@@ -7,7 +7,6 @@ namespace Scholyx\Modules\Question\Services;
 use Scholyx\Modules\Course\Validators\CourseValidator;
 use Scholyx\Modules\Question\Repositories\QuestionRepository;
 use Scholyx\Modules\Question\Validators\QuestionValidator;
-use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Validation\Guards;
 
 final class QuestionService
@@ -24,7 +23,7 @@ final class QuestionService
         $level = QuestionValidator::optionalQuestionLevel($query['level'] ?? null);
         $limit = QuestionValidator::parseQuestionLimit($query['limit'] ?? null, 30, 100);
 
-        $repo = new QuestionRepository(DatabaseConnection::getInstance());
+        $repo = app(QuestionRepository::class);
         $rows = $repo->listPublished([
             'subjectId' => $subjectId,
             'topicId' => $topicId !== '' ? $topicId : null,

@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\AI\Controllers;
 
+use App\Http\Support\ScholyxJsonResponse;
+use App\Http\Support\ScholyxRequestInput;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Scholyx\Modules\AI\Services\AIService;
-use Scholyx\Shared\Http\Request;
-use Scholyx\Shared\Http\Response;
-use Scholyx\Shared\Middleware\AuthMiddleware;
 
 final class AIController
 {
@@ -15,25 +16,25 @@ final class AIController
     {
     }
 
-    public function status(Request $req): Response
+    public function status(Request $req): JsonResponse
     {
-        $account = AuthMiddleware::resolveOptionalAccount($req);
-        return Response::noStoreJson($this->service->getStatus($account['id'] ?? null));
+        $account = ScholyxRequestInput::account($req);
+        return ScholyxJsonResponse::noStore($this->service->getStatus($account['id'] ?? null));
     }
 
-    public function history(Request $req): Response
+    public function history(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->service->getHistory($req->actorId()));
+        return ScholyxJsonResponse::noStore($this->service->getHistory(ScholyxRequestInput::actorId($req)));
     }
 
-    public function chat(Request $req): Response
+    public function chat(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->service->chat($req->actorId(), $req->body));
+        return ScholyxJsonResponse::noStore($this->service->chat(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req)));
     }
 
-    public function feedback(Request $req): Response
+    public function feedback(Request $req): JsonResponse
     {
-        $messageId = (int)$req->param('messageId', '0');
-        return Response::json($this->service->submitFeedback($req->actorId(), $messageId, $req->body));
+        $messageId = (int)ScholyxRequestInput::route($req, 'messageId', '0');
+        return ScholyxJsonResponse::make($this->service->submitFeedback(ScholyxRequestInput::actorId($req), $messageId, ScholyxRequestInput::body($req)));
     }
 }

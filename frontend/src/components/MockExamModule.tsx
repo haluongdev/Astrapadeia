@@ -929,7 +929,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
             <Award className="w-4 h-4" />
-            <span>Phòng Thi Thử Chuẩn Tốt Nghiệp THPT (EXAM)</span>
+            <span>Phòng Thi Thử Chuẩn Tốt Nghiệp THPT</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             {isExamRunning && activeExam

@@ -217,73 +217,258 @@ html[data-theme="day"] .scholyx-theme-toggle:hover {
   border-color: rgba(79, 70, 229, 0.55);
 }
 
-/* Surface & Container backgrounds in Day Mode (excluding solid CTA buttons) */
+/* Surface & Container backgrounds in Day Mode (excluding Navbar logo box & solid CTA buttons) */
+html[data-theme="day"] .scholyx-brand-logo svg {
+  color: #67e8f9;
+}
+
 html[data-theme="day"] :is(div, section, article, aside, header, footer, nav, main, ul, td, th, tr, form, label, span):is(
   .bg-slate-900,
   .bg-slate-950,
   .bg-indigo-950,
   .bg-slate-800,
+  .bg-slate-700,
   .bg-gray-900,
+  .bg-black,
+  .bg-zinc-900,
+  .bg-zinc-950,
+  .bg-neutral-900,
+  .bg-neutral-950,
   .bg-\[\#050816\],
+  .bg-\[\#060814\]\/90,
   .bg-\[\#060919\],
+  .bg-\[\#070913\],
+  .bg-\[\#070a18\],
+  .bg-\[\#070a1a\],
   .bg-\[\#070a1c\],
   .bg-\[\#070b1d\],
   .bg-\[\#080c1d\],
+  .bg-\[\#080c1d\]\/90,
+  .bg-\[\#080c1d\]\/95,
   .bg-\[\#080c20\],
-  .bg-\[\#090d1f\],
+  .bg-\[\#080d22\],
+  .bg-\[\#090d1f\]:not(.scholyx-brand-logo),
   .bg-\[\#090d20\],
+  .bg-\[\#090d20\]\/60,
+  .bg-\[\#090d22\],
   .bg-\[\#090e22\],
   .bg-\[\#0a0e22\],
   .bg-\[\#0a0e24\],
   .bg-\[\#0a0f24\],
   .bg-\[\#0a0f25\],
   .bg-\[\#0a0f26\],
+  .bg-\[\#0b0e24\],
+  .bg-\[\#0b0f24\],
+  .bg-\[\#0b0f24\]\/80,
   .bg-\[\#0b1026\],
   .bg-\[\#0b1028\],
   .bg-\[\#0b1129\],
+  .bg-\[\#0c1024\],
+  .bg-\[\#0c102b\],
+  .bg-\[\#0c1126\],
+  .bg-\[\#0c112b\],
   .bg-\[\#0c1229\],
   .bg-\[\#0c122b\],
+  .bg-\[\#0d1229\],
   .bg-\[\#0d132a\],
   .bg-\[\#0d142d\],
   .bg-\[\#0e1329\],
   .bg-\[\#0e142f\],
+  .bg-\[\#0e1430\],
   .bg-\[\#0e1530\],
+  .bg-\[\#0f1433\],
   .bg-\[\#0f1631\],
   .bg-\[\#0f172a\],
+  .bg-\[\#101538\],
+  .bg-\[\#11172e\],
+  .bg-\[\#111736\],
   .bg-\[\#111834\],
   .bg-\[\#121938\],
-  .bg-\[\#131b3a\]
+  .bg-\[\#131b3a\],
+  .bg-slate-900\/40,
+  .bg-slate-800\/80,
+  .bg-indigo-950\/20,
+  .bg-indigo-950\/30,
+  .bg-indigo-950\/40,
+  .bg-indigo-950\/60,
+  .bg-indigo-950\/80,
+  .bg-cyan-950\/40,
+  .bg-cyan-950\/50,
+  .bg-cyan-950\/60,
+  .bg-cyan-950\/70
 ) {
   background-color: #f4f8ff;
-  border-color: rgba(100, 135, 190, 0.25);
+  border-color: rgba(100, 135, 190, 0.28);
 }
 
-html[data-theme="day"] :is(div, section, article, aside, header, footer, nav, main):is(
-  [class*="bg-slate-950/"],
-  [class*="bg-slate-900/"],
-  [class*="bg-indigo-950/"],
-  [class*="bg-[#0"],
-  [class*="bg-[#1"]
-) {
-  background-color: rgba(244, 248, 255, 0.92);
-  border-color: rgba(100, 135, 190, 0.25);
-}
-
-html[data-theme="day"] :is(button):is(
-  .bg-\[\#0e1329\],
+html[data-theme="day"] :is(button, a):is(
+  .bg-\[\#070913\],
+  .bg-\[\#070a18\],
+  .bg-\[\#070a1a\],
+  .bg-\[\#080c1d\],
+  .bg-\[\#080c1d\]\/90,
+  .bg-\[\#080d22\],
   .bg-\[\#090d1f\],
+  .bg-\[\#090d20\],
+  .bg-\[\#090d20\]\/60,
+  .bg-\[\#090d22\],
+  .bg-\[\#0a0e22\],
+  .bg-\[\#0a0f24\],
   .bg-\[\#0a0f25\],
+  .bg-\[\#0a0f26\],
+  .bg-\[\#0b0e24\],
+  .bg-\[\#0b0f24\],
   .bg-\[\#0b1026\],
+  .bg-\[\#0c1024\],
+  .bg-\[\#0c102b\],
+  .bg-\[\#0c1126\],
+  .bg-\[\#0c112b\],
+  .bg-\[\#0d1229\],
+  .bg-\[\#0e1329\],
+  .bg-\[\#0e1430\],
+  .bg-\[\#101538\],
+  .bg-\[\#11172e\],
+  .bg-\[\#111736\],
   .bg-slate-900,
+  .bg-slate-950,
   .bg-slate-800,
-  [class*="bg-slate-900/"],
-  [class*="bg-slate-800/"],
-  [class*="bg-white/5"],
-  [class*="bg-white/10"]
+  .bg-slate-900\/40,
+  .bg-slate-800\/80,
+  .bg-white\/5,
+  .bg-white\/10
 ) {
   background-color: #ffffff;
-  border-color: rgba(100, 135, 190, 0.32);
+  border-color: #64748b;
+  color: #162942;
+}
+
+html[data-theme="day"] :is(button, a):is(
+  .bg-\[\#070913\],
+  .bg-\[\#070a18\],
+  .bg-\[\#070a1a\],
+  .bg-\[\#080c1d\],
+  .bg-\[\#080c1d\]\/90,
+  .bg-\[\#080d22\],
+  .bg-\[\#090d1f\],
+  .bg-\[\#090d20\],
+  .bg-\[\#090d20\]\/60,
+  .bg-\[\#090d22\],
+  .bg-\[\#0a0e22\],
+  .bg-\[\#0a0f24\],
+  .bg-\[\#0a0f25\],
+  .bg-\[\#0a0f26\],
+  .bg-\[\#0b0e24\],
+  .bg-\[\#0b0f24\],
+  .bg-\[\#0b1026\],
+  .bg-\[\#0c1024\],
+  .bg-\[\#0c102b\],
+  .bg-\[\#0c1126\],
+  .bg-\[\#0c112b\],
+  .bg-\[\#0d1229\],
+  .bg-\[\#0e1329\],
+  .bg-\[\#0e1430\],
+  .bg-\[\#101538\],
+  .bg-\[\#11172e\],
+  .bg-\[\#111736\],
+  .bg-slate-900,
+  .bg-slate-950,
+  .bg-slate-800,
+  .bg-slate-900\/40,
+  .bg-slate-800\/80,
+  .bg-white\/5,
+  .bg-white\/10,
+  .hover\:bg-\[\#101538\],
+  .hover\:bg-\[\#111736\],
+  .hover\:bg-\[\#0c102b\]
+):hover:not(:disabled) {
+  background-color: #eef4ff;
+  border-color: #4f46e5;
   color: #1e293b;
+}
+
+html[data-theme="day"] :is(button, a):is(
+  .bg-\[\#070913\],
+  .bg-\[\#080c1d\]\/90,
+  .bg-\[\#090d20\],
+  .bg-\[\#0a0e22\],
+  .bg-\[\#0b1026\],
+  .bg-\[\#0c1126\],
+  .bg-\[\#0e1329\],
+  .bg-\[\#0f1433\],
+  .bg-slate-900,
+  .bg-slate-800,
+  .bg-white\/5,
+  .bg-white\/10
+):disabled {
+  background-color: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+  opacity: 1;
+}
+
+html[data-theme="day"] :is(button, a):focus-visible {
+  outline: 2px solid #4f46e5;
+  outline-offset: 2px;
+}
+
+/* Nút "Hỏi Trợ Lý AI" (StudentHome) */
+html[data-theme="day"] button.bg-\[\#0f1433\] {
+  background-color: #eef2ff;
+  border-color: #4f46e5;
+  color: #312e81;
+}
+html[data-theme="day"] button.bg-\[\#0f1433\]:hover:not(:disabled) {
+  background-color: #e0e7ff;
+  border-color: #4338ca;
+  color: #1e1b4b;
+}
+
+/* Trạng thái đang chọn trên nút/thẻ (Luyện tập, RBAC, Hệ thống) */
+html[data-theme="day"] button:is(
+  .bg-cyan-950\/40,
+  .bg-cyan-950\/50,
+  .bg-cyan-950\/60,
+  .bg-cyan-950\/70
+) {
+  background-color: #e0f2fe;
+  border-color: #0284c7;
+  color: #0c4a6e;
+}
+html[data-theme="day"] button:is(
+  .bg-cyan-950\/40,
+  .bg-cyan-950\/50,
+  .bg-cyan-950\/60,
+  .bg-cyan-950\/70
+) :is(.text-white, .text-cyan-200, .text-cyan-300) {
+  color: #0c4a6e;
+}
+
+html[data-theme="day"] button:is(
+  .bg-indigo-600\/30,
+  .bg-indigo-600\/40,
+  .bg-indigo-500\/15,
+  .bg-indigo-500\/25
+) {
+  background-color: #e0e7ff;
+  border-color: #4f46e5;
+  color: #1e1b4b;
+}
+html[data-theme="day"] button:is(
+  .bg-indigo-600\/30,
+  .bg-indigo-600\/40,
+  .bg-indigo-500\/15,
+  .bg-indigo-500\/25
+) :is(.text-white, .text-indigo-200, .text-cyan-300) {
+  color: #1e1b4b;
+}
+
+html[data-theme="day"] button.bg-purple-600\/30 {
+  background-color: #f3e8ff;
+  border-color: #7c3aed;
+  color: #3b0764;
+}
+html[data-theme="day"] button.bg-purple-600\/30 :is(.text-white, .text-purple-200) {
+  color: #3b0764;
 }
 
 /* Form inputs, selects, textareas */
@@ -317,7 +502,7 @@ html[data-theme="day"] :is(.text-emerald-200, .text-emerald-300, .text-emerald-4
   color: #047857;
 }
 html[data-theme="day"] :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-yellow-300) {
-  color: #b45309;
+  color: #92400e;
 }
 html[data-theme="day"] :is(.text-rose-200, .text-rose-300, .text-rose-400, .text-red-300, .text-red-400) {
   color: #be123c;
@@ -326,22 +511,82 @@ html[data-theme="day"] :is(.text-purple-200, .text-purple-300, .text-violet-300,
   color: #6d28d9;
 }
 
+/* Nhãn "Trọng tâm" & các badge/cảnh báo Amber, Rose, Emerald trong Day Mode */
+html[data-theme="day"] :is(
+  .bg-amber-500\/10,
+  .bg-amber-500\/15,
+  .bg-amber-500\/20,
+  .bg-amber-500\/25,
+  .bg-amber-500\/30,
+  .bg-amber-500\/40,
+  .bg-amber-950\/15,
+  .bg-amber-950\/40,
+  .bg-amber-950\/60
+) {
+  background-color: #fef3c7;
+  border-color: #b45309;
+  color: #92400e;
+}
+html[data-theme="day"] :is(
+  .bg-rose-500\/10,
+  .bg-rose-500\/15,
+  .bg-rose-500\/20,
+  .bg-rose-500\/30,
+  .bg-rose-600\/30,
+  .bg-rose-600\/50,
+  .bg-rose-950\/10,
+  .bg-rose-950\/20,
+  .bg-rose-950\/30,
+  .bg-rose-950\/40,
+  .bg-rose-950\/60,
+  .bg-rose-950\/70
+) {
+  background-color: #ffe4e6;
+  border-color: #be123c;
+  color: #9f1239;
+}
+html[data-theme="day"] :is(
+  .bg-emerald-500\/10,
+  .bg-emerald-500\/15,
+  .bg-emerald-500\/20,
+  .bg-emerald-500\/30,
+  .bg-emerald-500\/40,
+  .bg-emerald-600\/30,
+  .bg-emerald-600\/35,
+  .bg-emerald-600\/50,
+  .bg-emerald-950\/10,
+  .bg-emerald-950\/20,
+  .bg-emerald-950\/30,
+  .bg-emerald-950\/40,
+  .bg-emerald-950\/50,
+  .bg-emerald-950\/60
+) {
+  background-color: #d1fae5;
+  border-color: #047857;
+  color: #065f46;
+}
+
 /* Borders in Day Mode */
 html[data-theme="day"] :is(.border-white\/5, .border-white\/10, .border-white\/15, .border-white\/20, .border-indigo-900\/30, .border-indigo-900\/40, .border-slate-800) {
   border-color: rgba(100, 135, 190, 0.25);
 }
 
 /* Preserve bright white text on solid / gradient CTA buttons & badges */
+html[data-theme="day"] :is(button, a, span)[class*="bg-indigo-700"]:not([class*="bg-indigo-700/"]),
 html[data-theme="day"] :is(button, a, span)[class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]),
 html[data-theme="day"] :is(button, a, span)[class*="bg-indigo-500"]:not([class*="bg-indigo-500/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-cyan-800"]:not([class*="bg-cyan-800/"]),
 html[data-theme="day"] :is(button, a, span)[class*="bg-cyan-600"]:not([class*="bg-cyan-600/"]),
 html[data-theme="day"] :is(button, a, span)[class*="bg-cyan-500"]:not([class*="bg-cyan-500/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-emerald-700"]:not([class*="bg-emerald-700/"]),
 html[data-theme="day"] :is(button, a, span)[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]),
 html[data-theme="day"] :is(button, a, span)[class*="bg-emerald-500"]:not([class*="bg-emerald-500/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-rose-700"]:not([class*="bg-rose-700/"]),
 html[data-theme="day"] :is(button, a, span)[class*="bg-rose-600"]:not([class*="bg-rose-600/"]),
 html[data-theme="day"] :is(button, a, span)[class*="bg-rose-500"]:not([class*="bg-rose-500/"]),
 html[data-theme="day"] :is(button, a, span)[class*="bg-amber-600"]:not([class*="bg-amber-600/"]),
 html[data-theme="day"] :is(button, a, span)[class*="bg-blue-600"]:not([class*="bg-blue-600/"]),
+html[data-theme="day"] button[class*="bg-slate-700"]:not([class*="bg-slate-700/"]),
 html[data-theme="day"] :is(button, a)[class*="from-indigo-600"],
 html[data-theme="day"] :is(button, a)[class*="from-indigo-500"],
 html[data-theme="day"] :is(button, a)[class*="from-cyan-500"],
@@ -357,9 +602,14 @@ html[data-theme="day"] :is(button, a)[class*="from-cyan-500"] :is(span, svg),
 html[data-theme="day"] :is(button, a)[class*="from-emerald-500"] :is(span, svg),
 html[data-theme="day"] :is(button, a)[class*="from-amber-500"] :is(span, svg),
 html[data-theme="day"] :is(button, a)[class*="from-rose-500"] :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="bg-indigo-700"]:not([class*="bg-indigo-700/"]) :is(span, svg),
 html[data-theme="day"] :is(button, a)[class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]) :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="bg-cyan-800"]:not([class*="bg-cyan-800/"]) :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="bg-emerald-700"]:not([class*="bg-emerald-700/"]) :is(span, svg),
 html[data-theme="day"] :is(button, a)[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]) :is(span, svg),
-html[data-theme="day"] :is(button, a)[class*="bg-rose-600"]:not([class*="bg-rose-600/"]) :is(span, svg) {
+html[data-theme="day"] :is(button, a)[class*="bg-rose-700"]:not([class*="bg-rose-700/"]) :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="bg-rose-600"]:not([class*="bg-rose-600/"]) :is(span, svg),
+html[data-theme="day"] button[class*="bg-slate-700"]:not([class*="bg-slate-700/"]) :is(span, svg) {
   color: inherit;
 }
 
@@ -372,24 +622,6 @@ html[data-theme="day"] .scholyx-rich-content :is(h1, h2, h3, strong) {
 }
 html[data-theme="day"] .scholyx-rich-content :is(th, td) {
   border-color: #cbd5e1;
-}
-
-
-/* ---------- Day Mode: bổ sung màu nền tối còn sót & tăng độ dễ đọc ---------- */
-html[data-theme="day"] :is(div, section, article, aside, header, footer, nav, main, ul, td, th, tr, form, label, span):is(
-  .bg-\[\#0c1126\],
-  .bg-\[\#11172e\],
-  .bg-\[\#070913\],
-  .bg-\[\#070a1a\],
-  .bg-black,
-  .bg-slate-700,
-  .bg-zinc-900,
-  .bg-zinc-950,
-  .bg-neutral-900,
-  .bg-neutral-950
-) {
-  background-color: #f4f8ff;
-  border-color: rgba(100, 135, 190, 0.25);
 }
 
 /* Lớp phủ popup/modal: giữ mờ nhẹ, không đen kịt trên nền sáng */
@@ -407,3 +639,65 @@ html[data-theme="day"] :is(.text-slate-400, .text-slate-500, .text-gray-400, .te
 .text-\[9px\] { font-size: 11px !important; }
 .text-\[10px\] { font-size: 12px !important; line-height: 1.35; }
 .text-\[11px\] { font-size: 12.5px !important; }
+
+/* Scoped Day Mode refinements for shared Header, Sidebar, and Admin Shell */
+html[data-theme="day"] .scholyx-brand-title {
+  background-image: linear-gradient(to right, #1e1b4b, #4338ca, #0369a1);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html[data-theme="day"] .scholyx-nav-link,
+html[data-theme="day"] .scholyx-nav-dropdown-btn {
+  color: #1e293b;
+}
+html[data-theme="day"] .scholyx-nav-link:hover,
+html[data-theme="day"] .scholyx-nav-dropdown-btn:hover {
+  background-color: rgba(79, 70, 229, 0.08);
+  color: #1e1b4b;
+}
+html[data-theme="day"] .scholyx-nav-active {
+  background-color: #e0e7ff;
+  border-color: #6366f1;
+  color: #1e1b4b;
+  box-shadow: 0 2px 10px rgba(79, 70, 229, 0.14);
+}
+html[data-theme="day"] .scholyx-nav-active svg {
+  color: #4338ca;
+}
+html[data-theme="day"] .scholyx-sidebar-active {
+  background: #e0e7ff;
+  border-color: #6366f1;
+  color: #1e1b4b;
+}
+html[data-theme="day"] .scholyx-sidebar-active span:first-child > span:first-child {
+  background-color: #4f46e5;
+  color: #ffffff;
+}
+html[data-theme="day"] .scholyx-sidebar-active svg {
+  color: #4338ca;
+}
+html[data-theme="day"] .scholyx-sidebar-item:hover {
+  background-color: rgba(79, 70, 229, 0.08);
+  color: #1e1b4b;
+}
+html[data-theme="day"] .scholyx-sidebar-cat:hover {
+  background-color: rgba(79, 70, 229, 0.06);
+  color: #0f172a;
+}
+html[data-theme="day"] .scholyx-admin-tab-bar {
+  background-color: #eef4ff;
+  border-color: rgba(100, 135, 190, 0.28);
+}
+html[data-theme="day"] .scholyx-admin-tab-inactive {
+  color: #3f526b;
+}
+html[data-theme="day"] .scholyx-admin-tab-inactive:hover {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+html[data-theme="day"] .scholyx-modal-surface {
+  background-color: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}

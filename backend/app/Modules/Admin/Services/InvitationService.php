@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\Admin\Services;
 
+use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Modules\Admin\Repositories\AccountLinkRepository;
 use Scholyx\Modules\Auth\Repositories\SessionRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Config\Env;
+use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
 use Scholyx\Shared\Exceptions\BadRequestException;
 use Scholyx\Shared\Exceptions\ConflictException;
@@ -70,7 +72,7 @@ final class InvitationService
      */
     public function requestReset(string $actorId, string $accountId): array
     {
-        if (!Guards::isUuid($accountId)) {
+        if (!ScholyxFormat::matches($accountId, ScholyxFormat::UUID)) {
             throw new BadRequestException('ID không hợp lệ');
         }
 
@@ -105,14 +107,34 @@ final class InvitationService
         $agreeTerms = ($body['agreeTerms'] ?? null) === true;
         $agreePrivacy = ($body['agreePrivacy'] ?? null) === true;
 
+        $minPwdLen = 8;
+        try {
+            $cfgStmt = DatabaseConnection::getInstance()->prepare(
+                "SELECT value FROM system_settings WHERE key = 'minimum_password_length' LIMIT 1"
+            );
+            $cfgStmt->execute();
+            $cfgRow = $cfgStmt->fetch(PDO::FETCH_ASSOC);
+            if ($cfgRow) {
+                $configured = DatabaseConnection::decodeJson($cfgRow['value'], 8);
+                if (is_numeric($configured)) {
+                    $minPwdLen = max(8, min(128, (int)$configured));
+                }
+            }
+        } catch (\Throwable) {
+            $minPwdLen = 8;
+        }
+
         if (
-            !Guards::isHexToken64($token)
+            !ScholyxFormat::matches($token, ScholyxFormat::HEX_TOKEN)
             || !in_array($purpose, self::LINK_PURPOSES, true)
             || !is_string($password)
             || strlen($password) < 8
             || strlen($password) > 1024
         ) {
             throw new BadRequestException('Liên kết hoặc mật khẩu không hợp lệ');
+        }
+        if (strlen($password) < $minPwdLen) {
+            throw new BadRequestException("Mật khẩu phải có ít nhất {$minPwdLen} ký tự");
         }
         if ($purpose === 'invite' && (!$agreeTerms || !$agreePrivacy)) {
             throw new BadRequestException('Cần đồng ý điều khoản và chính sách quyền riêng tư');
@@ -167,8 +189,8 @@ final class InvitationService
 
     private function assertMailConfigured(): void
     {
-        $resendKey = Env::get('RESEND_API_KEY', '') ?? '';
-        $mailFrom = Env::get('SCHOLYX_MAIL_FROM', '') ?? '';
+        $resendKey = (string) config('services.resend.key');
+        $mailFrom = (string) config('services.resend.from');
         if ($resendKey === '' || $mailFrom === '') {
             throw new BadRequestException('Chưa cấu hình dịch vụ email. Cần RESEND_API_KEY và SCHOLYX_MAIL_FROM trong backend/.env.');
         }
@@ -176,8 +198,8 @@ final class InvitationService
 
     private function sendEmail(string $to, string $subject, string $text): void
     {
-        $resendKey = Env::get('RESEND_API_KEY', '') ?? '';
-        $mailFrom = Env::get('SCHOLYX_MAIL_FROM', '') ?? '';
+        $resendKey = (string) config('services.resend.key');
+        $mailFrom = (string) config('services.resend.from');
 
         if (!function_exists('curl_init')) {
             throw new BadRequestException('Nhà cung cấp email từ chối gửi. Không có thay đổi tài khoản.');

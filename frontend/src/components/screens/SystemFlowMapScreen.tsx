@@ -69,7 +69,7 @@ export const SystemFlowMapScreen: React.FC<SystemFlowMapScreenProps> = ({ onNavi
       id: 'student_core',
       title: '2. Luồng Học Sinh: Học Tập & Luyện Đề (Core Student)',
       color: 'border-indigo-500/30 bg-indigo-950/40 text-indigo-300',
-      description: 'Khởi tạo mục tiêu điểm số, học bài giảng GDPT 2018, luyện tập 3 dạng câu chuẩn 764, thu thập sổ lỗi.',
+      description: 'Khởi tạo mục tiêu điểm số, học bài giảng trọng tâm, luyện tập 3 dạng câu chuẩn 764, thu thập sổ lỗi.',
       screenIds: ['onboarding', 'overview-free', 'lessons', 'lesson-detail', 'practice-setup', 'practice-room', 'practice-result'] as ScreenId[]
     },
     {
@@ -277,7 +277,7 @@ export const SystemFlowMapScreen: React.FC<SystemFlowMapScreenProps> = ({ onNavi
                     </td>
                     <td className="py-3 px-4 font-bold text-white max-w-xs">
                       <div className="flex items-center gap-1.5">
-                        <span>{screen.title}</span>
+                        <span>{screen.title.replace(/^\d+\s*·\s*/, '')}</span>
                         {screen.badge && (
                           <span className="text-[9px] uppercase px-1.5 py-0.2 rounded font-bold bg-amber-500/20 text-amber-300 shrink-0">
                             {screen.badge}

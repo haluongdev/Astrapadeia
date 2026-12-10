@@ -4,145 +4,133 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Scholyx\Modules\Billing\Controllers\BillingAdminController;
 use Scholyx\Modules\Billing\Controllers\StudentBillingController;
 
 final class BillingApiController
 {
     public function __construct(
-        private readonly BillingAdminController $adminCtrl = new BillingAdminController(),
-        private readonly StudentBillingController $studentCtrl = new StudentBillingController()
+        private readonly BillingAdminController $adminCtrl,
+        private readonly StudentBillingController $studentCtrl
     ) {
     }
 
     // ---- QTV Admin VIP Management ----
-    public function overview(Request $request): Response
+    public function overview(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->adminCtrl->overview(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->adminCtrl->overview($request);
     }
 
-    public function listPlans(Request $request): Response
+    public function listPlans(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->adminCtrl->listPlans(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->adminCtrl->listPlans($request);
     }
 
-    public function createPlan(Request $request): Response
+    public function createPlan(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->adminCtrl->createPlan(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->adminCtrl->createPlan($request);
     }
 
-    public function updatePlan(Request $request): Response
+    public function updatePlan(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->adminCtrl->updatePlan(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->adminCtrl->updatePlan($request);
     }
 
-    public function updatePlanBenefits(Request $request): Response
+    public function updatePlanBenefits(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->adminCtrl->updatePlanBenefits(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->adminCtrl->updatePlanBenefits($request);
     }
 
-    public function transactions(Request $request): Response
+    public function transactions(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->adminCtrl->transactions(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->adminCtrl->transactions($request);
     }
 
-    public function transactionsDetailed(Request $request): Response
+    public function transactionsDetailed(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->adminCtrl->transactionsDetailed(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->adminCtrl->transactionsDetailed($request);
     }
 
-    public function reconciliation(Request $request): Response
+    public function reconciliation(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->adminCtrl->reconciliation(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->adminCtrl->reconciliation($request);
     }
 
-    public function report(Request $request): Response
+    public function report(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->adminCtrl->report(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->adminCtrl->report($request);
     }
 
-    public function reporting(Request $request): Response
+    public function reporting(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->adminCtrl->reporting(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->adminCtrl->reporting($request);
     }
 
-    public function demoTransactions(Request $request): Response
+    public function demoTransactions(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->adminCtrl->demoTransactions(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->adminCtrl->demoTransactions($request);
+    }
+
+    public function planHistory(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->planHistory($request);
+    }
+
+    public function transactionDetail(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->transactionDetail($request);
+    }
+
+    public function subscriptions(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->subscriptions($request);
+    }
+
+    public function grantSubscription(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->grantSubscription($request);
+    }
+
+    public function revokeSubscription(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->revokeSubscription($request);
     }
 
     // ---- Student PRE/VIP Simulation & Demo Bridge ----
-    public function studentPlans(Request $request): Response
+    public function studentPlans(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->studentCtrl->plans(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->studentCtrl->plans($request);
     }
 
-    public function myTransactions(Request $request): Response
+    public function myTransactions(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->studentCtrl->myTransactions(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->studentCtrl->myTransactions($request);
     }
 
-    public function createTransaction(Request $request): Response
+    public function createTransaction(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->studentCtrl->createTransaction(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->studentCtrl->createTransaction($request);
     }
 
-    public function simulateTransaction(Request $request): Response
+    public function simulateTransaction(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->studentCtrl->simulateTransaction(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->studentCtrl->simulateTransaction($request);
     }
 
-    public function createDemo(Request $request): Response
+    public function createDemo(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->studentCtrl->createDemo(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->studentCtrl->createDemo($request);
     }
 
-    public function completeDemo(Request $request): Response
+    public function completeDemo(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->studentCtrl->completeDemo(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->studentCtrl->completeDemo($request);
     }
 
-    public function demoEntitlement(Request $request): Response
+    public function demoEntitlement(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->studentCtrl->demoEntitlement(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->studentCtrl->demoEntitlement($request);
     }
 }

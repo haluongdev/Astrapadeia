@@ -4,28 +4,23 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Illuminate\Http\JsonResponse;
 use Scholyx\Modules\Progress\Controllers\ProgressController;
 
 final class ProgressApiController
 {
-    public function __construct(private readonly ProgressController $controller = new ProgressController())
+    public function __construct(private readonly ProgressController $controller)
     {
     }
 
-    public function dashboard(Request $request): Response
+    public function dashboard(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->dashboard(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->dashboard($request);
     }
 
-    public function recordActivity(Request $request): Response
+    public function recordActivity(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->recordActivity(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->recordActivity($request);
     }
 }

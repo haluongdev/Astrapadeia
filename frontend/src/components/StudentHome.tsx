@@ -69,7 +69,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const lastLesson = lessons.find(l => !completedLessonIds.includes(l.id)) || lessons[0];
 
   const heroTypingSlogans = [
-    'Hệ Thống Học Tập & Ôn Luyện Chuẩn GDPT 2018',
+    'Hệ Thống Học Tập & Ôn Luyện THPT',
     'Cấu Trúc Đề Mới 3 Phần Chuẩn Bộ GD&ĐT',
     'Trợ Lý AI Cosmos Đồng Hành 24/7',
     'Lộ Trình Cá Nhân Hóa Thích Ứng Năng Lực'
@@ -89,7 +89,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
     {
       id: 'lessons',
       title: 'Khóa Ôn Luyện',
-      description: 'Kho bài giảng GDPT 2018 theo chương mục và lý thuyết trọng tâm',
+      description: 'Kho bài giảng THPT theo chương mục và lý thuyết trọng tâm',
       icon: BookOpen,
       color: 'from-blue-600/20 to-indigo-600/30 border-blue-500/30 hover:border-blue-400',
       iconColor: 'text-blue-400 bg-blue-500/10'
@@ -188,7 +188,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
         <div className="relative z-10 max-w-3xl space-y-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-cyan-300 text-xs font-semibold">
             <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-spin" style={{ animationDuration: '6s' }} />
-            <span>Kỳ Thi Tốt Nghiệp THPT 2026 Chuẩn Bộ GD&ĐT (ISO/IEC/IEEE 29148)</span>
+            <span>Kỳ Thi Tốt Nghiệp THPT 2026 Chuẩn Bộ GD&ĐT</span>
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-black font-space tracking-tight text-white leading-tight">
@@ -200,7 +200,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           </div>
 
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed max-w-2xl pt-1">
-            Hệ thống học tập, ôn luyện và thi thử tốt nghiệp THPT chuẩn Chương trình GDPT 2018. Tích hợp cấu trúc đề thi 3 phần chuẩn Bộ GD&ĐT (Trắc nghiệm nhiều lựa chọn, Đúng/Sai 4 ý, Trả lời ngắn), ngân hàng câu hỏi phân cấp tư duy và Trợ lý AI Cosmos giải đáp tức thì theo kho tri thức sách giáo khoa.
+            Hệ thống học tập, ôn luyện và thi thử tốt nghiệp THPT. Tích hợp cấu trúc đề thi 3 phần chuẩn Bộ GD&ĐT (Trắc nghiệm nhiều lựa chọn, Đúng/Sai 4 ý, Trả lời ngắn), ngân hàng câu hỏi phân cấp tư duy và Trợ lý AI Cosmos giải đáp tức thì theo kho tri thức sách giáo khoa.
           </p>
 
           {/* Action CTA Buttons */}
@@ -265,7 +265,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
             </h2>
           </div>
           <p className="text-xs text-slate-400 max-w-sm">
-            Truy cập nhanh 8 module học tập và ôn thi tốt nghiệp THPT chuẩn GDPT 2018
+            Truy cập nhanh 8 module học tập và ôn thi tốt nghiệp THPT
           </p>
         </div>
 
@@ -395,11 +395,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-xs text-white">{course.name}</span>
-                        {course.isCompulsory ? (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-semibold">
-                            Bắt buộc
-                          </span>
-                        ) : (
+                        {!course.isCompulsory && (
                           <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300">
                             Tự chọn
                           </span>
@@ -621,7 +617,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm sm:text-base text-white flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-cyan-400" />
-              <span>1. Khóa Học Trọng Tâm GDPT 2018</span>
+              <span>1. Khóa Học Trọng Tâm THPT</span>
             </h3>
             <button
               onClick={() => navigateTo('lessons')}
@@ -643,11 +639,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                   <span className="text-xs font-bold text-white group-hover:text-cyan-300 transition">
                     {s.name} 12
                   </span>
-                  {s.isCompulsory ? (
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">
-                      Bắt buộc
-                    </span>
-                  ) : (
+                  {!s.isCompulsory && (
                     <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300">
                       Tự chọn
                     </span>

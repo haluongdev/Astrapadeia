@@ -4,42 +4,33 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Support\ScholyxHttpBridge;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Illuminate\Http\JsonResponse;
 use Scholyx\Modules\Profile\Controllers\ProfileController;
 
 final class ProfileApiController
 {
-    public function __construct(private readonly ProfileController $controller = new ProfileController())
+    public function __construct(private readonly ProfileController $controller)
     {
     }
 
-    public function get(Request $request): Response
+    public function get(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->get(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->get($request);
     }
 
-    public function update(Request $request): Response
+    public function update(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->update(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->update($request);
     }
 
-    public function requestDeletion(Request $request): Response
+    public function requestDeletion(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->requestDeletion(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->requestDeletion($request);
     }
 
-    public function exportMyData(Request $request): Response
+    public function exportMyData(Request $request): JsonResponse
     {
-        return ScholyxHttpBridge::toIlluminateResponse(
-            $this->controller->exportMyData(ScholyxHttpBridge::toDomainRequest($request))
-        );
+        return $this->controller->exportMyData($request);
     }
 }

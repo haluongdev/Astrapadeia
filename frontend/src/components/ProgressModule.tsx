@@ -166,7 +166,7 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
             <BarChart3 className="w-4 h-4" />
-            <span>Phân Tích Tiến Độ & Lộ Trình (PROG & PERS)</span>
+            <span>Phân Tích Tiến Độ & Lộ Trình</span>
             {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />}
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
@@ -226,7 +226,7 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
           <div className="p-4 rounded-2xl cosmic-card border border-white/5">
             <div className="text-xs text-slate-400 mb-1">Bài Học Đã Hoàn Thành</div>
             <div className="text-2xl sm:text-3xl font-black text-indigo-400 font-space">{lessonsCompletedCount}</div>
-            <div className="text-[10px] text-slate-500 mt-1">Chuẩn GDPT 2018</div>
+            <div className="text-[10px] text-slate-500 mt-1">Chương trình THPT</div>
           </div>
 
           <div className="p-4 rounded-2xl cosmic-card border border-white/5">

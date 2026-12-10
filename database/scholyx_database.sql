@@ -3589,3 +3589,4 @@ ON CONFLICT (ma_cau_hoi) DO UPDATE SET
   trang_thai = 'published';
 
 COMMIT;
+

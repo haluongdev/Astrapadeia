@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\System\Services;
 
+use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Modules\System\Repositories\SystemRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
@@ -19,17 +20,27 @@ use Scholyx\Shared\Validation\Guards;
 final class SystemService
 {
     public const APPLIED_SETTINGS = [
-        'registration_enabled',
         'minimum_password_length',
         'session_idle_minutes',
+        'ai_enabled',
     ];
 
     /**
+     * @param array<string, mixed> $query
      * @return array<string, mixed>
      */
-    public function overview(): array
+    public function overview(array $query = []): array
     {
-        return (new SystemRepository(DatabaseConnection::getInstance()))->overview();
+        $start = Guards::optionalString($query['start'] ?? null, 32);
+        $end = Guards::optionalString($query['end'] ?? null, 32);
+        if (
+            ($start !== '' && !Guards::isIsoDate($start))
+            || ($end !== '' && !Guards::isIsoDate($end))
+            || ($start !== '' && $end !== '' && $start > $end)
+        ) {
+            throw new BadRequestException('Khoảng ngày không hợp lệ');
+        }
+        return (new SystemRepository(DatabaseConnection::getInstance()))->overview($start, $end);
     }
 
     /**
@@ -89,7 +100,7 @@ final class SystemService
         $items = (new SystemRepository(DatabaseConnection::getInstance()))->listDeletionRequests();
         return [
             'items' => $items,
-            'notice' => 'Chỉ theo dõi. Chưa triển khai xóa hoặc ẩn danh dữ liệu cá nhân.',
+            'notice' => 'Chỉ theo dõi và phân loại (đang xem xét / từ chối). Chưa triển khai xóa hoặc ẩn danh dữ liệu cá nhân.',
         ];
     }
 
@@ -101,17 +112,17 @@ final class SystemService
         $items = (new SystemRepository(DatabaseConnection::getInstance()))->listSettings();
         return [
             'items' => $items,
-            'note' => 'Các tham số registration_enabled, minimum_password_length và session_idle_minutes được áp dụng trực tiếp trên máy chủ.',
+            'note' => 'Các tham số ai_enabled, minimum_password_length và session_idle_minutes được áp dụng trực tiếp trên máy chủ.',
         ];
     }
 
     /**
      * @return array{ok: bool, key: string, value: mixed, applied: bool}
      */
-    public function updateSetting(string $actorId, string $key, mixed $value): array
+    public function updateSetting(string $actorId, string $key, mixed $value, ?string $requestId = null): array
     {
         $valid = match ($key) {
-            'registration_enabled', 'ai_enabled', 'vip_sales_enabled' => is_bool($value),
+            'ai_enabled' => is_bool($value),
             'minimum_password_length' => is_int($value) && $value >= 8 && $value <= 128,
             'session_idle_minutes' => is_int($value) && $value >= 5 && $value <= 240,
             default => false,
@@ -121,14 +132,23 @@ final class SystemService
             throw new BadRequestException('Tham số hoặc giá trị không hợp lệ');
         }
 
-        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $key, $value): void {
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $key, $value, $requestId): void {
             $repo = new SystemRepository($pdo);
             $oldVal = $repo->getSettingForUpdate($key);
             $repo->upsertSetting($key, $value, $actorId);
-            (new AuditLogRepository($pdo))->record($actorId, 'SYSTEM_SETTING_UPDATE', $key, [
-                'old' => $oldVal,
-                'new' => $value,
-            ]);
+            (new AuditLogRepository($pdo))->record(
+                $actorId,
+                'SYSTEM_SETTING_UPDATE',
+                $key,
+                [
+                    'old' => $oldVal,
+                    'new' => $value,
+                ],
+                [
+                    'result' => 'success',
+                    'request_id' => $requestId,
+                ]
+            );
         });
 
         return [
@@ -143,19 +163,19 @@ final class SystemService
      * @param array<string, mixed> $body
      * @return array{ok: bool, status: string}
      */
-    public function reviewDeletion(string $actorId, string $id, array $body): array
+    public function reviewDeletion(string $actorId, string $id, array $body, ?string $requestId = null): array
     {
         $status = $body['status'] ?? null;
         $reason = isset($body['reason']) && is_string($body['reason']) ? trim($body['reason']) : '';
 
-        if (!Guards::isUuid($id) || !in_array($status, ['in_review', 'rejected'], true)) {
+        if (!ScholyxFormat::matches($id, ScholyxFormat::UUID) || !in_array($status, ['in_review', 'rejected'], true)) {
             throw new BadRequestException('Chỉ cho phép đánh dấu đang xem xét hoặc từ chối; không giả lập xóa dữ liệu');
         }
         if (mb_strlen($reason) < 5) {
             throw new BadRequestException('Cần lý do ít nhất 5 ký tự');
         }
 
-        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $id, $status, $reason): void {
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $id, $status, $reason, $requestId): void {
             $repo = new SystemRepository($pdo);
             $row = $repo->findDeletionRequestForUpdate($id);
             if ($row === null) {
@@ -164,13 +184,22 @@ final class SystemService
             if (!in_array($row['status'], ['new', 'in_review'], true)) {
                 throw new BadRequestException('Yêu cầu đã kết thúc');
             }
-            $repo->updateDeletionRequestStatus($id, (string)$status);
-            (new AuditLogRepository($pdo))->record($actorId, 'DATA_DELETION_REVIEW', $id, [
-                'oldStatus' => $row['status'],
-                'newStatus' => $status,
-                'reason' => $reason,
-                'accountId' => $row['account_id'],
-            ]);
+            $repo->updateDeletionRequestStatus($id, (string)$status, $actorId, $reason);
+            (new AuditLogRepository($pdo))->record(
+                $actorId,
+                'DATA_DELETION_REVIEW',
+                $id,
+                [
+                    'oldStatus' => $row['status'],
+                    'newStatus' => $status,
+                    'accountId' => $row['account_id'],
+                ],
+                [
+                    'result' => 'success',
+                    'reason' => $reason,
+                    'request_id' => $requestId,
+                ]
+            );
         });
 
         return ['ok' => true, 'status' => (string)$status];

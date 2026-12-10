@@ -146,55 +146,7 @@ final class PracticeRepository
      */
     public function getAccountPracticeQuota(string $accountId): array
     {
-        $vipStmt = $this->pdo->prepare(
-            "SELECT (
-               EXISTS (
-                 SELECT 1 FROM dang_ky_pre dk
-                 WHERE dk.ma_tai_khoan = :acc_id AND dk.trang_thai = 'active' AND dk.ngay_het_han > NOW()
-               )
-               OR EXISTS (
-                 SELECT 1 FROM giao_dich gd
-                 LEFT JOIN goi_pre gp ON gp.id = gd.goi_id OR gp.ma_goi = gd.ma_goi
-                 WHERE gd.ma_tai_khoan = :acc_id
-                   AND gd.la_demo = false
-                   AND gd.trang_thai IN ('paid', 'thanh_cong')
-                   AND COALESCE(gd.paid_at, gd.completed_at) IS NOT NULL
-                   AND COALESCE(gd.paid_at, gd.completed_at) + (COALESCE(gp.so_ngay, 30) * INTERVAL '1 day') > NOW()
-               )
-             ) AS has_vip"
-        );
-        $vipStmt->execute([':acc_id' => $accountId]);
-        $vipRow = $vipStmt->fetch(PDO::FETCH_ASSOC);
-        $isVip = !empty($vipRow['has_vip']);
-
-        if (!$isVip) {
-            $demoStmt = $this->pdo->prepare(
-                "SELECT
-                   COALESCE(gd.du_lieu_doi_soat->>'plan_code', gd.ma_goi, 'plan-comet') AS plan_code,
-                   COALESCE(gd.completed_at, gd.updated_at) AS completed_at,
-                   gp.so_ngay
-                 FROM giao_dich gd
-                 LEFT JOIN goi_pre gp ON gp.id = gd.goi_id OR gp.ma_goi = gd.ma_goi
-                 WHERE gd.ma_tai_khoan = :acc_id
-                   AND gd.trang_thai = 'simulated'
-                   AND COALESCE(gd.completed_at, gd.updated_at) IS NOT NULL
-                 ORDER BY COALESCE(gd.completed_at, gd.updated_at) DESC
-                 LIMIT 5"
-            );
-            $demoStmt->execute([':acc_id' => $accountId]);
-            $demoRows = $demoStmt->fetchAll(PDO::FETCH_ASSOC);
-            $nowMs = (int)round(microtime(true) * 1000);
-            foreach ($demoRows as $dRow) {
-                $days = isset($dRow['so_ngay']) && (int)$dRow['so_ngay'] > 0
-                    ? (int)$dRow['so_ngay']
-                    : (self::DEMO_PLAN_DAYS[(string)$dRow['plan_code']] ?? 30);
-                $completedTs = strtotime((string)$dRow['completed_at']);
-                if ($completedTs !== false && ($completedTs * 1000 + $days * 86_400_000) > $nowMs) {
-                    $isVip = true;
-                    break;
-                }
-            }
-        }
+        $isVip = $this->hasActiveVipEntitlement($accountId);
 
         $tier = $isVip ? 'vip' : 'mien_phi';
 
@@ -257,6 +209,19 @@ final class PracticeRepository
             'remainingToday' => $remainingToday,
             'mistakeBookLimit' => $mistakeBookLimit,
         ];
+    }
+
+    public function hasActiveVipEntitlement(string $accountId): bool
+    {
+        $vipStmt = $this->pdo->prepare(
+            "SELECT EXISTS (
+               SELECT 1 FROM dang_ky_pre dk
+               WHERE dk.ma_tai_khoan = :acc_id AND dk.trang_thai = 'active' AND dk.ngay_het_han > NOW()
+             ) AS has_vip"
+        );
+        $vipStmt->execute([':acc_id' => $accountId]);
+        $vipRow = $vipStmt->fetch(PDO::FETCH_ASSOC);
+        return !empty($vipRow['has_vip']);
     }
 
     /**

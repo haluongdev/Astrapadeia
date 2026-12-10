@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\System\Controllers;
 
+use App\Http\Support\ScholyxJsonResponse;
+use App\Http\Support\ScholyxRequestInput;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Scholyx\Modules\System\Services\SystemService;
-use Scholyx\Shared\Http\Request;
-use Scholyx\Shared\Http\Response;
 
 final class SystemController
 {
@@ -14,50 +17,70 @@ final class SystemController
     {
     }
 
-    public function overview(Request $req): Response
+    public function overview(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->service->overview());
+        return ScholyxJsonResponse::make($this->service->overview($req->query()), headers: [
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Pragma' => 'no-cache',
+        ]);
     }
 
-    public function audit(Request $req): Response
+    public function audit(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->service->audit($req->query));
+        return ScholyxJsonResponse::make($this->service->audit($req->query()), headers: [
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Pragma' => 'no-cache',
+        ]);
     }
 
     public function auditCsv(Request $req): Response
     {
-        $csv = $this->service->auditCsv($req->query);
-        return Response::csv('scholyx-audit-logs.csv', $csv);
+        $csv = $this->service->auditCsv($req->query());
+        return response("\xEF\xBB\xBF" . $csv, 200, [
+            'Content-Type' => 'text/csv; charset=utf-8',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Content-Disposition' => 'attachment; filename="scholyx-audit-logs.csv"',
+        ]);
     }
 
-    public function deletionRequests(Request $req): Response
+    public function deletionRequests(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->service->deletionRequests());
+        return ScholyxJsonResponse::make($this->service->deletionRequests(), headers: [
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Pragma' => 'no-cache',
+        ]);
     }
 
-    public function listSettings(Request $req): Response
+    public function listSettings(Request $req): JsonResponse
     {
-        return Response::noStoreJson($this->service->listSettings());
+        return ScholyxJsonResponse::make($this->service->listSettings(), headers: [
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Pragma' => 'no-cache',
+        ]);
     }
 
-    public function updateSetting(Request $req): Response
+    public function updateSetting(Request $req): JsonResponse
     {
-        return Response::json(
+        $requestId = $req->attributes->get(ScholyxRequestInput::REQUEST_ID);
+        return ScholyxJsonResponse::make(
             $this->service->updateSetting(
-                $req->actorId(),
-                (string)$req->param('key', ''),
-                $req->body['value'] ?? null
+                ScholyxRequestInput::actorId($req),
+                (string)ScholyxRequestInput::route($req, 'key', ''),
+                ScholyxRequestInput::body($req)['value'] ?? null,
+                is_string($requestId) && $requestId !== '' ? $requestId : null
             )
         );
     }
 
-    public function reviewDeletion(Request $req): Response
+    public function reviewDeletion(Request $req): JsonResponse
     {
-        return Response::json(
+        $requestId = $req->attributes->get(ScholyxRequestInput::REQUEST_ID);
+        return ScholyxJsonResponse::make(
             $this->service->reviewDeletion(
-                $req->actorId(),
-                (string)$req->param('id', ''),
-                $req->body
+                ScholyxRequestInput::actorId($req),
+                (string)ScholyxRequestInput::route($req, 'id', ''),
+                ScholyxRequestInput::body($req),
+                is_string($requestId) && $requestId !== '' ? $requestId : null
             )
         );
     }

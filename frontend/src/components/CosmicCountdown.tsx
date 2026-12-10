@@ -67,7 +67,7 @@ export const CosmicCountdown: React.FC<CountdownProps> = ({
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Đếm Ngược Thiên Hà {BRAND_CONFIG.name}
               </span>
               <span className="text-[10px] bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-500/30">
-                GDPT 2018 • Năm học {ACADEMIC_CONFIG.academicYear}
+                Tốt nghiệp THPT • Năm học {ACADEMIC_CONFIG.academicYear}
               </span>
             </div>
             <h4 className="text-base font-bold text-slate-100 font-space flex items-center gap-2">

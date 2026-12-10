@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Http\Support\ScholyxRequestInput;
 use Closure;
 use Illuminate\Http\Request;
-use Scholyx\Shared\Http\Request as ScholyxRequest;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -20,7 +20,7 @@ final class NormalizeSubdirectoryPathMiddleware
         $rawUri = $request->server->get('REQUEST_URI', $request->getRequestUri());
         $parsedPath = parse_url((string)$rawUri, PHP_URL_PATH);
         $rawPath = is_string($parsedPath) && $parsedPath !== '' ? $parsedPath : '/';
-        $normalizedPath = ScholyxRequest::normalizeRoutePath($rawPath);
+        $normalizedPath = preg_match('#^(?:/.+?)?(/api(?:/.*)?)$#', $rawPath, $matches) ? $matches[1] : $rawPath;
 
         if ($normalizedPath !== $rawPath) {
             $queryString = parse_url((string)$rawUri, PHP_URL_QUERY);
@@ -36,6 +36,8 @@ final class NormalizeSubdirectoryPathMiddleware
                 $request->getContent()
             );
         }
+
+        ScholyxRequestInput::preserveJson($request);
 
         return $next($request);
     }

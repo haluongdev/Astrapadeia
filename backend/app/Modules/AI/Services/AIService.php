@@ -24,6 +24,10 @@ use Scholyx\Shared\Exceptions\ForbiddenException;
  */
 final class AIService
 {
+    private const MAX_CONTEXT_ITEMS = 3;
+    private const MAX_CONTEXT_CHARS_PER_ITEM = 1200;
+    private const MAX_TOTAL_CONTEXT_CHARS = 3600;
+
     public static function isGeminiConfigured(): bool
     {
         $key = trim((string)(Env::get('GEMINI_API_KEY', '') ?? ''));
@@ -40,7 +44,7 @@ final class AIService
         $aiEnabled = $repo->isAiEnabledInSystemSettings();
         $geminiConfigured = self::isGeminiConfigured();
 
-        $approvedDocs = $repo->retrieveApprovedKnowledgeDocs('', null, 10);
+        $approvedDocs = $repo->retrieveApprovedKnowledgeDocs('', null, 10, $accountId);
         $quota = $accountId ? $repo->getQuota($accountId) : null;
 
         return [
@@ -143,6 +147,7 @@ final class AIService
                     'aiMessageId' => $aiMessageId,
                     'reply' => $safetyReply,
                     'sources' => [],
+                    'citations' => [],
                     'mode' => 'safety_guardrail',
                     'providerConfigured' => self::isGeminiConfigured(),
                     'quota' => $repo->getQuota($accountId),
@@ -155,7 +160,7 @@ final class AIService
                 || str_contains($lower, 'đánh bạc')
                 || str_contains($lower, 'cá độ')
             ) {
-                $scopeReply = 'Trợ lý Cosmos được thiết kế chuyên biệt để hỗ trợ học tập và ôn thi tốt nghiệp THPT theo Chương trình GDPT 2018. Yêu cầu này nằm ngoài phạm vi học tập THPT, bạn hãy đặt câu hỏi liên quan đến kiến thức môn học nhé!';
+                $scopeReply = 'Trợ lý Cosmos được thiết kế chuyên biệt để hỗ trợ học tập và ôn thi tốt nghiệp THPT. Yêu cầu này nằm ngoài phạm vi học tập THPT, bạn hãy đặt câu hỏi liên quan đến kiến thức môn học nhé!';
                 $latencyMs = (int)round((microtime(true) - $startTime) * 1000);
                 $aiMessageId = $repo->appendMessage($ensuredSessionId, 'ai', $scopeReply, [], $latencyMs);
 
@@ -165,15 +170,17 @@ final class AIService
                     'aiMessageId' => $aiMessageId,
                     'reply' => $scopeReply,
                     'sources' => [],
+                    'citations' => [],
                     'mode' => 'scope_guardrail',
                     'providerConfigured' => self::isGeminiConfigured(),
                     'quota' => $repo->getQuota($accountId),
                 ];
             }
 
-            // Retrieve real approved documents from PostgreSQL `tai_lieu_tri_thuc`
-            $docs = $repo->retrieveApprovedKnowledgeDocs($prompt, $subjectId, 3);
+            // Retrieve approved RAG documents + published Grade 12 lessons (PRE-tier guarded)
+            $docs = $repo->retrieveApprovedKnowledgeDocs($prompt, $subjectId, self::MAX_CONTEXT_ITEMS, $accountId);
             $realSources = [];
+            $citations = [];
             foreach ($docs as $d) {
                 $srcLabel = trim((string)($d['ten_tai_lieu'] ?? ''));
                 if (!empty($d['nguon'])) {
@@ -182,14 +189,24 @@ final class AIService
                 if ($srcLabel !== '' && !in_array($srcLabel, $realSources, true)) {
                     $realSources[] = $srcLabel;
                 }
+                $citations[] = [
+                    'ma' => (string)($d['ma'] ?? $d['ma_tai_lieu'] ?? ''),
+                    'loai' => (string)($d['loai'] ?? 'tai_lieu'),
+                    'tieuDe' => (string)($d['ten_tai_lieu'] ?? ''),
+                    'maMon' => $d['ma_mon'] ?? null,
+                    'maChuDe' => $d['ma_chu_de'] ?? null,
+                    'tenChuDe' => $d['ten_chu_de'] ?? null,
+                    'nguon' => $d['nguon'] ?? null,
+                ];
             }
 
+            $boundedDocs = $this->boundContextDocs($docs);
             $geminiConfigured = self::isGeminiConfigured();
             $mode = 'rag_local_demo';
             $replyText = '';
 
             if ($geminiConfigured) {
-                $geminiReply = $this->callGeminiWithRagContext($prompt, $docs);
+                $geminiReply = $this->callGeminiWithRagContext($prompt, $boundedDocs);
                 if ($geminiReply !== null) {
                     $replyText = $geminiReply;
                     $mode = 'live_gemini_rag';
@@ -197,7 +214,7 @@ final class AIService
             }
 
             if ($replyText === '') {
-                $replyText = $this->buildKnowledgeBaseResponse($prompt, $docs);
+                $replyText = $this->buildKnowledgeBaseResponse($prompt, $boundedDocs);
             }
 
             $latencyMs = (int)round((microtime(true) - $startTime) * 1000);
@@ -214,6 +231,7 @@ final class AIService
                 'aiMessageId' => $aiMessageId,
                 'reply' => $replyText,
                 'sources' => $realSources,
+                'citations' => $citations,
                 'mode' => $mode,
                 'providerConfigured' => $geminiConfigured,
                 'quota' => $repo->getQuota($accountId),
@@ -241,6 +259,33 @@ final class AIService
         }
 
         return ['ok' => true];
+    }
+
+    /**
+     * Bounds the retrieved chunks/articles to at most MAX_CONTEXT_ITEMS and MAX_TOTAL_CONTEXT_CHARS
+     * to prevent excessive prompt length.
+     *
+     * @param array<int, array<string, mixed>> $docs
+     * @return array<int, array<string, mixed>>
+     */
+    private function boundContextDocs(array $docs): array
+    {
+        $bounded = [];
+        $remainingTotal = self::MAX_TOTAL_CONTEXT_CHARS;
+        foreach (array_slice($docs, 0, self::MAX_CONTEXT_ITEMS) as $doc) {
+            if ($remainingTotal <= 0) {
+                break;
+            }
+            $content = trim((string)($doc['noi_dung'] ?? ''));
+            $maxForItem = min(self::MAX_CONTEXT_CHARS_PER_ITEM, $remainingTotal);
+            if (mb_strlen($content, 'UTF-8') > $maxForItem) {
+                $content = rtrim(mb_substr($content, 0, $maxForItem, 'UTF-8')) . '...';
+            }
+            $remainingTotal -= mb_strlen($content, 'UTF-8');
+            $doc['noi_dung'] = $content;
+            $bounded[] = $doc;
+        }
+        return $bounded;
     }
 
     /**
@@ -291,7 +336,7 @@ final class AIService
             $contextBlocks[] = sprintf(
                 "Tài liệu: %s (Nguồn: %s)\nNội dung: %s",
                 $doc['ten_tai_lieu'] ?? '',
-                $doc['nguon'] ?? 'SGK GDPT 2018',
+                $doc['nguon'] ?? 'SGK THPT',
                 $doc['noi_dung'] ?? ''
             );
         }
@@ -299,7 +344,7 @@ final class AIService
             ? implode("\n---\n", $contextBlocks)
             : 'Không có tài liệu RAG đính kèm.';
 
-        $systemInstruction = "Bạn là Cosmos, trợ lý học tập ôn thi tốt nghiệp THPT của hệ thống Scholyx (Chương trình GDPT 2018). "
+        $systemInstruction = "Bạn là Cosmos, trợ lý học tập ôn thi tốt nghiệp THPT của hệ thống Scholyx. "
             . "Chỉ trả lời các câu hỏi học thuật THPT bằng tiếng Việt rõ ràng, chính xác, ưu tiên sử dụng thông tin từ Kho tri thức được cung cấp dưới đây và không tự bịa nguồn trích dẫn.\n\n"
             . "KHO TRI THỨC ĐÃ DUYỆT:\n" . $contextText;
 

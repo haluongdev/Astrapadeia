@@ -34,13 +34,11 @@ export const ScreenPlaceholder: React.FC<ScreenPlaceholderProps> = ({ screenId, 
 
       <div className="space-y-2">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono font-bold">
-          <span>Màn hình {meta.screenNumber}</span>
-          <span>•</span>
           <span>{meta.category}</span>
         </div>
 
         <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-space">
-          {meta.title}
+          {meta.title.replace(/^\d+\s*·\s*/, '')}
         </h2>
 
         <p className="text-xs sm:text-sm text-slate-300 max-w-lg mx-auto leading-relaxed">

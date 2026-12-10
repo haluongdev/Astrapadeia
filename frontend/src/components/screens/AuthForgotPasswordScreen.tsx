@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Key,
   Mail,
   Lock,
   ArrowRight,
@@ -114,12 +113,7 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
   return (
     <div className="max-w-md mx-auto my-6 p-6 sm:p-8 rounded-3xl cosmic-card border border-indigo-500/30 relative shadow-2xl">
       <div className="text-center space-y-2 mb-6">
-        <div className="inline-flex p-3 rounded-2xl bg-gradient-to-tr from-amber-500/30 via-indigo-600/30 to-cyan-500/30 border border-amber-500/40 text-amber-300 shadow-inner">
-          <Key className="w-7 h-7" />
-        </div>
         <div className="flex items-center justify-center gap-1.5 text-xs uppercase font-bold text-cyan-400">
-          <span className="font-mono">Màn hình 05</span>
-          <span>•</span>
           <span>Khôi phục Mật khẩu</span>
         </div>
         <h2 className="text-2xl font-extrabold text-white font-space">

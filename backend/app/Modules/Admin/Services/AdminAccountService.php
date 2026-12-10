@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\Admin\Services;
 
+use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Modules\Admin\Repositories\AdminAccountRepository;
 use Scholyx\Modules\Auth\Repositories\SessionRepository;
@@ -51,9 +52,10 @@ final class AdminAccountService
         $q = Guards::optionalString($query['q'] ?? null, 100);
         $role = Guards::optionalString($query['role'] ?? null, 40);
         $status = Guards::optionalString($query['status'] ?? null, 20);
+        $sort = Guards::optionalString($query['sort'] ?? null, 30);
 
         $repo = new AdminAccountRepository(DatabaseConnection::getInstance());
-        return $repo->listAccounts($q, $role, $status, $page, $limit);
+        return $repo->listAccounts($q, $role, $status, $page, $limit, $sort);
     }
 
     /**
@@ -73,7 +75,7 @@ final class AdminAccountService
     {
         $reason = isset($body['reason']) && is_string($body['reason']) ? trim($body['reason']) : '';
 
-        if (!Guards::isUuid($accountId) || !in_array($action, self::ACCOUNT_ACTIONS, true)) {
+        if (!ScholyxFormat::matches($accountId, ScholyxFormat::UUID) || !in_array($action, self::ACCOUNT_ACTIONS, true)) {
             throw new BadRequestException('Thao tác không hợp lệ');
         }
         if (in_array($action, ['lock', 'unlock', 'disable'], true) && (mb_strlen($reason) < 5 || mb_strlen($reason) > 500)) {
@@ -123,6 +125,9 @@ final class AdminAccountService
             }
             if ($action === 'disable' && $target['status'] === 'disabled') {
                 throw new BadRequestException('Tài khoản đã vô hiệu hóa');
+            }
+            if ($action === 'disable' && $target['status'] === 'anonymized') {
+                throw new BadRequestException('Tài khoản đã ẩn danh, không thể vô hiệu hóa');
             }
 
             $lockReason = $action === 'lock' ? $reason : null;

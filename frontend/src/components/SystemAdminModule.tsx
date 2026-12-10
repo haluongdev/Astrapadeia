@@ -3,36 +3,13 @@ import { SystemRealPanel } from './SystemRealPanels';
 import { RBACAdminReal } from './RBACAdminReal';
 import { AdminAccountsReal } from './AdminAccountsReal';
 import React, { useState } from 'react';
-import {
-  ShieldCheck,
-  Users,
-  Key,
-  Sliders,
-  FileText,
-  DollarSign,
-  Search,
-  Lock,
-  Unlock,
-  RotateCcw,
-  Trash2,
-  CheckCircle,
-  XCircle,
-  Download,
-  AlertTriangle,
-  Crown,
-  Check
-} from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { ShieldCheck } from 'lucide-react';
 
 interface SystemAdminModuleProps {
   initialTab?: 'overview' | 'accounts' | 'roles' | 'config' | 'audit' | 'revenue';
 }
 
 export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab = 'overview' }) => {
-  const {
-    lockUnlockUser,
-  } = useApp();
-
   const [activeTab, setActiveTab] = useState<'overview' | 'accounts' | 'roles' | 'config' | 'audit' | 'revenue'>(initialTab);
 
   React.useEffect(() => {
@@ -40,27 +17,6 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
       setActiveTab(initialTab);
     }
   }, [initialTab]);
-  const [lockReason, setLockReason] = useState<string>('');
-  const [selectedUserIdForAction, setSelectedUserIdForAction] = useState<string | null>(null);
-  const [adminNotice, setAdminNotice] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setAdminNotice(msg);
-    setTimeout(() => {
-      setAdminNotice(prev => (prev === msg ? null : prev));
-    }, 3500);
-  };
-
-  const handleToggleLock = () => {
-    if (!selectedUserIdForAction || !lockReason.trim()) {
-      showToast('Lỗi: Vui lòng nhập lý do khóa/mở khóa bắt buộc theo quy định!');
-      return;
-    }
-    lockUnlockUser(selectedUserIdForAction, lockReason);
-    showToast(`Đã cập nhật trạng thái khóa tài khoản thành công!`);
-    setSelectedUserIdForAction(null);
-    setLockReason('');
-  };
 
   return (
     <div className="space-y-6 pb-16">
@@ -69,7 +25,7 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-rose-400">
             <ShieldCheck className="w-4 h-4" />
-            <span>Quản Trị Hệ Thống (SYS / ADM / ROLE / PERM)</span>
+            <span>Quản Trị Hệ Thống</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             Trung Tâm Kiểm Soát & Bảo Mật Toàn Hệ Thống
@@ -80,7 +36,7 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
         </div>
 
         {/* Admin Navigation Pills */}
-        <div className="flex items-center gap-1 bg-[#0a0e22] p-1 rounded-xl border border-white/5 overflow-x-auto">
+        <div className="scholyx-admin-tab-bar flex items-center gap-1 bg-[#0a0e22] p-1 rounded-xl border border-white/5 overflow-x-auto">
           {[
             { id: 'overview', label: 'Tổng Quan' },
             { id: 'accounts', label: 'Tài Khoản' },
@@ -95,7 +51,7 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
               className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                 activeTab === t.id
                   ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
-                  : 'text-slate-400 hover:text-white'
+                  : 'scholyx-admin-tab-inactive text-slate-400 hover:text-white'
               }`}
             >
               {t.label}
@@ -103,18 +59,6 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
           ))}
         </div>
       </div>
-
-      {adminNotice && (
-        <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs flex items-center justify-between animate-fadeIn">
-          <span>{adminNotice}</span>
-          <button
-            onClick={() => setAdminNotice(null)}
-            className="text-slate-400 hover:text-white text-xs ml-3 cursor-pointer"
-          >
-            ✕
-          </button>
-        </div>
-      )}
 
       {/* SYS real data: overview */}
       {activeTab === 'overview' && <SystemRealPanel view="overview" />}
@@ -132,36 +76,6 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
       {activeTab === 'audit' && <SystemRealPanel view="audit" />}
 
       {activeTab === 'revenue' && <SYSVipReal />}
-
-      {/* Lock/Unlock Dialog */}
-      {selectedUserIdForAction && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md p-6 rounded-2xl cosmic-card border border-rose-500/40 space-y-4">
-            <h4 className="font-bold text-white text-base">Khóa / Mở Khóa Tài Khoản (Bắt Buộc Nhập Lý Do)</h4>
-            <textarea
-              rows={3}
-              value={lockReason}
-              onChange={e => setLockReason(e.target.value)}
-              placeholder="Nhập lý do theo quy định an toàn hệ thống..."
-              className="w-full p-3 rounded-xl bg-[#090d20] border border-white/10 text-xs text-white focus:outline-none"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setSelectedUserIdForAction(null)}
-                className="px-4 py-2 rounded-xl text-xs text-slate-400 hover:bg-white/5"
-              >
-                Hủy
-              </button>
-              <button
-                onClick={handleToggleLock}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs"
-              >
-                Xác Nhận Thực Hiện
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

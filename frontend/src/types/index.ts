@@ -68,6 +68,8 @@ export interface UserProfile {
   school: string;
   province: string;
   role: UserRole;
+  roles?: string[];
+  permissions?: string[];
   vipTier: VIPTier;
   vipExpiresAt?: string; // ISO date
   targetSubjects: string[];
@@ -112,6 +114,11 @@ export interface Lesson {
   summary: string;
   keyFormulas?: string[];
   videoUrl?: string;
+  videoWatchUrl?: string;
+  playlistUrl?: string;
+  videoChannel?: string;
+  videoTitle?: string;
+  sourceDocument?: string;
   createdAt: string;
 }
 

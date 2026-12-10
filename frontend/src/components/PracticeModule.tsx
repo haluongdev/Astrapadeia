@@ -766,7 +766,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
             <PenTool className="w-4 h-4" />
-            <span>Phòng Luyện Tập Theo Chủ Đề (PRAC)</span>
+            <span>Phòng Luyện Tập Theo Chủ Đề</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             {activePracticeMeta?.ten_bai || 'Luyện Tập Bám Sát Dạng Đề & Mức Độ Tư Duy'}
@@ -1063,7 +1063,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
             {/* 1. Subject Selector (from PostgreSQL mon_hoc) */}
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-300">1. Chọn Môn Học (Ngân hàng câu hỏi chuẩn GDPT 2018):</label>
+              <label className="text-xs font-semibold text-slate-300">1. Chọn Môn Học (Ngân hàng câu hỏi ôn thi THPT):</label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {(dbSubjects.length > 0
                   ? dbSubjects.map(s => ({ code: s.ma_mon, name: s.ten_mon }))

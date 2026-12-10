@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  UserPlus,
   Mail,
   Lock,
   User,
@@ -87,9 +86,6 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
       <div className="relative z-10 space-y-6">
         {/* Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex p-3 rounded-2xl bg-gradient-to-tr from-cyan-500/30 via-indigo-600/30 to-purple-600/30 border border-cyan-500/40 text-cyan-300 shadow-inner">
-            <UserPlus className="w-7 h-7" />
-          </div>
           <div className="flex items-center justify-center gap-1.5 text-xs uppercase font-bold text-cyan-400">
             <span>Đăng ký Học sinh</span>
           </div>
@@ -97,7 +93,7 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
             Tạo Tài Khoản Mới
           </h2>
           <p className="text-xs text-slate-400">
-            Bắt đầu hành trình chinh phục kỳ thi tốt nghiệp THPT chuẩn GDPT 2018
+            Bắt đầu hành trình chinh phục kỳ thi tốt nghiệp THPT
           </p>
         </div>
 
@@ -144,7 +140,7 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
 
           <div>
             <label className="text-slate-300 font-semibold block mb-1">
-              Khối lớp đang học (GDPT 2018): <span className="text-rose-400">*</span>
+              Khối lớp đang học: <span className="text-rose-400">*</span>
             </label>
             <div className="grid grid-cols-3 gap-2">
               {(['10', '11', '12'] as const).map(g => (
@@ -240,7 +236,6 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
               <span>Đang gửi mã kích hoạt...</span>
             ) : (
               <>
-                <UserPlus className="w-4 h-4" />
                 <span>Đăng Ký & Nhận Mã OTP</span>
                 <ArrowRight className="w-4 h-4" />
               </>

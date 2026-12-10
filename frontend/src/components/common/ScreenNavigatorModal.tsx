@@ -109,9 +109,6 @@ export const ScreenNavigatorModal: React.FC<ScreenNavigatorModalProps> = ({
                 <h3 className="font-bold text-white text-base font-space">
                   Điều Hướng 30 Màn Hình Figma Astrapeidia
                 </h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                  Chuẩn GDPT 2018
-                </span>
               </div>
               <p className="text-xs text-slate-400">
                 Nhập số màn hình (01–30) hoặc tên chức năng để chuyển ngay
@@ -212,7 +209,7 @@ export const ScreenNavigatorModal: React.FC<ScreenNavigatorModalProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap mb-1">
                         <span className="font-bold text-sm text-white group-hover:text-cyan-300 transition">
-                          {screen.title}
+                          {screen.title.replace(/^\d+\s*·\s*/, '')}
                         </span>
                         <span className="text-[10px] font-mono text-slate-400 bg-white/5 px-2 py-0.5 rounded border border-white/5">
                           #{screen.path}
@@ -271,7 +268,7 @@ export const ScreenNavigatorModal: React.FC<ScreenNavigatorModalProps> = ({
               className="text-cyan-300 hover:underline flex items-center gap-1 font-semibold"
             >
               <Network className="w-3 h-3" />
-              <span>Xem Bản đồ luồng hệ thống (00)</span>
+              <span>Xem Bản đồ luồng hệ thống</span>
             </button>
           </div>
 

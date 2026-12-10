@@ -19,11 +19,19 @@ final class AdminAccountRepository
     /**
      * @return array{items: array<int, array<string, mixed>>, total: int, page: int, limit: int}
      */
-    public function listAccounts(string $q, string $role, string $status, int $page, int $limit): array
+    public function listAccounts(string $q, string $role, string $status, int $page, int $limit, string $sort = 'created_desc'): array
     {
         $offset = ($page - 1) * $limit;
+        $orderBy = match ($sort) {
+            'created_asc' => 'a.created_at ASC, a.id',
+            'name_asc' => 'LOWER(a.full_name) ASC, a.id',
+            'email_asc' => "LOWER(COALESCE(a.email, a.phone, '')) ASC, a.id",
+            'status_asc' => 'a.status ASC, a.created_at DESC, a.id',
+            'last_login_desc' => 'a.last_login_at DESC NULLS LAST, a.created_at DESC, a.id',
+            default => 'a.created_at DESC, a.id',
+        };
         $stmt = $this->pdo->prepare(
-            "SELECT a.id, a.full_name, a.email, a.phone, a.grade, a.status, a.created_at,
+            "SELECT a.id, a.full_name, a.email, a.phone, a.grade, a.status, a.lock_reason, a.last_login_at, a.created_at,
                     COALESCE(array_agg(ar.role_id) FILTER (WHERE ar.role_id IS NOT NULL), ARRAY[]::text[]) AS roles,
                     COUNT(*) OVER()::int AS total
              FROM accounts a
@@ -32,7 +40,7 @@ final class AdminAccountRepository
                AND (CAST(? AS text) = '' OR EXISTS (SELECT 1 FROM account_roles r WHERE r.account_id = a.id AND r.role_id = ?))
                AND (CAST(? AS text) = '' OR a.status = ?)
              GROUP BY a.id
-             ORDER BY a.created_at DESC, a.id
+             ORDER BY {$orderBy}
              LIMIT ? OFFSET ?"
         );
         $stmt->bindValue(1, $q);

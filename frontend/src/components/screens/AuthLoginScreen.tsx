@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  LogIn,
   Mail,
   Lock,
   ArrowRight,
@@ -54,9 +53,6 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
       <div className="relative z-10 space-y-6">
         {/* Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex p-3 rounded-2xl bg-gradient-to-tr from-indigo-600/30 via-purple-600/30 to-cyan-500/30 border border-indigo-500/40 text-cyan-300 shadow-inner">
-            <LogIn className="w-7 h-7" />
-          </div>
           <div className="flex items-center justify-center gap-1.5 text-xs uppercase font-bold text-cyan-400">
             <span>Xác thực Astrapeidia</span>
           </div>
@@ -64,7 +60,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
             Đăng Nhập Tài Khoản
           </h2>
           <p className="text-xs text-slate-400">
-            Học tập, luyện thi THPT và kết nối Trợ lý AI theo chuẩn GDPT 2018
+            Học tập, luyện thi THPT và kết nối Trợ lý AI
           </p>
         </div>
 
@@ -144,7 +140,6 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
               <span>Đang xác thực thông tin...</span>
             ) : (
               <>
-                <LogIn className="w-4 h-4" />
                 <span>Đăng Nhập Vào Astrapeidia</span>
                 <ArrowRight className="w-4 h-4" />
               </>

@@ -397,7 +397,7 @@ const MainAppContent: React.FC = () => {
             </div>
             <span className="font-extrabold text-slate-200 tracking-wider">ASTRAPEIDIA</span>
             <span className="text-slate-500">•</span>
-            <span>Hệ thống Ôn Thi THPT Chuẩn GDPT 2018 (ISO/IEC/IEEE 29148)</span>
+            <span>Hệ thống Ôn Thi Tốt Nghiệp THPT</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-4 text-xs">

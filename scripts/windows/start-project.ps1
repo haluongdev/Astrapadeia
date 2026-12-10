@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # start-project.ps1 — Khởi chạy hệ thống Scholyx (Laravel 13 Backend + React 19 Frontend)
 # Lưu ý an toàn: Không bao giờ xóa hay reset Database hiện có.
 # ==============================================================================
@@ -23,12 +23,19 @@ if (-not (Test-Path $envFile) -and (Test-Path $envExample)) {
     Write-Host "[INFO] Đã khởi tạo backend\.env từ backend\.env.example" -ForegroundColor Yellow
 }
 
-# 2. Kiểm tra PostgreSQL trên cổng 5432
-$pgConn = Get-NetTCPConnection -LocalPort 5432 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+# 2. Kiểm tra PostgreSQL theo DB_PORT trong backend\.env (mặc định 5432)
+$dbPort = 5432
+if (Test-Path $envFile) {
+    $portLine = Get-Content $envFile | Where-Object { $_ -match '^\s*DB_PORT\s*=\s*(\d+)' } | Select-Object -First 1
+    if ($portLine -and $portLine -match '^\s*DB_PORT\s*=\s*(\d+)') {
+        $dbPort = [int]$Matches[1]
+    }
+}
+$pgConn = Get-NetTCPConnection -LocalPort $dbPort -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($null -eq $pgConn) {
-    Write-Host "[WARN] PostgreSQL chưa lắng nghe trên cổng 5432. Hãy bật dịch vụ PostgreSQL trước khi đăng nhập!" -ForegroundColor Yellow
+    Write-Host "[WARN] PostgreSQL chưa lắng nghe trên cổng $dbPort. Hãy bật dịch vụ PostgreSQL trước khi đăng nhập!" -ForegroundColor Yellow
 } else {
-    Write-Host "[OK]   PostgreSQL đang hoạt động trên cổng 5432." -ForegroundColor Green
+    Write-Host "[OK]   PostgreSQL đang hoạt động trên cổng $dbPort." -ForegroundColor Green
 }
 
 # 3. Khởi chạy Laravel 13 Backend trên cổng 4000 nếu chưa chạy

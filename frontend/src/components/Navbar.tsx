@@ -96,20 +96,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           { id: 'admin-config-audit', label: 'Audit Log & Cấu Hình', icon: Sliders },
           { id: 'admin-overview', label: 'Gói PRE & Giao dịch', icon: Crown, params: { tab: 'revenue' } }
         ],
-        more: [
-          {
-            id: 'cms-lessons',
-            label: 'Giám Sát Bài Giảng',
-            icon: BookOpen,
-            desc: 'Theo dõi tiến độ xuất bản của đội ngũ QTND'
-          },
-          {
-            id: 'overview-free',
-            label: 'Thống Kê Học Sinh',
-            icon: LayoutDashboard,
-            desc: 'Theo dõi lưu lượng và hạn mức hệ thống'
-          }
-        ]
+        more: []
       };
     }
 
@@ -289,17 +276,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             title="Quay về Trang chủ Astrapeidia"
           >
             <div className="relative w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-cyan-400 p-0.5 shadow-lg shadow-indigo-500/20 group-hover:shadow-cyan-500/40 transition">
-              <div className="w-full h-full bg-[#090d1f] rounded-[10px] flex items-center justify-center">
+              <div className="scholyx-brand-logo w-full h-full bg-[#090d1f] rounded-[10px] flex items-center justify-center">
                 <Sparkles className="w-5 h-5 text-cyan-300 animate-pulse" />
               </div>
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-xl font-space tracking-tight bg-gradient-to-r from-white via-cyan-100 to-cyan-300 bg-clip-text text-transparent group-hover:brightness-110 transition">
+                <span className="scholyx-brand-title font-extrabold text-xl font-space tracking-tight bg-gradient-to-r from-white via-cyan-100 to-cyan-300 bg-clip-text text-transparent group-hover:brightness-110 transition">
                   ASTRAPEIDIA
-                </span>
-                <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 hidden sm:inline-block">
-                  GDPT 2018
                 </span>
               </div>
               <p className="text-[10px] text-slate-400 font-medium hidden md:block -mt-0.5">
@@ -325,8 +309,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => navigateTo(item.id, item.params)}
                 className={`relative px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 interactive-bounce ${
                   isActive
-                    ? 'text-cyan-300 bg-indigo-500/25 border border-indigo-500/40 shadow-[0_0_15px_-3px_rgba(6,182,212,0.3)]'
-                    : 'text-slate-300 hover:text-white hover:bg-white/5 box-lift-subtle'
+                    ? 'scholyx-nav-active text-cyan-300 bg-indigo-500/25 border border-indigo-500/40 shadow-[0_0_15px_-3px_rgba(6,182,212,0.3)]'
+                    : 'scholyx-nav-link text-slate-300 hover:text-white hover:bg-white/5 box-lift-subtle'
                 }`}
               >
                 <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-cyan-400' : 'text-slate-400'}`} />
@@ -339,6 +323,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           })}
 
           {/* Menu mở rộng (Dropdown for additional features) */}
+          {moreNavItems.length > 0 && (
           <div className="relative">
             <button
               onClick={() => {
@@ -347,7 +332,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 setShowRoleMenu(false);
                 setShowUserMenu(false);
               }}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-1 interactive-bounce"
+              className="scholyx-nav-dropdown-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-1 interactive-bounce"
               title="Menu mở rộng cho các chức năng khác"
             >
               <MoreHorizontal className="w-4 h-4 text-slate-400" />
@@ -381,7 +366,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-1">
-                            <span className="font-bold text-white group-hover:text-cyan-300 transition truncate">
+                            <span className="font-bold text-white transition truncate">
                               {item.label}
                             </span>
                             {item.badge && (
@@ -399,6 +384,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
           </div>
+          )}
         </nav>
 
         {/* Right Section: Notification, Role Switcher, VIP Pill & User Menu */}
@@ -415,7 +401,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 setShowRoleMenu(false);
                 setShowUserMenu(false);
               }}
-              className="p-2 rounded-xl bg-[#0e1329] border border-white/10 text-slate-300 hover:text-white hover:border-indigo-500/40 transition relative interactive-bounce"
+              className="scholyx-nav-link p-2 rounded-xl bg-[#0e1329] border border-white/10 text-slate-300 hover:text-white hover:border-indigo-500/40 transition relative interactive-bounce"
               title="Thông báo học tập & đề thi mới"
             >
               <Bell className="w-4 h-4 text-slate-300" />
@@ -469,7 +455,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       onOpenFeedbackModal();
                       setShowNotifications(false);
                     }}
-                    className="text-[11px] text-indigo-300 hover:text-white font-medium"
+                    className="scholyx-nav-link text-[11px] text-indigo-300 hover:text-white font-medium px-2 py-1 rounded-lg"
                   >
                     Báo lỗi hoặc góp ý cho ban biên tập
                   </button>
@@ -633,7 +619,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {currentUser.role === 'student' && (
                   <button
                     onClick={() => { setShowUserMenu(false); onOpenProfileModal(); }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
+                    className="scholyx-nav-link w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
                   >
                     <User className="w-3.5 h-3.5 text-cyan-400" />
                     <span>Hồ sơ cá nhân</span>
@@ -645,7 +631,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     setShowUserMenu(false);
                     navigateTo('onboarding');
                   }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
+                  className="scholyx-nav-link w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
                 >
                   <GraduationCap className="w-3.5 h-3.5 text-cyan-400" />
                   <span>Mục tiêu học tập</span>
@@ -656,10 +642,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                     setShowUserMenu(false);
                     navigateTo('profile-settings');
                   }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
+                  className="scholyx-nav-link w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
                 >
                   <Settings className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>20 · Cài đặt & Quyền riêng tư</span>
+                  <span>Cài đặt & Quyền riêng tư</span>
                 </button>
 
                 <div className="border-t border-white/10 my-1 pt-1">
@@ -678,7 +664,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Mobile hamburger menu button */}
           <button
             onClick={() => setShowMobileMenu(!showMobileMenu)}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white lg:hidden"
+            className="scholyx-nav-link p-1.5 rounded-xl text-slate-400 hover:text-white lg:hidden"
           >
             {showMobileMenu ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>
@@ -700,7 +686,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   setShowMobileMenu(false);
                 }}
                 className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium ${
-                  isActive ? 'bg-indigo-600/30 text-cyan-300 font-bold' : 'text-slate-300 hover:bg-white/5'
+                  isActive ? 'scholyx-nav-active bg-indigo-600/30 text-cyan-300 font-bold' : 'scholyx-nav-link text-slate-300 hover:bg-white/5'
                 }`}
               >
                 <div className="flex items-center gap-2.5">
@@ -711,6 +697,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             );
           })}
 
+          {moreNavItems.length > 0 && (
           <div className="pt-2 border-t border-white/5 mt-2 space-y-1">
             <div className="text-[10px] uppercase font-bold text-slate-500 px-3 py-1">Khám phá thêm</div>
             {moreNavItems.map(item => {
@@ -737,6 +724,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               );
             })}
           </div>
+          )}
         </div>
       )}
     </header>

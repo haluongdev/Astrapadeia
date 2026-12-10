@@ -204,7 +204,7 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-emerald-400">
             <Settings className="w-4 h-4" />
-            <span>Quản Trị Nội Dung Học Tập (CMS - QTND)</span>
+            <span>Quản Trị Nội Dung Học Tập</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             Không Gian Biên Soạn & Quản Lý Tri Thức
@@ -488,7 +488,7 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
                   type="text"
                   value={ragSource}
                   onChange={e => setRagSource(e.target.value)}
-                  placeholder="Ví dụ: Bản quyền GDPT 2018 NXB GDVN"
+                  placeholder="Ví dụ: Bản quyền SGK NXB GDVN"
                   className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-xs text-white focus:outline-none"
                 />
               </div>

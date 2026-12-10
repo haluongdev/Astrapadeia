@@ -9,6 +9,8 @@ export type ApiUser = {
   grade: 10 | 11 | 12;
   status: 'pending' | 'active' | 'locked' | 'disabled';
   role: 'student' | 'qtnd' | 'qtv';
+  roles?: string[];
+  permissions?: string[];
 };
 
 export interface RegisterPayload {

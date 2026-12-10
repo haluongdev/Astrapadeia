@@ -101,7 +101,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     title: 'Thư viện học tập',
     path: '/lessons',
     category: 'Học tập Học sinh',
-    description: 'Kho học liệu chuẩn GDPT 2018 theo môn học, khối lớp 10-11-12, tìm kiếm tiếng Việt và phân loại theo chương.',
+    description: 'Kho học liệu THPT theo môn học, khối lớp 10-11-12, tìm kiếm tiếng Việt và phân loại theo chương.',
     iconName: 'BookOpen',
     allowedRoles: ['student', 'guest'],
     sourceScreens: 'Trang chủ (01), Navbar, Chi tiết bài học (09), Lộ trình VIP (17)',
@@ -239,7 +239,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     title: 'Trợ lý AI',
     path: '/ai-assistant',
     category: 'Trí tuệ nhân tạo',
-    description: 'Trợ lý học tập thông minh dựa trên kho tri thức chuẩn GDPT 2018 (RAG), trích dẫn nguồn sách giáo khoa, cảnh báo tham khảo.',
+    description: 'Trợ lý học tập thông minh dựa trên kho tri thức THPT (RAG), trích dẫn nguồn sách giáo khoa, cảnh báo tham khảo.',
     iconName: 'Bot',
     badge: 'AI',
     allowedRoles: ['student'],
@@ -444,8 +444,20 @@ export interface ScreenAccessResult {
   requiredRoles?: Array<UserRole | 'all'>;
 }
 
+const SCREEN_PERMISSIONS_ANY: Partial<Record<ScreenId, string[]>> = {
+  'cms-lessons': ['cms.lessons'],
+  'cms-questions': ['cms.questions'],
+  'cms-matrix': ['cms.questions'],
+  'cms-grading': ['cms.grading'],
+  'cms-rag': ['cms.rag'],
+  'cms-feedback': ['feedback.manage'],
+  'admin-overview': ['admin.accounts', 'system.stats'],
+  'admin-roles': ['rbac.manage'],
+  'admin-config-audit': ['system.config', 'system.audit', 'system.deletions', 'vip.plans', 'vip.transactions', 'vip.revenue'],
+};
+
 export function canAccessScreen(
-  user: { role: UserRole; vipTier: VIPTier; vipExpiresAt?: string | null },
+  user: { role: UserRole; roles?: string[]; permissions?: string[]; vipTier: VIPTier; vipExpiresAt?: string | null },
   screen: ScreenId | ScreenMetadata
 ): ScreenAccessResult {
   const meta: ScreenMetadata | undefined =
@@ -478,8 +490,17 @@ export function canAccessScreen(
     };
   }
 
-  // 3. Role authorization check: user's role must be listed in allowedRoles
-  if (!meta.allowedRoles.includes(user.role as any)) {
+  // 3. Role / permission authorization check: user's roles or granted screen permission must match
+  const effectiveRoles = Array.from(new Set([...(user.roles ?? []), user.role]));
+  const hasMatchingRole = effectiveRoles.some(r => meta.allowedRoles.includes(r as any));
+  const requiredPerms = SCREEN_PERMISSIONS_ANY[meta.id];
+  const hasMatchingPermission = Boolean(
+    requiredPerms &&
+    Array.isArray(user.permissions) &&
+    requiredPerms.some(p => user.permissions!.includes(p))
+  );
+
+  if (!hasMatchingRole && !hasMatchingPermission) {
     let msg = 'Bạn không có quyền truy cập màn hình này theo chính sách phân quyền.';
     if (user.role === 'qtnd') {
       msg = 'Tài khoản Quản Trị Nội Dung (QTND) chỉ có quyền biên soạn và kiểm duyệt học liệu, không có quyền quản trị hệ thống hay làm bài thi của học sinh.';

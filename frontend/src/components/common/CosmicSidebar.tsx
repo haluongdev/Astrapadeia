@@ -148,7 +148,7 @@ export const CosmicSidebar: React.FC<CosmicSidebarProps> = ({
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition"
+            className="scholyx-sidebar-item p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition"
             title="Đóng sidebar"
           >
             <PanelLeftClose className="w-5 h-5" />
@@ -169,7 +169,7 @@ export const CosmicSidebar: React.FC<CosmicSidebarProps> = ({
             {sidebarFilter && (
               <button
                 onClick={() => setSidebarFilter('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs"
+                className="scholyx-sidebar-item absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs px-1 rounded"
               >
                 ×
               </button>
@@ -189,7 +189,7 @@ export const CosmicSidebar: React.FC<CosmicSidebarProps> = ({
                 {/* Category Accordion Header */}
                 <button
                   onClick={() => toggleCategory(category)}
-                  className="w-full px-2 py-1.5 rounded-lg flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 hover:bg-white/5 transition"
+                  className="scholyx-sidebar-cat w-full px-2 py-1.5 rounded-lg flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 hover:bg-white/5 transition"
                 >
                   <span className="truncate">{category}</span>
                   <span className="flex items-center gap-1 text-[10px] text-slate-500 font-mono">
@@ -219,10 +219,10 @@ export const CosmicSidebar: React.FC<CosmicSidebarProps> = ({
                           }}
                           className={`w-full text-left px-2.5 py-2 rounded-xl text-xs font-medium transition flex items-center justify-between gap-2 group ${
                             isActive
-                              ? 'bg-gradient-to-r from-indigo-600/50 to-cyan-600/30 text-cyan-300 font-bold border border-cyan-400/40 shadow-sm'
+                              ? 'scholyx-sidebar-active bg-gradient-to-r from-indigo-600/50 to-cyan-600/30 text-cyan-300 font-bold border border-cyan-400/40 shadow-sm'
                               : !access.allowed
-                              ? 'text-slate-400 hover:bg-white/5 hover:text-slate-200 opacity-80'
-                              : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                              ? 'scholyx-sidebar-item text-slate-400 hover:bg-white/5 hover:text-slate-200 opacity-80'
+                              : 'scholyx-sidebar-item text-slate-300 hover:bg-white/5 hover:text-white'
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -287,7 +287,7 @@ export const CosmicSidebar: React.FC<CosmicSidebarProps> = ({
             className="font-bold text-cyan-300 hover:underline flex items-center gap-1.5"
           >
             <Network className="w-3.5 h-3.5" />
-            <span>00 · Bản đồ luồng</span>
+            <span>Bản đồ luồng</span>
           </button>
           <span className="text-slate-500">v1.0 THPT 2026</span>
         </div>

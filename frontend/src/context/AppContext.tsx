@@ -262,6 +262,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ...INITIAL_USERS[0],
     id: u.id, name: u.fullName || 'Học sinh Astrapeidia', email: u.email || '',
     phone: u.phone || undefined, grade: u.grade || 12, role: u.role,
+    roles: Array.isArray(u.roles) ? u.roles : [u.role],
+    permissions: Array.isArray(u.permissions) ? u.permissions : undefined,
     vipTier: 'free', status: u.status || 'active'
   });
   // SCHOLYX_REAL_LOGIN_V1: never trust saved localStorage as authentication.
@@ -448,9 +450,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     {
       id: 'ai-init',
       role: 'assistant',
-      content: 'Xin chào bạn! Mình là **Cosmos** - Trợ lý AI học tập & ôn thi THPT của Astrapeidia. Mình được trang bị kho tri thức chuẩn GDPT 2018 (SGK Kết nối tri thức, Cánh diều, QĐ 764 Bộ GD&ĐT). Bạn có câu hỏi nào về Toán, Lí, Hóa, Văn hay cấu trúc đề thi mới không?',
+      content: 'Xin chào bạn! Mình là **Cosmos** - Trợ lý AI học tập & ôn thi THPT của Astrapeidia. Mình được trang bị kho tri thức sách giáo khoa (SGK Kết nối tri thức, Cánh diều, QĐ 764 Bộ GD&ĐT). Bạn có câu hỏi nào về Toán, Lí, Hóa, Văn hay cấu trúc đề thi mới không?',
       timestamp: '08:00',
-      sources: ['Hệ tri thức Astrapeidia THPT 2018']
+      sources: ['Hệ tri thức Astrapeidia THPT']
     }
   ]);
   const [aiDailyUsage, setAiDailyUsage] = useState<number>(3);
@@ -601,7 +603,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             code: subject.ma_mon,
             icon: subjectStyles[id]?.icon ?? 'BookOpen',
             color: subjectStyles[id]?.color ?? 'from-slate-500 to-slate-700',
-            isCompulsory: false, // Không còn hiển thị nhãn bắt buộc cho môn nào
+            isCompulsory: subject.la_mon_bat_buoc,
             description: subject.ten_mon,
           };
         }));
@@ -630,6 +632,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLessons(lessonsRes.items.map((lesson: any) => {
           const subjectId = serverSubjectMap[lesson.ma_mon] ?? String(lesson.ma_mon || 'toan').toLowerCase();
           const content = String(lesson.noi_dung ?? '');
+          const attachments = Array.isArray(lesson?.tep_dinh_kem) ? lesson.tep_dinh_kem : [];
+          const videoAtt = attachments.find(
+            (a: any) => a && typeof a === 'object' && (a.type === 'video' || typeof a.embedUrl === 'string' || typeof a.videoUrl === 'string' || typeof a.watchUrl === 'string')
+          );
+          const formulaAtt = attachments.find(
+            (a: any) => a && typeof a === 'object' && a.type === 'formulas' && Array.isArray(a.items)
+          );
+          const keyFormulas: string[] | undefined = Array.isArray(formulaAtt?.items)
+            ? formulaAtt.items.filter((item: unknown): item is string => typeof item === 'string' && item.trim() !== '')
+            : undefined;
+          const rawEmbed = typeof videoAtt?.embedUrl === 'string'
+            ? videoAtt.embedUrl.trim()
+            : typeof videoAtt?.videoUrl === 'string'
+            ? videoAtt.videoUrl.trim()
+            : undefined;
+          const isValidYoutubeEmbed = Boolean(
+            rawEmbed && /^https:\/\/www\.youtube\.com\/embed\/[A-Za-z0-9_-]{6,}(?:[?#][^\s]*)?$/i.test(rawEmbed)
+          );
+          const rawWatch = typeof videoAtt?.watchUrl === 'string'
+            ? videoAtt.watchUrl.trim()
+            : (!isValidYoutubeEmbed && rawEmbed && /^https?:\/\/[^\s]+$/i.test(rawEmbed) ? rawEmbed : undefined);
           return {
             id: lesson.ma_bai_giang,
             chapterId: lesson.ma_chu_de,
@@ -641,6 +664,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             status: 'published',
             order: Number(lesson.thu_tu ?? 0),
             summary: content.replace(/[#*`]/g, '').trim().slice(0, 180),
+            keyFormulas: keyFormulas && keyFormulas.length > 0 ? keyFormulas : undefined,
+            videoUrl: isValidYoutubeEmbed ? rawEmbed : undefined,
+            videoWatchUrl: rawWatch && /^https?:\/\/[^\s]+$/i.test(rawWatch) ? rawWatch : undefined,
+            playlistUrl: typeof videoAtt?.playlistUrl === 'string' && /^https?:\/\/[^\s]+$/i.test(videoAtt.playlistUrl.trim())
+              ? videoAtt.playlistUrl.trim()
+              : undefined,
+            videoChannel: typeof videoAtt?.channel === 'string' && videoAtt.channel.trim() !== '' ? videoAtt.channel.trim() : undefined,
+            videoTitle: typeof videoAtt?.title === 'string' && videoAtt.title.trim() !== '' ? videoAtt.title.trim() : undefined,
+            sourceDocument: typeof videoAtt?.sourceDoc === 'string' && videoAtt.sourceDoc.trim() !== '' ? videoAtt.sourceDoc.trim() : undefined,
             createdAt: String(lesson.created_at ?? ''),
           };
         }));
@@ -1143,7 +1175,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const outOfScopeResponse: AIChatMessage = {
         id: `ai-${Date.now()}`,
         role: 'assistant',
-        content: `Trợ lý Cosmos được thiết kế chuyên biệt để hỗ trợ học tập và ôn thi tốt nghiệp THPT theo Chương trình GDPT 2018 (Toán, Lí, Hóa, Văn, Anh, Sinh, Sử, Địa). Yêu cầu này nằm ngoài phạm vi học tập THPT, bạn hãy đặt câu hỏi liên quan đến kiến thức môn học nhé!`,
+        content: `Trợ lý Cosmos được thiết kế chuyên biệt để hỗ trợ học tập và ôn thi tốt nghiệp THPT (Toán, Lí, Hóa, Văn, Anh, Sinh, Sử, Địa). Yêu cầu này nằm ngoài phạm vi học tập THPT, bạn hãy đặt câu hỏi liên quan đến kiến thức môn học nhé!`,
         timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
         sources: ['Quy chế hỗ trợ học tập THPT']
       };
@@ -1163,7 +1195,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else if (text.toLowerCase().includes('đạo hàm') || text.toLowerCase().includes('đồng biến')) {
       answerText = `### Quy tắc xét tính đồng biến, nghịch biến bằng đạo hàm:\n\nCho hàm số $y = f(x)$ xác định và có đạo hàm trên khoảng $K$:\n- Nếu $f'(x) \\ge 0, \\forall x \\in K$ và đẳng thức $f'(x) = 0$ chỉ xảy ra tại một số hữu hạn điểm thì hàm số **đồng biến** trên $K$.\n- Nếu $f'(x) \\le 0, \\forall x \\in K$ và đẳng thức chỉ xảy ra tại hữu hạn điểm thì hàm số **nghịch biến** trên $K$.\n\n**Mẹo Astrapeidia:** Đối với hàm phân thức bậc nhất trên bậc nhất $y = \\frac{ax+b}{cx+d}$, đạo hàm $y' = \\frac{ad - bc}{(cx+d)^2}$ không bao giờ bằng 0, do đó hàm số luôn đồng biến hoặc nghịch biến trên **từng khoảng xác định**, KHÔNG đồng biến trên $\\mathbb{R}$.`;
     } else {
-      answerText = `Chào bạn, dựa trên kho tri thức chuẩn GDPT 2018:\n\nVấn đề bạn hỏi "${text}" liên quan trực tiếp đến trọng tâm ôn thi tốt nghiệp THPT. Để giải quyết dạng bài này hiệu quả:\n1. Nắm chắc định nghĩa và tập xác định cơ bản.\n2. Vận dụng công thức chuyển đổi hoặc biểu diễn đại số.\n3. Rèn luyện kỹ năng phân loại phương án nhiễu.\n\nBạn có muốn mình giải một ví dụ mẫu hay gợi ý bài luyện tập chủ đề này không?`;
+      answerText = `Chào bạn, dựa trên kho tri thức THPT:\n\nVấn đề bạn hỏi "${text}" liên quan trực tiếp đến trọng tâm ôn thi tốt nghiệp THPT. Để giải quyết dạng bài này hiệu quả:\n1. Nắm chắc định nghĩa và tập xác định cơ bản.\n2. Vận dụng công thức chuyển đổi hoặc biểu diễn đại số.\n3. Rèn luyện kỹ năng phân loại phương án nhiễu.\n\nBạn có muốn mình giải một ví dụ mẫu hay gợi ý bài luyện tập chủ đề này không?`;
     }
 
     // Delay 700ms to simulate fast LLM generation
@@ -1175,7 +1207,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
         sources: [
           'Gợi ý tham khảo từ mô hình tri thức ASTRAPEIDIA AI (Chế độ mô phỏng Sandbox)',
-          'Tham khảo định hướng GDPT 2018 (Mô phỏng)'
+          'Tham khảo kho tri thức THPT (Mô phỏng)'
         ]
       };
       setAiMessages(prev => [...prev, botMsg]);
