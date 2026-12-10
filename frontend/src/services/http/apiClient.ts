@@ -5,7 +5,11 @@
  * - Every feature service (auth, cms, admin, ...) is built on top of this client;
  *   components never call `fetch` directly.
  */
-export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000';
+export const API_BASE_URL: string =
+  import.meta.env.VITE_API_BASE_URL ||
+  (typeof window !== 'undefined' && !['localhost', '127.0.0.1'].includes(window.location.hostname)
+    ? window.location.origin
+    : 'http://localhost:4000');
 
 export class ApiError extends Error {
   readonly status: number;

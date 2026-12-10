@@ -56,5 +56,9 @@ composer.phar
 *.pid
 Thumbs.db
 .local/
+.vercel/
 database/TEST_CREDENTIALS_DEV.md
 *.zip
+
+.vercel
+.env*
