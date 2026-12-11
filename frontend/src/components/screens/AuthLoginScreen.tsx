@@ -83,7 +83,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
             Đăng Nhập Tài Khoản
           </h2>
           <p className="text-xs text-slate-400">
-            Học tập, luyện thi THPT và kết nối Trợ lý AI theo chương trình lớp 12
+            Học tập, luyện thi THPT và kết nối Trợ lý AI thông minh
           </p>
         </div>
 

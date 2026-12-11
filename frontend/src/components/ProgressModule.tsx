@@ -44,6 +44,7 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
 }) => {
   const {
     currentUser,
+    screenParams,
     completedLessonIds,
     examSubmissions,
     weakTopics,
@@ -56,11 +57,17 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
   } = useApp();
 
   const [placementState, setPlacementState] = useState(() => loadUserPlacement(currentUser.id));
-  const [showPlacementModal, setShowPlacementModal] = useState(false);
+  const [showPlacementModal, setShowPlacementModal] = useState(() => Boolean(screenParams?.openPlacement));
 
   useEffect(() => {
     setPlacementState(loadUserPlacement(currentUser.id));
   }, [currentUser.id]);
+
+  useEffect(() => {
+    if (screenParams?.openPlacement) {
+      setShowPlacementModal(true);
+    }
+  }, [screenParams?.openPlacement]);
 
   const [hoursInput, setHoursInput] = useState<number>(currentUser.studyHoursPerDay);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -281,7 +288,7 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
           <div className="p-4 rounded-2xl cosmic-card border border-white/5">
             <div className="text-xs text-slate-400 mb-1">Bài Học Đã Hoàn Thành</div>
             <div className="text-2xl sm:text-3xl font-black text-indigo-400 font-space">{lessonsCompletedCount}</div>
-            <div className="text-[10px] text-slate-500 mt-1">Chương trình lớp 12</div>
+            <div className="text-[10px] text-slate-500 mt-1">Chương trình THPT</div>
           </div>
 
           <div className="p-4 rounded-2xl cosmic-card border border-white/5">

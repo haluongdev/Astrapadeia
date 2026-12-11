@@ -75,6 +75,9 @@ const MainAppContent: React.FC = () => {
 
   return (
     <div className="relative min-h-screen text-slate-100 flex flex-col justify-between cosmic-grid selection:bg-indigo-500/30 selection:text-indigo-200">
+      {/* 0. Lớp hình nền cố định đồng bộ Ngày & Đêm (luôn nằm dưới cùng, phía sau toàn bộ nội dung) */}
+      <div className="astr-theme-wallpaper" aria-hidden="true" />
+
       {/* 1. Twinkling Astronomical Starfield and Shooting Stars Canvas */}
       <StarfieldBackground />
 
@@ -399,7 +402,7 @@ const MainAppContent: React.FC = () => {
             />
             <span className="font-extrabold text-slate-200 tracking-wider">ASTRAPEIDIA</span>
             <span className="text-slate-500">•</span>
-            <span>Hệ thống Ôn Thi THPT Chương Trình THPT Lớp 12</span>
+            <span>Hệ thống Học Tập, Ôn Luyện & Thi Thử THPT</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-4 text-xs">

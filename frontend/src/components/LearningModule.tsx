@@ -215,7 +215,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
             <BookOpen className="w-4 h-4" />
-            <span>Kho Học Liệu Lớp 12</span>
+            <span>Kho Học Liệu THPT</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             Chương Trình Học Tập & Khám Phá Kiến Thức
@@ -363,18 +363,21 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
               const chapterChannel = chap.videoChannel || chapLessons.find(l => l.videoChannel)?.videoChannel;
 
               return (
-                <div key={chap.id} className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-2 h-2 rounded-full bg-cyan-400 shrink-0" />
-                      <h3 className="font-bold text-white text-base sm:text-lg">{chap.title}</h3>
+                <div key={chap.id} className="space-y-3.5">
+                  <div className="px-4 py-3 rounded-2xl cosmic-card border border-indigo-400/30 shadow-md flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)] shrink-0" />
+                      <h3 className="font-bold text-white text-base sm:text-lg leading-snug">{chap.title}</h3>
+                      <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-[11px] font-bold text-cyan-300 shrink-0">
+                        {chapLessons.length} bài
+                      </span>
                     </div>
                     {chapterPlaylistUrl && (
                       <a
                         href={chapterPlaylistUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-semibold transition shrink-0"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-semibold transition shrink-0"
                         title={chapterChannel ? `Kênh: ${chapterChannel}` : 'Xem playlist video của chương'}
                       >
                         <Video className="w-3.5 h-3.5" />

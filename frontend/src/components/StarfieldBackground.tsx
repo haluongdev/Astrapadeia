@@ -74,59 +74,44 @@ export const StarfieldBackground: React.FC = () => {
       });
     };
 
-    // Snowflakes for Day Mode (rơi nhẹ nhàng dưới nền, tuyệt đối không chèn lên khối nội dung)
-    const numSnowflakes = 85;
-    const snowflakes: Array<{
-      x: number;
-      y: number;
-      r: number;
-      speedY: number;
-      drift: number;
-      phase: number;
-      alpha: number;
-    }> = [];
-    for (let i = 0; i < numSnowflakes; i++) {
-      snowflakes.push({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        r: 1.6 + Math.random() * 3.0,
-        speedY: 0.45 + Math.random() * 0.95,
-        drift: 0.25 + Math.random() * 0.55,
-        phase: Math.random() * Math.PI * 2,
-        alpha: 0.38 + Math.random() * 0.42,
-      });
-    }
+    // Các khối cầu ánh sáng đa sắc Glassmorphism mềm mại dưới nền (thay thế hoàn toàn tuyết rơi ở Ban ngày)
+    const glassOrbs = [
+      { xRatio: 0.14, yRatio: 0.18, rRatio: 0.20, dx: 0.00018, dy: 0.00012, c1: 'rgba(139, 92, 246, 0.34)', c2: 'rgba(56, 189, 248, 0.24)', c3: 'rgba(236, 72, 153, 0.16)' },
+      { xRatio: 0.82, yRatio: 0.24, rRatio: 0.24, dx: -0.00014, dy: 0.00016, c1: 'rgba(56, 189, 248, 0.32)', c2: 'rgba(99, 102, 241, 0.24)', c3: 'rgba(244, 114, 182, 0.18)' },
+      { xRatio: 0.52, yRatio: 0.78, rRatio: 0.26, dx: 0.00012, dy: -0.00014, c1: 'rgba(236, 72, 153, 0.24)', c2: 'rgba(124, 58, 237, 0.24)', c3: 'rgba(14, 165, 233, 0.20)' },
+      { xRatio: 0.88, yRatio: 0.76, rRatio: 0.16, dx: -0.00016, dy: -0.00012, c1: 'rgba(16, 185, 129, 0.22)', c2: 'rgba(59, 130, 246, 0.24)', c3: 'rgba(168, 85, 247, 0.18)' },
+    ];
+    let orbTick = 0;
 
     let shootingTimer = 0;
 
     const render = () => {
       ctx.clearRect(0, 0, width, height);
+      orbTick += 1;
 
-      // Chế độ Ban ngày: Hiệu ứng tuyết rơi mềm mại dưới nền (z-0, pointer-events-none)
       const isDayMode = document.documentElement.getAttribute('data-theme') === 'day';
+      // Chế độ Ban ngày: xóa hoàn toàn hiệu ứng động dưới nền
       if (isDayMode) {
-        for (const f of snowflakes) {
-          f.phase += 0.015;
-          f.y += f.speedY;
-          f.x += Math.sin(f.phase) * f.drift;
-          if (f.y > height + 8) {
-            f.y = -8;
-            f.x = Math.random() * width;
-          }
-          if (f.x > width + 8) f.x = -8;
-          if (f.x < -8) f.x = width + 8;
-
-          const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 1.6);
-          grad.addColorStop(0, `rgba(255, 255, 255, ${Math.min(0.95, f.alpha + 0.15)})`);
-          grad.addColorStop(0.55, `rgba(186, 230, 253, ${f.alpha * 0.85})`);
-          grad.addColorStop(1, 'rgba(186, 230, 253, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(f.x, f.y, f.r * 1.6, 0, Math.PI * 2);
-          ctx.fill();
-        }
         animationFrameId = requestAnimationFrame(render);
         return;
+      }
+
+      // Chế độ Ban đêm: giữ khối cầu đa sắc mềm dưới nền + bầu trời sao
+      const baseDim = Math.max(width, height);
+      for (let i = 0; i < glassOrbs.length; i++) {
+        const orb = glassOrbs[i];
+        const cx = width * (orb.xRatio + Math.sin(orbTick * 0.004 + i * 1.7) * 0.035);
+        const cy = height * (orb.yRatio + Math.cos(orbTick * 0.0035 + i * 1.3) * 0.035);
+        const radius = baseDim * orb.rRatio;
+
+        const g = ctx.createRadialGradient(cx - radius * 0.22, cy - radius * 0.22, radius * 0.06, cx, cy, radius);
+        g.addColorStop(0, orb.c1.replace(/0\.\d+\)/, '0.20)'));
+        g.addColorStop(0.55, orb.c2.replace(/0\.\d+\)/, '0.14)'));
+        g.addColorStop(1, 'rgba(5, 8, 22, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       // Draw subtle cosmic dust
