@@ -4,22 +4,37 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="/astrapeidia-logo.png" />
-    <title>Astrapeidia – Ôn luyện và thi thử THPT</title>
-    <meta name="description" content="Hệ thống học tập, ôn luyện và thi thử THPT Astrapeidia." />
-    <meta property="og:title" content="Astrapeidia – Ôn luyện và thi thử THPT" />
-    <meta property="og:description" content="Hệ thống học tập, ôn luyện và thi thử THPT Astrapeidia." />
+    <title>Astrapeidia – Ôn luyện và thi thử THPT vippro</title>
+    <meta
+      name="description"
+      content="Hệ thống học tập, ôn luyện và thi thử THPT Astrapeidia."
+    />
+    <meta
+      property="og:title"
+      content="Astrapeidia – Ôn luyện và thi thử THPT"
+    />
+    <meta
+      property="og:description"
+      content="Hệ thống học tập, ôn luyện và thi thử THPT Astrapeidia vippro."
+    />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <script>
       (function () {
         try {
-          var saved = window.localStorage.getItem('scholyx-ui-theme');
-          var theme = saved === 'day' || saved === 'light' ? 'day' : (saved === 'night' || saved === 'dark' ? 'night' : 'day');
+          var saved = window.localStorage.getItem("scholyx-ui-theme");
+          var theme =
+            saved === "day" || saved === "light"
+              ? "day"
+              : saved === "night" || saved === "dark"
+                ? "night"
+                : "day";
           document.documentElement.dataset.theme = theme;
-          document.documentElement.style.colorScheme = theme === 'day' ? 'light' : 'dark';
+          document.documentElement.style.colorScheme =
+            theme === "day" ? "light" : "dark";
         } catch (e) {
-          document.documentElement.dataset.theme = 'day';
-          document.documentElement.style.colorScheme = 'light';
+          document.documentElement.dataset.theme = "day";
+          document.documentElement.style.colorScheme = "light";
         }
       })();
     </script>
