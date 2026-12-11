@@ -5,7 +5,7 @@
  */
 
 export const BRAND_CONFIG = {
-  name: 'ASTRAPEIDIA',
+  name: 'ASTRAPEIDIA ',
   tagline: 'Vũ Trụ Tri Thức & n Thi Tốt Nghiệp THPT Chương trình lớp 12',
   appVersion: '2.5.0-sandbox',
   isDemoEnvironment: true,
