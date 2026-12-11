@@ -1,0 +1,1330 @@
+@import "tailwindcss";
+
+/* Vietnamese-safe global text stack. Segoe UI/Noto Sans provide Vietnamese
+   glyph coverage when Be Vietnam Pro or Inter is not available locally. */
+:root,
+html,
+body,
+button,
+input,
+textarea,
+select {
+  font-family:
+    "Be Vietnam Pro",
+    "Inter",
+    "Segoe UI",
+    "Noto Sans",
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    Arial,
+    sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Scholyx global cosmic theme: these project-specific classes were absent
+   from the exported source, leaving white page backgrounds and transparent cards. */
+:root { color-scheme: dark; }
+html { min-height: 100%; background: #02040c; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: #02040c;
+  background-image:
+    linear-gradient(180deg, rgba(2, 4, 14, 0.48) 0%, rgba(2, 5, 16, 0.56) 55%, rgba(2, 4, 12, 0.68) 100%),
+    url("/night-cosmos-bg.jpg");
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  color: #e2e8f0;
+}
+#root { min-height: 100vh; }
+.cosmic-grid {
+  background-color: transparent;
+  background-image: none !important;
+}
+.cosmic-card {
+  background: linear-gradient(135deg, rgba(17, 24, 48, .94), rgba(9, 13, 30, .97));
+  border-color: rgba(99, 102, 241, .22);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, .18);
+}
+.cosmic-glass {
+  background: rgba(12, 16, 35, .9);
+  border-color: rgba(99, 102, 241, .25);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.font-space {
+  font-family: "Be Vietnam Pro", "Inter", "Segoe UI", "Noto Sans", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+}
+@keyframes scholyx-fade-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fadeIn { animation: scholyx-fade-in .3s ease-out both; }
+.interactive-bounce { transition: transform .2s ease, filter .2s ease; }
+.interactive-bounce:hover { transform: translateY(-2px); filter: brightness(1.08); }
+.interactive-bounce:active { transform: translateY(0) scale(.98); }
+.box-lift { transition: transform .25s ease, box-shadow .25s ease; }
+.box-lift:hover { transform: translateY(-3px); box-shadow: 0 18px 48px rgba(0, 0, 0, .25); }
+.animated-cosmic-gradient {
+  background-image:
+    radial-gradient(ellipse at 70% 15%, rgba(79, 70, 229, .15), transparent 55%),
+    radial-gradient(ellipse at 12% 88%, rgba(6, 182, 212, .1), transparent 50%),
+    linear-gradient(135deg, rgba(17, 24, 48, .95), rgba(9, 13, 30, .98));
+}
+/* ==========================================================================
+   Scholyx 3D Flashcard Flipping (Hộp Flashcard 3D Lật Mặt)
+   ========================================================================== */
+.flip-container {
+  perspective: 1000px;
+  -webkit-perspective: 1000px;
+}
+
+.flip-container .flipper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+}
+
+.flip-container .flipper.flipped {
+  transform: rotateY(180deg);
+}
+
+.flip-container .front,
+.flip-container .back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+}
+
+.flip-container .front {
+  transform: rotateY(0deg);
+  z-index: 2;
+}
+
+.flip-container .back {
+  transform: rotateY(180deg);
+  z-index: 1;
+}
+
+.flip-container .flipper.flipped .front {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.flip-container .flipper.flipped .back {
+  z-index: 2;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fadeIn { animation: none; }
+  .box-lift, .interactive-bounce { transition: none; }
+  .box-lift:hover, .interactive-bounce:hover { transform: none; }
+  .flip-container .flipper {
+    transition: transform 0.05s ease !important;
+  }
+}
+
+
+
+/* Rich educational content: deliberately scoped to lesson body (no changes to cosmic theme). */
+.scholyx-rich-content h1,.scholyx-rich-content h2,.scholyx-rich-content h3{font-weight:750;color:#e2e8f0;margin:1.4em 0 .6em}
+.scholyx-rich-content h1{font-size:1.45rem}.scholyx-rich-content h2{font-size:1.25rem}.scholyx-rich-content h3{font-size:1.1rem}
+.scholyx-rich-content p{margin:.8em 0}.scholyx-rich-content ul{list-style:disc;padding-left:1.5rem;margin:.7em 0}
+.scholyx-rich-content ol{list-style:decimal;padding-left:1.5rem;margin:.7em 0}
+.scholyx-rich-content li{margin:.35em 0}.scholyx-rich-content strong{color:#f8fafc;font-weight:700}
+.scholyx-rich-content table{display:block;overflow-x:auto;border-collapse:collapse;max-width:100%}
+.scholyx-rich-content th,.scholyx-rich-content td{border:1px solid #334155;padding:.5rem .75rem}
+.scholyx-rich-content .katex-display{overflow-x:auto;overflow-y:hidden;max-width:100%;padding:.45rem 0}
+.scholyx-rich-content code{overflow-wrap:anywhere}
+
+/* ==========================================================================
+   Scholyx Day / Night Theme Variables & Scoped Light Mode (`html[data-theme="day"]`)
+   Strictly scoped to `html[data-theme="day"]` so dark mode (`data-theme="night"`)
+   remains 100% identical to the original Scholyx cosmic design.
+   ========================================================================== */
+:root,
+html[data-theme="night"] {
+  --scholyx-bg: #02040c;
+  --scholyx-fg: #f1f5f9;
+  --scholyx-card-bg: rgba(14, 21, 46, 0.72);
+  --scholyx-card-border: rgba(129, 140, 248, 0.28);
+  --scholyx-input-bg: #060a18;
+  --scholyx-input-border: rgba(255, 255, 255, 0.16);
+}
+
+html[data-theme="day"] {
+  color-scheme: light;
+  --scholyx-bg: #dde6f2;
+  --scholyx-fg: #0f172a;
+  --scholyx-card-bg: rgba(255, 255, 255, 0.66);
+  --scholyx-card-border: rgba(255, 255, 255, 0.82);
+  --scholyx-input-bg: #ffffff;
+  --scholyx-input-border: #94a3b8;
+  background: var(--scholyx-bg);
+}
+
+html[data-theme="day"] body {
+  background-color: #dce8f8 !important;
+  background-image:
+    linear-gradient(155deg, rgba(226, 238, 255, 0.14) 0%, rgba(215, 232, 255, 0.1) 55%, rgba(226, 238, 255, 0.16) 100%),
+    url("/day-cosmos-bg.jpg") !important;
+  background-size: cover !important;
+  background-position: center center !important;
+  background-repeat: no-repeat !important;
+  background-attachment: fixed !important;
+  color: var(--scholyx-fg);
+}
+html[data-theme="day"] #root {
+  background: transparent !important;
+  color: var(--scholyx-fg);
+}
+
+/* Ẩn hoàn toàn hiệu ứng động dưới nền ở chế độ Ban ngày */
+html[data-theme="day"] canvas.fixed.inset-0 {
+  display: none !important;
+}
+
+/* Lớp hình nền cố định luôn hiển thị ổn định phía dưới nội dung ở cả Ban đêm & Ban ngày */
+.astr-theme-wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: #02040c;
+  background-image:
+    linear-gradient(180deg, rgba(2, 4, 14, 0.48) 0%, rgba(2, 5, 16, 0.56) 55%, rgba(2, 4, 12, 0.68) 100%),
+    url("/night-cosmos-bg.jpg");
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+}
+
+html[data-theme="day"] .astr-theme-wallpaper {
+  background-color: #0a1428;
+  background-image:
+    linear-gradient(155deg, rgba(226, 238, 255, 0.12) 0%, rgba(215, 232, 255, 0.08) 55%, rgba(226, 238, 255, 0.14) 100%),
+    url("/day-cosmos-bg.jpg");
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+}
+
+html[data-theme="day"] .cosmic-grid {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+html[data-theme="day"] .cosmic-card,
+html[data-theme="day"] .cosmic-glass,
+html[data-theme="day"] .animated-cosmic-gradient,
+html[data-theme="day"] header.cosmic-glass,
+html[data-theme="day"] aside.cosmic-glass {
+  background: var(--scholyx-card-bg);
+  border-color: var(--scholyx-card-border);
+  box-shadow: 0 10px 30px rgba(37, 76, 133, 0.08);
+}
+
+html[data-theme="day"] .scholyx-theme-toggle {
+  background: transparent !important;
+  border: none !important;
+  color: #0c2d57 !important;
+  box-shadow: none !important;
+}
+html[data-theme="day"] .scholyx-theme-toggle:hover {
+  background: rgba(12, 45, 87, 0.1) !important;
+}
+
+/* Surface & Container backgrounds in Day Mode (excluding solid CTA buttons) */
+html[data-theme="day"] :is(div, section, article, aside, header, footer, nav, main, ul, td, th, tr, form, label, span):is(
+  .bg-slate-900,
+  .bg-slate-950,
+  .bg-indigo-950,
+  .bg-slate-800,
+  .bg-slate-700,
+  .bg-gray-900,
+  .bg-black,
+  [class*="bg-[#0"],
+  [class*="bg-[#1"],
+  [class*="bg-slate-950/"],
+  [class*="bg-slate-900/"],
+  [class*="bg-slate-800/"],
+  [class*="bg-indigo-950/"],
+  [class*="bg-purple-950/"],
+  [class*="bg-cyan-950/"],
+  [class*="bg-amber-950/"],
+  [class*="bg-emerald-950/"],
+  [class*="bg-rose-950/"],
+  [class*="bg-zinc-9"],
+  [class*="bg-neutral-9"]
+) {
+  background-color: #f4f8ff;
+  border-color: rgba(100, 135, 190, 0.28);
+}
+
+/* Progress bar tracks should remain subtly visible in Day Mode */
+html[data-theme="day"] div.bg-slate-800.rounded-full,
+html[data-theme="day"] div.bg-slate-900.rounded-full {
+  background-color: #dbe7f7;
+}
+
+/* Badges with dark 950 translucent backgrounds get clean soft pastel chips in Day Mode */
+html[data-theme="day"] span:is([class*="bg-cyan-950"]) { background-color: #e0f2fe; color: #0369a1; }
+html[data-theme="day"] span:is([class*="bg-indigo-950"]) { background-color: #eef2ff; color: #3730a3; }
+html[data-theme="day"] span:is([class*="bg-amber-950"]) { background-color: #fef3c7; color: #b45309; }
+html[data-theme="day"] span:is([class*="bg-emerald-950"]) { background-color: #d1fae5; color: #047857; }
+html[data-theme="day"] span:is([class*="bg-rose-950"]) { background-color: #ffe4e6; color: #be123c; }
+
+/* All dark, glass, or translucent white buttons/links convert cleanly to light buttons with dark text (excluding top header nav buttons) */
+html[data-theme="day"] :not(header) :is(button, a):is(
+  [class*="bg-[#0"],
+  [class*="bg-[#1"],
+  .bg-slate-950,
+  .bg-slate-900,
+  .bg-slate-800,
+  .bg-slate-700,
+  .bg-indigo-950,
+  .cosmic-glass,
+  [class*="bg-slate-950/"],
+  [class*="bg-slate-900/"],
+  [class*="bg-slate-800/"],
+  [class*="bg-indigo-950/"]
+) {
+  background-color: #ffffff;
+  border-color: rgba(100, 135, 190, 0.36);
+  color: #0f172a;
+}
+
+html[data-theme="day"] :not(header) :is(button, a):is(
+  [class*="bg-[#0"],
+  [class*="bg-[#1"],
+  .bg-slate-950,
+  .bg-slate-900,
+  .bg-slate-800,
+  .bg-slate-700,
+  .bg-indigo-950,
+  .cosmic-glass,
+  [class*="bg-slate-950/"],
+  [class*="bg-slate-900/"],
+  [class*="bg-slate-800/"],
+  [class*="bg-indigo-950/"]
+):hover {
+  background-color: #eef4ff;
+  border-color: rgba(79, 70, 229, 0.45);
+  color: #0f172a;
+}
+
+/* Hovering ghost links/buttons must not turn text invisible white on light surfaces */
+html[data-theme="day"] :is(button, a)[class*="hover:text-white"]:hover {
+  color: #0f172a;
+}
+html[data-theme="day"] :is(button, a)[class*="hover:bg-white/"]:hover {
+  background-color: rgba(79, 70, 229, 0.08);
+}
+
+/* Form inputs, selects, textareas */
+html[data-theme="day"] :is(input, select, textarea) {
+  background-color: var(--scholyx-input-bg) !important;
+  color: #0f172a !important;
+  border-color: var(--scholyx-input-border) !important;
+}
+html[data-theme="day"] :is(input, select, textarea)::placeholder {
+  color: #64748b !important;
+}
+html[data-theme="day"] :is(input, select, textarea):focus {
+  border-color: #4f46e5 !important;
+  outline-color: #6366f1;
+}
+
+/* Typography & readable text contrast in Day Mode */
+html[data-theme="day"] :is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200, .text-slate-300, .text-gray-100, .text-gray-200, .text-gray-300) {
+  color: #162942;
+}
+html[data-theme="day"] :is(.text-slate-400, .text-slate-500, .text-gray-400, .text-gray-500) {
+  color: #4b5e78;
+}
+html[data-theme="day"] :is(.text-cyan-100, .text-cyan-200, .text-cyan-300, .text-cyan-400) {
+  color: #0369a1;
+}
+html[data-theme="day"] :is(.text-indigo-100, .text-indigo-200, .text-indigo-300, .text-indigo-400) {
+  color: #3730a3;
+}
+html[data-theme="day"] :is(.text-emerald-200, .text-emerald-300, .text-emerald-400, .text-green-300, .text-green-400) {
+  color: #047857;
+}
+html[data-theme="day"] :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-yellow-300) {
+  color: #b45309;
+}
+html[data-theme="day"] :is(.text-rose-200, .text-rose-300, .text-rose-400, .text-red-300, .text-red-400) {
+  color: #be123c;
+}
+html[data-theme="day"] :is(.text-purple-200, .text-purple-300, .text-violet-300, .text-fuchsia-300) {
+  color: #6d28d9;
+}
+
+/* Borders in Day Mode */
+html[data-theme="day"] :is(.border-white\/5, .border-white\/10, .border-white\/15, .border-white\/20, .border-indigo-900\/30, .border-indigo-900\/40, .border-slate-800) {
+  border-color: rgba(100, 135, 190, 0.25);
+}
+
+/* Preserve bright white text on ALL solid & deep gradient CTA buttons & badges */
+html[data-theme="day"] :is(button, a, span)[class*="bg-indigo-700"]:not([class*="bg-indigo-700/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-indigo-500"]:not([class*="bg-indigo-500/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-cyan-800"]:not([class*="bg-cyan-800/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-cyan-700"]:not([class*="bg-cyan-700/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-cyan-600"]:not([class*="bg-cyan-600/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-cyan-500"]:not([class*="bg-cyan-500/"]):not(.text-slate-950),
+html[data-theme="day"] :is(button, a, span)[class*="bg-emerald-700"]:not([class*="bg-emerald-700/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-emerald-500"]:not([class*="bg-emerald-500/"]):not(.text-slate-950),
+html[data-theme="day"] :is(button, a, span)[class*="bg-rose-700"]:not([class*="bg-rose-700/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-rose-600"]:not([class*="bg-rose-600/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-rose-500"]:not([class*="bg-rose-500/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-purple-700"]:not([class*="bg-purple-700/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-purple-600"]:not([class*="bg-purple-600/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-amber-600"]:not([class*="bg-amber-600/"]),
+html[data-theme="day"] :is(button, a, span)[class*="bg-blue-600"]:not([class*="bg-blue-600/"]),
+html[data-theme="day"] :is(button, a)[class*="from-indigo-700"]:not([class*="from-indigo-700/"]),
+html[data-theme="day"] :is(button, a)[class*="from-indigo-600"]:not([class*="from-indigo-600/"]),
+html[data-theme="day"] :is(button, a)[class*="from-indigo-500"]:not([class*="from-indigo-500/"]),
+html[data-theme="day"] :is(button, a)[class*="from-purple-600"]:not([class*="from-purple-600/"]),
+html[data-theme="day"] :is(button, a)[class*="from-purple-500"]:not([class*="from-purple-500/"]),
+html[data-theme="day"] :is(button, a)[class*="from-cyan-600"]:not([class*="from-cyan-600/"]),
+html[data-theme="day"] :is(button, a)[class*="from-cyan-500"]:not([class*="from-cyan-500/"]):not(.text-slate-950),
+html[data-theme="day"] :is(button, a)[class*="from-emerald-500"]:not([class*="from-emerald-500/"]):not(.text-slate-950),
+html[data-theme="day"] :is(button, a)[class*="from-teal-500"]:not([class*="from-teal-500/"]),
+html[data-theme="day"] :is(button, a)[class*="from-blue-500"]:not([class*="from-blue-500/"]),
+html[data-theme="day"] :is(button, a)[class*="from-rose-500"]:not([class*="from-rose-500/"]),
+html[data-theme="day"] :is(button, a)[class*="hover:bg-indigo-600"]:hover,
+html[data-theme="day"] :is(button, a)[class*="hover:bg-cyan-600"]:hover,
+html[data-theme="day"] :is(button, a)[class*="hover:bg-emerald-600"]:hover,
+html[data-theme="day"] :is(button, a)[class*="hover:bg-rose-600"]:hover {
+  color: #ffffff !important;
+}
+
+/* Keep dark high-contrast text on bright cyan-400 / amber-400 CTA buttons */
+html[data-theme="day"] :is(button, a, span).text-slate-950,
+html[data-theme="day"] :is(button, a, span).text-slate-950 :is(span, svg) {
+  color: #020617 !important;
+}
+
+html[data-theme="day"] :is(button, a)[class*="from-indigo-"] :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="from-purple-"] :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="from-cyan-500"]:not(.text-slate-950) :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="from-cyan-600"] :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="from-emerald-500"]:not(.text-slate-950) :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="from-rose-500"] :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]) :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="bg-indigo-700"]:not([class*="bg-indigo-700/"]) :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]) :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="bg-rose-600"]:not([class*="bg-rose-600/"]) :is(span, svg),
+html[data-theme="day"] :is(button, a)[class*="hover:bg-indigo-600"]:hover :is(span, svg) {
+  color: inherit !important;
+}
+
+/* Readable gradient text on Day Mode light backgrounds */
+html[data-theme="day"] .bg-clip-text.text-transparent:is([class*="from-white"], [class*="from-cyan-300"], [class*="from-cyan-200"]) {
+  background-image: linear-gradient(90deg, #1e1b4b 0%, #0369a1 52%, #4338ca 100%) !important;
+}
+
+/* Rich lesson content in Day Mode */
+html[data-theme="day"] .scholyx-rich-content {
+  color: #1e293b;
+}
+html[data-theme="day"] .scholyx-rich-content :is(h1, h2, h3, strong) {
+  color: #0f172a;
+}
+html[data-theme="day"] .scholyx-rich-content :is(th, td) {
+  border-color: #cbd5e1;
+}
+
+
+/* ---------- Day Mode: bổ sung màu nền tối còn sót & tăng độ dễ đọc ---------- */
+html[data-theme="day"] :is(div, section, article, aside, header, footer, nav, main, ul, td, th, tr, form, label, span):is(
+  .bg-\[\#0c1126\],
+  .bg-\[\#11172e\],
+  .bg-\[\#070913\],
+  .bg-\[\#070a1a\],
+  .bg-black,
+  .bg-slate-700,
+  .bg-zinc-900,
+  .bg-zinc-950,
+  .bg-neutral-900,
+  .bg-neutral-950
+) {
+  background-color: #f4f8ff;
+  border-color: rgba(100, 135, 190, 0.25);
+}
+
+/* Lớp phủ popup/modal toàn màn hình: giữ mờ nhẹ; còn hộp nội dung bg-black/* bên trong main chuyển nền sáng ở Ban ngày */
+html[data-theme="day"] div.fixed.inset-0[class*="bg-black/"] {
+  background-color: rgba(15, 30, 60, 0.48);
+}
+html[data-theme="day"] main :is(div, section, article)[class*="bg-black/"] {
+  background-color: #eef4ff !important;
+  border-color: rgba(100, 135, 190, 0.35) !important;
+  color: #0f172a !important;
+}
+
+/* Chữ phụ đậm hơn một chút để dễ đọc */
+html[data-theme="day"] :is(.text-slate-400, .text-slate-500, .text-gray-400, .text-gray-500, .text-slate-600) {
+  color: #3f526b;
+}
+
+/* Chữ rất nhỏ (nhãn, badge): nâng cỡ tối thiểu để đọc được */
+.text-\[8px\] { font-size: 10px !important; }
+.text-\[9px\] { font-size: 11px !important; }
+.text-\[10px\] { font-size: 12px !important; line-height: 1.35; }
+.text-\[11px\] { font-size: 12.5px !important; }
+
+
+/* ==========================================================================
+   Đảm bảo độ tương phản chữ / nền rõ ràng ở cả Chế độ Ban ngày & Ban đêm
+   (không thay đổi màu sắc chủ đạo hay hoạt ảnh gốc)
+   ========================================================================== */
+html[data-theme="day"] [role="tooltip"] {
+  background-color: #0f172a !important;
+  color: #f8fafc !important;
+  border-color: rgba(56, 189, 248, 0.5) !important;
+}
+
+html[data-theme="day"] .bg-indigo-600,
+html[data-theme="day"] .bg-indigo-600 * {
+  color: #ffffff;
+}
+
+html[data-theme="day"] .bg-rose-600,
+html[data-theme="day"] .bg-rose-600 * {
+  color: #ffffff;
+}
+
+html[data-theme="day"] figure {
+  background-color: #ffffff !important;
+  border-color: rgba(100, 135, 190, 0.35) !important;
+}
+
+html[data-theme="day"] figure figcaption {
+  color: #1e293b !important;
+}
+
+/* ==========================================================================
+   GLASSMORPHISM CHUYÊN NGHIỆP (CẢ NGÀY & ĐÊM) — BO TRÒN MỀM MẠI TẤT CẢ CÁC KHỐI
+   + HEADER & FOOTER XANH DƯƠNG NHẠT (BAN NGÀY) / CÔNG NGHỆ (BAN ĐÊM)
+   ========================================================================== */
+.rounded-lg { border-radius: 0.75rem !important; }
+.rounded-xl { border-radius: 1rem !important; }
+.rounded-2xl { border-radius: 1.25rem !important; }
+.rounded-3xl { border-radius: 1.5rem !important; }
+.rounded-b-2xl {
+  border-bottom-left-radius: 1.25rem !important;
+  border-bottom-right-radius: 1.25rem !important;
+}
+.rounded-t-2xl {
+  border-top-left-radius: 1.25rem !important;
+  border-top-right-radius: 1.25rem !important;
+}
+
+.cosmic-card {
+  border-radius: 1.25rem !important;
+  background: linear-gradient(145deg, rgba(16, 25, 56, 0.72), rgba(8, 13, 32, 0.66));
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid rgba(148, 197, 255, 0.3) !important;
+  box-shadow:
+    0 20px 48px -12px rgba(0, 0, 0, 0.85),
+    inset 0 1px 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 0 rgba(56, 189, 248, 0.14);
+}
+
+html[data-theme="day"] .cosmic-card {
+  border-radius: 1.25rem !important;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.95), rgba(250, 252, 255, 0.88)) !important;
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border: 1px solid #ffffff !important;
+  box-shadow:
+    0 16px 38px -10px rgba(15, 38, 86, 0.16),
+    inset 0 1px 0 0 #ffffff,
+    0 0 0 1px rgba(148, 178, 218, 0.28) !important;
+}
+
+/* Header thanh điều hướng trên cùng chế độ Ban đêm: giữ tông công nghệ tối hài hòa + chữ trắng */
+body > #root > div > header,
+body > #root > div > header.cosmic-glass {
+  background: linear-gradient(105deg, #071330 0%, #0b2254 45%, #0e3a78 82%, #0a4d8c 100%) !important;
+  border-color: rgba(56, 189, 248, 0.35) !important;
+  box-shadow:
+    0 10px 30px -8px rgba(7, 19, 48, 0.55),
+    inset 0 -1px 0 rgba(56, 189, 248, 0.28) !important;
+  color: #ffffff !important;
+}
+
+/* Header trên cùng & Footer chế độ Ban ngày: màu xanh dương nhạt tươi sáng + chữ đậm sắc nét */
+html[data-theme="day"] body > #root > div > header,
+html[data-theme="day"] body > #root > div > header.cosmic-glass,
+html[data-theme="day"] body > #root > div > footer {
+  background: linear-gradient(105deg, #bfdbfe 0%, #93c5fd 52%, #bae6fd 100%) !important;
+  border-color: rgba(59, 130, 246, 0.32) !important;
+  box-shadow:
+    0 8px 24px -8px rgba(30, 64, 175, 0.22),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.7) !important;
+  color: #0c2d57 !important;
+}
+
+/* Nền các nút nhỏ trên Header trùng màu khối cha (transparent), KHÔNG VIỀN, rõ nút */
+header .astr-header-btn {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+}
+header .astr-header-btn:hover {
+  background: rgba(56, 189, 248, 0.18) !important;
+  color: #ffffff !important;
+}
+header .astr-header-btn[data-active="true"] {
+  background: rgba(56, 189, 248, 0.26) !important;
+  color: #ffffff !important;
+}
+header .astr-header-btn svg {
+  color: #ffffff !important;
+}
+
+/* Chế độ Ban ngày trên Header xanh dương nhạt: nút trong suốt không viền + chữ & icon đậm sắc nét */
+html[data-theme="day"] header .astr-header-btn {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #0c2d57 !important;
+}
+html[data-theme="day"] header .astr-header-btn:hover {
+  background: rgba(12, 45, 87, 0.11) !important;
+  color: #071b36 !important;
+}
+html[data-theme="day"] header .astr-header-btn[data-active="true"] {
+  background: rgba(255, 255, 255, 0.58) !important;
+  color: #071b36 !important;
+}
+html[data-theme="day"] header .astr-header-btn svg,
+html[data-theme="day"] header .scholyx-theme-toggle svg {
+  color: #0c2d57 !important;
+}
+
+html[data-theme="day"] header > div > div:first-child button,
+html[data-theme="day"] header > div > div:first-child span,
+html[data-theme="day"] header > div > div:first-child p,
+html[data-theme="day"] footer,
+html[data-theme="day"] footer * {
+  color: #0c2d57 !important;
+}
+
+/* Giữ menu thả (dropdown) bên trong Header ở Ban ngày có nền kính sáng bo tròn + chữ đen sắc nét */
+html[data-theme="day"] header .cosmic-card {
+  background: rgba(255, 255, 255, 0.97) !important;
+  border-color: rgba(148, 163, 184, 0.35) !important;
+  box-shadow: 0 18px 40px -10px rgba(2, 1, 131, 0.28) !important;
+}
+html[data-theme="day"] header .cosmic-card *,
+html[data-theme="day"] header .cosmic-card span,
+html[data-theme="day"] header .cosmic-card button {
+  color: #0f172a !important;
+}
+html[data-theme="day"] header .cosmic-card button:hover {
+  background-color: rgba(2, 1, 131, 0.08) !important;
+}
+html[data-theme="day"] header .cosmic-card .astr-subject-dropdown-item:hover,
+html[data-theme="day"] header .cosmic-card .astr-subject-dropdown-item:hover * {
+  background-color: #020183 !important;
+  color: #ffffff !important;
+}
+
+/* Khối nhấn mạnh trong nội dung ở Ban ngày: đậm hơn mặt nền để nổi bật rõ ràng + chữ đen */
+html[data-theme="day"] .cosmic-card > div:first-child[class*="border-b"] {
+  background-color: rgba(215, 227, 245, 0.72);
+}
+
+/* ==========================================================================
+   QUY TẮC TƯƠNG PHẢN TUYỆT ĐỐI: NỀN SÁNG -> CHỮ ĐEN | NỀN TỐI -> CHỮ TRẮNG
+   ========================================================================== */
+html[data-theme="day"] [class*="from-indigo-950"],
+html[data-theme="day"] [class*="from-purple-950"],
+html[data-theme="day"] [class*="to-purple-950"],
+html[data-theme="day"] [class*="bg-indigo-950"],
+html[data-theme="day"] [class*="bg-purple-950"] {
+  background-color: #eef2ff !important;
+  background-image: linear-gradient(135deg, #eef2ff, #f3e8ff) !important;
+  border-color: rgba(99, 102, 241, 0.38) !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="day"] [class*="bg-emerald-950"],
+html[data-theme="day"] [class*="from-emerald-950"] {
+  background-color: #ecfdf5 !important;
+  background-image: none !important;
+  border-color: rgba(16, 185, 129, 0.4) !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="day"] [class*="bg-amber-950"],
+html[data-theme="day"] [class*="from-amber-950"] {
+  background-color: #fffbeb !important;
+  background-image: none !important;
+  border-color: rgba(245, 158, 11, 0.42) !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="day"] [class*="bg-rose-950"],
+html[data-theme="day"] [class*="from-rose-950"] {
+  background-color: #fff1f2 !important;
+  background-image: none !important;
+  border-color: rgba(244, 63, 94, 0.4) !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="day"] [class*="bg-cyan-950"],
+html[data-theme="day"] [class*="from-cyan-950"] {
+  background-color: #ecfeff !important;
+  background-image: none !important;
+  border-color: rgba(6, 182, 212, 0.4) !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="day"] [class*="bg-slate-950"],
+html[data-theme="day"] [class*="bg-slate-900"] {
+  background-color: #f1f5f9 !important;
+  border-color: rgba(148, 163, 184, 0.45) !important;
+  color: #0f172a !important;
+}
+
+/* Nền sáng -> Chữ đen (#0f172a) cho toàn bộ tiêu đề & nội dung bên trong khối nhấn mạnh */
+html[data-theme="day"] [class*="from-indigo-950"] *,
+html[data-theme="day"] [class*="from-purple-950"] *,
+html[data-theme="day"] [class*="to-purple-950"] *,
+html[data-theme="day"] [class*="bg-indigo-950"] *,
+html[data-theme="day"] [class*="bg-purple-950"] *,
+html[data-theme="day"] [class*="bg-emerald-950"] *,
+html[data-theme="day"] [class*="bg-amber-950"] *,
+html[data-theme="day"] [class*="bg-rose-950"] *,
+html[data-theme="day"] [class*="bg-cyan-950"] *,
+html[data-theme="day"] [class*="bg-slate-950"] *,
+html[data-theme="day"] [class*="bg-slate-900"] * {
+  color: #0f172a !important;
+}
+
+/* ==========================================================================
+   BẢNG MÀU PASTEL ĐẬM VỪA CHO TẤT CẢ NÚT BẤM (DỊU MẮT, NỔI BẬT, CHỮ RÕ NÉT)
+   ========================================================================== */
+/* 1. Nút chính tông Indigo / Lam tím pastel đậm vừa */
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]),
+  [class*="bg-indigo-500"]:not([class*="bg-indigo-500/"]),
+  [class*="bg-indigo-700"]:not([class*="bg-indigo-700/"]),
+  [class*="bg-blue-600"]:not([class*="bg-blue-600/"]),
+  [class*="from-indigo-600"]:not([class*="from-indigo-600/"]),
+  [class*="from-indigo-500"]:not([class*="from-indigo-500/"]),
+  [class*="from-indigo-700"]:not([class*="from-indigo-700/"]),
+  [class*="from-blue-500"]:not([class*="from-blue-500/"])
+) {
+  background-color: #6b72d6 !important;
+  background-image: linear-gradient(135deg, #6b72d6 0%, #7c74db 100%) !important;
+  border-color: rgba(124, 116, 219, 0.55) !important;
+  color: #ffffff !important;
+}
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]),
+  [class*="bg-indigo-500"]:not([class*="bg-indigo-500/"]),
+  [class*="bg-indigo-700"]:not([class*="bg-indigo-700/"]),
+  [class*="bg-blue-600"]:not([class*="bg-blue-600/"]),
+  [class*="from-indigo-600"]:not([class*="from-indigo-600/"]),
+  [class*="from-indigo-500"]:not([class*="from-indigo-500/"]),
+  [class*="from-indigo-700"]:not([class*="from-indigo-700/"]),
+  [class*="from-blue-500"]:not([class*="from-blue-500/"])
+):hover {
+  background-color: #5b62c7 !important;
+  background-image: linear-gradient(135deg, #5b62c7 0%, #6d64cc 100%) !important;
+}
+
+/* 2. Nút tông Cyan / Xanh trời pastel đậm vừa */
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-cyan-600"]:not([class*="bg-cyan-600/"]),
+  [class*="bg-cyan-500"]:not([class*="bg-cyan-500/"]),
+  [class*="bg-cyan-700"]:not([class*="bg-cyan-700/"]),
+  [class*="from-cyan-600"]:not([class*="from-cyan-600/"]),
+  [class*="from-cyan-500"]:not([class*="from-cyan-500/"]),
+  [class*="from-teal-500"]:not([class*="from-teal-500/"])
+) {
+  background-color: #4b9ec2 !important;
+  background-image: linear-gradient(135deg, #4b9ec2 0%, #5b8fd4 100%) !important;
+  border-color: rgba(75, 158, 194, 0.55) !important;
+  color: #ffffff !important;
+}
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-cyan-600"]:not([class*="bg-cyan-600/"]),
+  [class*="bg-cyan-500"]:not([class*="bg-cyan-500/"]),
+  [class*="bg-cyan-700"]:not([class*="bg-cyan-700/"]),
+  [class*="from-cyan-600"]:not([class*="from-cyan-600/"]),
+  [class*="from-cyan-500"]:not([class*="from-cyan-500/"]),
+  [class*="from-teal-500"]:not([class*="from-teal-500/"])
+):hover {
+  background-color: #3e8eb0 !important;
+  background-image: linear-gradient(135deg, #3e8eb0 0%, #4c7ec2 100%) !important;
+}
+
+/* 3. Nút tông Emerald / Xanh ngọc pastel đậm vừa */
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]),
+  [class*="bg-emerald-500"]:not([class*="bg-emerald-500/"]),
+  [class*="bg-emerald-700"]:not([class*="bg-emerald-700/"]),
+  [class*="from-emerald-500"]:not([class*="from-emerald-500/"])
+) {
+  background-color: #4aa886 !important;
+  background-image: linear-gradient(135deg, #4aa886 0%, #459c92 100%) !important;
+  border-color: rgba(74, 168, 134, 0.55) !important;
+  color: #ffffff !important;
+}
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]),
+  [class*="bg-emerald-500"]:not([class*="bg-emerald-500/"]),
+  [class*="bg-emerald-700"]:not([class*="bg-emerald-700/"]),
+  [class*="from-emerald-500"]:not([class*="from-emerald-500/"])
+):hover {
+  background-color: #3d9475 !important;
+  background-image: linear-gradient(135deg, #3d9475 0%, #398980 100%) !important;
+}
+
+/* 4. Nút tông Purple / Tím oải hương pastel đậm vừa */
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-purple-600"]:not([class*="bg-purple-600/"]),
+  [class*="bg-purple-700"]:not([class*="bg-purple-700/"]),
+  [class*="from-purple-600"]:not([class*="from-purple-600/"]),
+  [class*="from-purple-500"]:not([class*="from-purple-500/"])
+) {
+  background-color: #8b72cf !important;
+  background-image: linear-gradient(135deg, #8b72cf 0%, #7d6dc9 100%) !important;
+  border-color: rgba(139, 114, 207, 0.55) !important;
+  color: #ffffff !important;
+}
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-purple-600"]:not([class*="bg-purple-600/"]),
+  [class*="bg-purple-700"]:not([class*="bg-purple-700/"]),
+  [class*="from-purple-600"]:not([class*="from-purple-600/"]),
+  [class*="from-purple-500"]:not([class*="from-purple-500/"])
+):hover {
+  background-color: #7960be !important;
+  background-image: linear-gradient(135deg, #7960be 0%, #6b5bb8 100%) !important;
+}
+
+/* 5. Nút tông Rose / Hồng san hô pastel đậm vừa */
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-rose-600"]:not([class*="bg-rose-600/"]),
+  [class*="bg-rose-500"]:not([class*="bg-rose-500/"]),
+  [class*="bg-rose-700"]:not([class*="bg-rose-700/"]),
+  [class*="from-rose-500"]:not([class*="from-rose-500/"])
+) {
+  background-color: #d46d84 !important;
+  background-image: linear-gradient(135deg, #d46d84 0%, #c96278 100%) !important;
+  border-color: rgba(212, 109, 132, 0.55) !important;
+  color: #ffffff !important;
+}
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-rose-600"]:not([class*="bg-rose-600/"]),
+  [class*="bg-rose-500"]:not([class*="bg-rose-500/"]),
+  [class*="bg-rose-700"]:not([class*="bg-rose-700/"]),
+  [class*="from-rose-500"]:not([class*="from-rose-500/"])
+):hover {
+  background-color: #c25b72 !important;
+  background-image: linear-gradient(135deg, #c25b72 0%, #b75167 100%) !important;
+}
+
+/* 6. Nút tông Amber / Vàng mật ong pastel đậm vừa */
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-amber-600"]:not([class*="bg-amber-600/"]),
+  [class*="bg-amber-500"]:not([class*="bg-amber-500/"]),
+  [class*="from-amber-500"]:not([class*="from-amber-500/"]),
+  [class*="from-amber-400"]:not([class*="from-amber-400/"])
+) {
+  background-color: #d6964e !important;
+  background-image: linear-gradient(135deg, #d6964e 0%, #cc8943 100%) !important;
+  border-color: rgba(214, 150, 78, 0.55) !important;
+  color: #ffffff !important;
+}
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-amber-600"]:not([class*="bg-amber-600/"]),
+  [class*="bg-amber-500"]:not([class*="bg-amber-500/"]),
+  [class*="from-amber-500"]:not([class*="from-amber-500/"]),
+  [class*="from-amber-400"]:not([class*="from-amber-400/"])
+):hover {
+  background-color: #c3843e !important;
+  background-image: linear-gradient(135deg, #c3843e 0%, #b87733 100%) !important;
+}
+
+/* Chữ trắng sắc nét trên toàn bộ nút pastel đậm vừa */
+:is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]),
+  [class*="bg-indigo-500"]:not([class*="bg-indigo-500/"]),
+  [class*="bg-indigo-700"]:not([class*="bg-indigo-700/"]),
+  [class*="bg-blue-600"]:not([class*="bg-blue-600/"]),
+  [class*="bg-cyan-600"]:not([class*="bg-cyan-600/"]),
+  [class*="bg-cyan-500"]:not([class*="bg-cyan-500/"]),
+  [class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]),
+  [class*="bg-emerald-500"]:not([class*="bg-emerald-500/"]),
+  [class*="bg-purple-600"]:not([class*="bg-purple-600/"]),
+  [class*="bg-rose-600"]:not([class*="bg-rose-600/"]),
+  [class*="bg-rose-500"]:not([class*="bg-rose-500/"]),
+  [class*="bg-amber-600"]:not([class*="bg-amber-600/"]),
+  [class*="bg-amber-500"]:not([class*="bg-amber-500/"]),
+  [class*="from-indigo-"],
+  [class*="from-cyan-"],
+  [class*="from-emerald-"],
+  [class*="from-purple-"],
+  [class*="from-rose-"],
+  [class*="from-amber-"]
+) * {
+  color: #ffffff !important;
+}
+
+/* 7. Nút phụ (secondary) ở nền Ban ngày: nền lam pastel dịu thay vì trắng bệch */
+html[data-theme="day"] :not(header) :is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-[#0"],
+  [class*="bg-[#1"],
+  .bg-slate-950,
+  .bg-slate-900,
+  .bg-slate-800,
+  .bg-slate-700,
+  .bg-indigo-950,
+  [class*="bg-slate-950/"],
+  [class*="bg-slate-900/"],
+  [class*="bg-slate-800/"],
+  [class*="bg-indigo-950/"]
+) {
+  background-color: #d6e4f7 !important;
+  border-color: #a4bee6 !important;
+  color: #162942 !important;
+}
+html[data-theme="day"] :not(header) :is(button, a):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-[#0"],
+  [class*="bg-[#1"],
+  .bg-slate-950,
+  .bg-slate-900,
+  .bg-slate-800,
+  .bg-slate-700,
+  .bg-indigo-950,
+  [class*="bg-slate-950/"],
+  [class*="bg-slate-900/"],
+  [class*="bg-slate-800/"],
+  [class*="bg-indigo-950/"]
+):hover {
+  background-color: #c2d6f2 !important;
+  border-color: #82a4da !important;
+  color: #0f172a !important;
+}
+
+/* Chế độ Ban đêm: đảm bảo khối nhấn mạnh nền tối luôn hiển thị chữ trắng sáng rõ nét */
+html:not([data-theme="day"]) [class*="from-indigo-950"],
+html:not([data-theme="day"]) [class*="from-purple-950"],
+html:not([data-theme="day"]) [class*="bg-indigo-950"],
+html:not([data-theme="day"]) [class*="bg-emerald-950"],
+html:not([data-theme="day"]) [class*="bg-amber-950"],
+html:not([data-theme="day"]) [class*="bg-rose-950"],
+html:not([data-theme="day"]) [class*="bg-cyan-950"] {
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   MENU THẢ CHỌN MÔN (HOVER SÁNG RÕ BAN ĐÊM | HOVER TỐI RÕ BAN NGÀY)
+   & HIỆU ỨNG HOVER MƯỢT MÀ TOÀN HỆ THỐNG
+   ========================================================================== */
+.astr-subject-dropdown-item {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease !important;
+}
+/* Ban đêm: Hover nhấn sáng rực lên để cực kỳ nổi bật */
+html:not([data-theme="day"]) .astr-subject-dropdown-item:hover {
+  background-color: rgba(56, 189, 248, 0.24) !important;
+  border-color: rgba(56, 189, 248, 0.65) !important;
+  box-shadow: 0 4px 16px -4px rgba(56, 189, 248, 0.35);
+  transform: translateX(3px);
+}
+html:not([data-theme="day"]) .astr-subject-dropdown-item:hover span:first-child {
+  color: #ffffff !important;
+}
+html:not([data-theme="day"]) .astr-subject-dropdown-item:hover span:last-child {
+  color: #e0f2fe !important;
+}
+
+/* Ban ngày: Hover nhấn tối đậm xuống kèm chữ trắng để không bị chìm vào nền sáng */
+html[data-theme="day"] .astr-subject-dropdown-item:hover {
+  background-color: #1e293b !important;
+  border-color: #334155 !important;
+  box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.45);
+  transform: translateX(3px);
+}
+html[data-theme="day"] .astr-subject-dropdown-item:hover * {
+  color: #ffffff !important;
+}
+
+/* Hover mượt mà tinh tế cho toàn bộ thành phần tương tác */
+button,
+a,
+.cosmic-card {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, border-color 180ms ease, color 160ms ease, box-shadow 200ms ease;
+}
+button:not(:disabled):hover {
+  filter: brightness(1.04);
+}
+.cosmic-card:hover {
+  border-color: rgba(99, 102, 241, 0.42);
+}
+
+/* ==========================================================================
+   HIỆU ỨNG AMBIENT LIGHT CHO KHUNG XEM VIDEO (TƯƠNG PHẢN RÕ CHỮ CẢ NGÀY & ĐÊM)
+   ========================================================================== */
+.astr-ambient-image {
+  opacity: 0.36;
+}
+.astr-ambient-scrim {
+  background: radial-gradient(circle at 30% 25%, rgba(6, 11, 28, 0.32), rgba(5, 9, 24, 0.78) 72%);
+}
+.astr-video-halo {
+  opacity: 0.55;
+}
+
+/* Chế độ Ban ngày: giữ hình nền thiên hà hiển thị rõ, không phủ màn trắng che mất nền */
+html[data-theme="day"] .astr-ambient-backdrop {
+  display: none !important;
+}
+html[data-theme="day"] .astr-video-halo {
+  opacity: 0.32;
+}
+
+/* Bo góc chuẩn chuyên nghiệp <= 5px đã áp dụng phía trên */
+
+/* ==========================================================================
+   CHỐNG CHÌM NỀN TOÀN DIỆN (CẢ NGÀY & ĐÊM): MỌI KHỐI THẺ / BANNER / PANEL
+   DÙNG GRADIENT BÁN TRONG SUỐT (KHÔNG CÓ .cosmic-card) ĐỀU CÓ NỀN RÕ NỔI BẬT
+   ========================================================================== */
+/* Ban ngày: mọi khối div/section/article có gradient mờ hoặc thẻ bo tròn có viền đều có nền trắng sữa sáng */
+html[data-theme="day"] main :is(div, section, article, aside):not(.astr-3d-stage):not(.astr-ambient-backdrop):is(
+  [class*="from-amber-500/"],
+  [class*="from-amber-400/"],
+  [class*="from-amber-600/"],
+  [class*="from-indigo-500/"],
+  [class*="from-indigo-600/"],
+  [class*="from-cyan-500/"],
+  [class*="from-cyan-600/"],
+  [class*="from-sky-500/"],
+  [class*="from-blue-500/"],
+  [class*="from-emerald-500/"],
+  [class*="from-purple-500/"],
+  [class*="from-violet-500/"],
+  [class*="from-rose-500/"],
+  [class*="from-slate-900/"],
+  [class*="from-slate-800/"],
+  .bg-white\/5,
+  .bg-white\/10
+) {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.96), rgba(247, 250, 255, 0.91)) !important;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-color: rgba(148, 178, 218, 0.42) !important;
+  box-shadow: 0 12px 30px -10px rgba(15, 38, 86, 0.16);
+}
+
+/* Bọc nổi tự động cho mọi thanh tiêu đề section/trạng thái & khối border-tracing-box đứng trên nền tinh vân ở Ban ngày */
+html[data-theme="day"] main .border-tracing-box,
+html[data-theme="day"] main > div > section > div.border-b:not(.cosmic-card),
+html[data-theme="day"] main > div > div.border-b:not(.cosmic-card) {
+  background: rgba(255, 255, 255, 0.94) !important;
+  border: 1px solid rgba(148, 178, 218, 0.42) !important;
+  border-radius: 1.25rem !important;
+  padding: 0.95rem 1.25rem !important;
+  box-shadow: 0 10px 26px -10px rgba(15, 38, 86, 0.14);
+}
+
+/* Ban đêm: các khối gradient bán trong suốt có thêm nền kính tối để nổi bật trên ảnh nền vũ trụ */
+html:not([data-theme="day"]) main :is(div, section, article, aside):not(.astr-3d-stage):not(.astr-ambient-backdrop):is(
+  [class*="from-amber-500/"],
+  [class*="from-amber-400/"],
+  [class*="from-indigo-500/"],
+  [class*="from-cyan-500/"],
+  [class*="from-emerald-500/"],
+  [class*="from-purple-500/"],
+  [class*="from-rose-500/"]
+) {
+  background-color: rgba(10, 16, 38, 0.78) !important;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.72);
+}
+
+/* ==========================================================================
+   CHỐNG CHÌM NỀN Ở BAN NGÀY: MỌI PILL / BADGE / NÚT / THẺ BÁN TRONG SUỐT
+   ĐỀU CHUYỂN SANG NỀN PASTEL ĐẶC SÁNG NỔI BẬT + VIỀN RÕ + CHỮ ĐẬM SẮC NÉT
+   ========================================================================== */
+html[data-theme="day"] :not(header) :is(a, button, span, div):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-rose-500/"],
+  [class*="bg-rose-600/"],
+  [class*="bg-red-500/"],
+  [class*="bg-red-600/"]
+) {
+  background-color: rgba(255, 241, 242, 0.96) !important;
+  border-color: rgba(244, 63, 94, 0.45) !important;
+  color: #9f1239 !important;
+  box-shadow: 0 4px 12px -4px rgba(159, 18, 57, 0.22);
+}
+
+html[data-theme="day"] :not(header) :is(a, button, span, div):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-cyan-500/"],
+  [class*="bg-cyan-600/"],
+  [class*="bg-sky-500/"],
+  [class*="bg-sky-600/"]
+) {
+  background-color: rgba(240, 249, 255, 0.96) !important;
+  border-color: rgba(14, 165, 233, 0.45) !important;
+  color: #075985 !important;
+  box-shadow: 0 4px 12px -4px rgba(7, 89, 133, 0.18);
+}
+
+html[data-theme="day"] :not(header) :is(a, button, span, div):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-indigo-500/"],
+  [class*="bg-indigo-600/"],
+  [class*="bg-blue-500/"],
+  [class*="bg-blue-600/"]
+) {
+  background-color: rgba(238, 242, 255, 0.96) !important;
+  border-color: rgba(99, 102, 241, 0.45) !important;
+  color: #312e81 !important;
+  box-shadow: 0 4px 12px -4px rgba(49, 46, 129, 0.18);
+}
+
+html[data-theme="day"] :not(header) :is(a, button, span, div):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-emerald-500/"],
+  [class*="bg-emerald-600/"],
+  [class*="bg-green-500/"],
+  [class*="bg-green-600/"]
+) {
+  background-color: rgba(236, 253, 245, 0.96) !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  color: #065f46 !important;
+  box-shadow: 0 4px 12px -4px rgba(6, 95, 70, 0.18);
+}
+
+html[data-theme="day"] :not(header) :is(a, button, span, div):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-amber-500/"],
+  [class*="bg-amber-600/"],
+  [class*="bg-yellow-500/"]
+) {
+  background-color: rgba(255, 251, 235, 0.96) !important;
+  border-color: rgba(245, 158, 11, 0.48) !important;
+  color: #92400e !important;
+  box-shadow: 0 4px 12px -4px rgba(146, 64, 14, 0.18);
+}
+
+html[data-theme="day"] :not(header) :is(a, button, span, div):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  [class*="bg-purple-500/"],
+  [class*="bg-purple-600/"],
+  [class*="bg-violet-500/"]
+) {
+  background-color: rgba(245, 243, 255, 0.96) !important;
+  border-color: rgba(139, 92, 246, 0.45) !important;
+  color: #5b21b6 !important;
+  box-shadow: 0 4px 12px -4px rgba(91, 33, 182, 0.18);
+}
+
+html[data-theme="day"] :not(header) :is(a, button, span):not(.astr-header-btn):not(.astr-subject-dropdown-item):is(
+  .bg-white\/5,
+  .bg-white\/10,
+  .bg-white\/15
+) {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-color: rgba(148, 178, 218, 0.55) !important;
+  color: #0f172a !important;
+  box-shadow: 0 3px 10px -4px rgba(15, 38, 86, 0.16);
+}
+
+/* Mọi icon/chữ bên trong các pill màu trên đều kế thừa đúng màu chữ đậm tương phản */
+html[data-theme="day"] :not(header) :is(a, button, span):not(.astr-header-btn):is(
+  [class*="bg-rose-500/"],
+  [class*="bg-cyan-500/"],
+  [class*="bg-indigo-500/"],
+  [class*="bg-emerald-500/"],
+  [class*="bg-amber-500/"],
+  [class*="bg-purple-500/"]
+) * {
+  color: inherit !important;
+}
+
+/* ==========================================================================
+   MÔ HÌNH 3D NHỎ TRỰC QUAN THEO TỪNG MÔN HỌC (60FPS CSS 3D — ĐỒNG BỘ NGÀY & ĐÊM)
+   ========================================================================== */
+.astr-3d-stage {
+  background:
+    radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.16), transparent 48%),
+    radial-gradient(circle at 82% 80%, rgba(168, 85, 247, 0.18), transparent 52%),
+    linear-gradient(145deg, #050a1b, #0c1638);
+}
+
+html[data-theme="day"] .astr-3d-stage {
+  background:
+    radial-gradient(circle at 18% 20%, rgba(56, 189, 248, 0.24), transparent 50%),
+    radial-gradient(circle at 84% 82%, rgba(99, 102, 241, 0.18), transparent 52%),
+    linear-gradient(145deg, #e0f2fe 0%, #dbeafe 52%, #e8eeff 100%) !important;
+  border-color: rgba(59, 130, 246, 0.34) !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="day"] .astr-3d-stage .astr-3d-badge {
+  background: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(59, 130, 246, 0.35) !important;
+  color: #0c2d57 !important;
+}
+html[data-theme="day"] .astr-3d-stage .astr-3d-badge svg {
+  color: #0284c7 !important;
+}
+
+/* Tương phản chữ & đường nét SVG trong sân khấu 3D ở chế độ Ban ngày */
+html[data-theme="day"] .astr-3d-stage svg text:not([fill="#fff"]):not([fill="#ffffff"]) {
+  fill: #0f172a !important;
+}
+html[data-theme="day"] .astr-3d-stage svg text[fill="#fde68a"],
+html[data-theme="day"] .astr-3d-stage svg text[fill="#fbbf24"],
+html[data-theme="day"] .astr-3d-stage svg text[fill="#fcd34d"] {
+  fill: #b45309 !important;
+}
+html[data-theme="day"] .astr-3d-stage svg text[fill="#7dd3fc"],
+html[data-theme="day"] .astr-3d-stage svg text[fill="#38bdf8"],
+html[data-theme="day"] .astr-3d-stage svg text[fill="#bae6fd"] {
+  fill: #0369a1 !important;
+}
+html[data-theme="day"] .astr-3d-stage svg text[fill="#fda4af"] {
+  fill: #be123c !important;
+}
+html[data-theme="day"] .astr-3d-stage svg line[stroke="#38bdf8"] {
+  stroke: #0284c7 !important;
+}
+html[data-theme="day"] .astr-3d-stage svg line[stroke="#fbbf24"] {
+  stroke: #d97706 !important;
+}
+html[data-theme="day"] .astr-3d-stage svg line[stroke="#34d399"] {
+  stroke: #059669 !important;
+}
+html[data-theme="day"] .astr-3d-stage .astr-cube-face {
+  color: #0c2d57 !important;
+  background: rgba(56, 189, 248, 0.18) !important;
+  border: 1.5px solid #0284c7 !important;
+  box-shadow: inset 0 0 12px rgba(2, 132, 199, 0.2) !important;
+}
+
+.astr-cube-scene {
+  width: 78px;
+  height: 78px;
+  perspective: 360px;
+}
+.astr-cube {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  animation: astrCubeRotate 12s linear infinite;
+}
+.astr-cube-interactive {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.06s linear;
+}
+.astr-cube-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: #e0e7ff;
+  background: rgba(79, 70, 229, 0.28);
+  border: 1.5px solid rgba(56, 189, 248, 0.75);
+  box-shadow: inset 0 0 12px rgba(56, 189, 248, 0.25);
+}
+.astr-front  { transform: rotateY(0deg) translateZ(39px); }
+.astr-back   { transform: rotateY(180deg) translateZ(39px); }
+.astr-right  { transform: rotateY(90deg) translateZ(39px); }
+.astr-left   { transform: rotateY(-90deg) translateZ(39px); }
+.astr-top    { transform: rotateX(90deg) translateZ(39px); }
+.astr-bottom { transform: rotateX(-90deg) translateZ(39px); }
+
+@keyframes astrCubeRotate {
+  from { transform: rotateX(-20deg) rotateY(0deg); }
+  to   { transform: rotateX(-20deg) rotateY(360deg); }
+}
+
+.astr-atom-ring {
+  position: absolute;
+  width: 124px;
+  height: 46px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(129, 140, 248, 0.6);
+  animation: astrRingSpin 6s linear infinite;
+}
+.astr-ring-1 { transform: rotate(0deg); }
+.astr-ring-2 { transform: rotate(60deg); animation-duration: 7.5s; }
+.astr-ring-3 { transform: rotate(120deg); animation-duration: 9s; }
+.astr-electron {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  box-shadow: 0 0 8px currentColor;
+}
+@keyframes astrRingSpin {
+  from { transform: rotate(0deg) rotateX(62deg); }
+  to   { transform: rotate(360deg) rotateX(62deg); }
+}
+
+.astr-dna-col {
+  animation: astrDnaWave 2.6s ease-in-out infinite alternate;
+}
+@keyframes astrDnaWave {
+  0%   { transform: translateY(-8px) scaleY(0.92); }
+  100% { transform: translateY(8px) scaleY(1.06); }
+}
+
+.astr-orbit-spin {
+  animation: astrOrbitSpin 10s linear infinite;
+}
+@keyframes astrOrbitSpin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+.astr-globe-grid {
+  position: absolute;
+  inset: -10px;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(186, 230, 253, 0.25) 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(0deg, rgba(186, 230, 253, 0.2) 0 1px, transparent 1px 16px);
+  animation: astrGlobeSlide 8s linear infinite;
+}
+@keyframes astrGlobeSlide {
+  from { transform: translateX(0); }
+  to   { transform: translateX(16px); }
+}

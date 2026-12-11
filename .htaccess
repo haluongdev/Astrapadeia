@@ -1,0 +1,21 @@
+# ============================================================================
+# Root .htaccess for Scholyx in XAMPP (C:\xampp\htdocs\scholyx) or Laragon (C:\laragon\www\scholyx)
+# Prevents directory listing & blocks direct HTTP access to .env, database/, scripts/, tests/, docs/
+# Routes /api/* directly to backend/public/index.php
+# ============================================================================
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct access to any hidden files (.env, .git, etc.)
+    RewriteRule (^|/)\. - [F,L]
+
+    # Block direct access to sensitive folders
+    RewriteRule ^(database|scripts|tests|docs|Tai-Lieu-thiet-ke-he-thong)(/|$) - [F,L]
+    RewriteRule ^backend/(src|config|storage|tests|vendor|scripts|docs)(/|$) - [F,L]
+    RewriteRule \.(sql|bak|sh|ps1|md|lock)$ - [F,L]
+
+    # Route /api/* requests to PHP Backend Front Controller
+    RewriteRule ^api(/.*)?$ backend/public/index.php [QSA,L]
+</IfModule>
