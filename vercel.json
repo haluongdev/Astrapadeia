@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "frontend": {
+      "root": "frontend",
+      "framework": "vite",
+      "buildCommand": "npm run build",
+      "outputDirectory": "dist",
+      "rewrites": [
+        { "source": "/(.*)", "destination": "/index.html" }
+      ]
+    },
+    "backend": {
+      "root": "backend",
+      "runtime": "container",
+      "entrypoint": "Dockerfile.vercel"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": { "service": "backend" } },
+    { "source": "/videos-3d/(.*)", "destination": "https://astrapeidia-ai-review.vercel.app/videos-3d/$1" },
+    { "source": "/static/vendor/three.min.js", "destination": "https://astrapeidia-ai-review.vercel.app/static/vendor/three.min.js" },
+    { "source": "/(.*)", "destination": { "service": "frontend" } }
+  ]
+}

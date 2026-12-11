@@ -1,0 +1,391 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Scholyx\Modules\System\Services;
+
+use App\Validation\ScholyxFormat;
+use PDO;
+use Scholyx\Modules\System\Repositories\SystemRepository;
+use Scholyx\Shared\Audit\AuditLogRepository;
+use Scholyx\Shared\Database\DatabaseConnection;
+use Scholyx\Shared\Database\UnitOfWork;
+use Scholyx\Shared\Exceptions\BadRequestException;
+use Scholyx\Shared\Exceptions\ForbiddenException;
+use Scholyx\Shared\Exceptions\NotFoundException;
+use Scholyx\Shared\Validation\Guards;
+
+/**
+ * SystemService — Business logic for QTV system overview, audit logs + CSV export, settings, and deletion requests.
+ */
+final class SystemService
+{
+    public const APPLIED_SETTINGS = [
+        'registration_enabled',
+        'minimum_password_length',
+        'session_idle_minutes',
+    ];
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function overview(): array
+    {
+        return (new SystemRepository(DatabaseConnection::getInstance()))->overview();
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     * @return array<string, mixed>
+     */
+    public function audit(array $query): array
+    {
+        $filter = self::parseAuditFilter($query);
+        $page = max(1, (int)($query['page'] ?? 1));
+        $limit = min(100, max(1, (int)($query['limit'] ?? 30)));
+        return (new SystemRepository(DatabaseConnection::getInstance()))->listAudit($filter, $page, $limit);
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     */
+    public function auditCsv(array $query): string
+    {
+        $filter = self::parseAuditFilter($query);
+        $rows = (new SystemRepository(DatabaseConnection::getInstance()))->listAuditForCsv($filter, 10000);
+
+        $escape = static function (mixed $val): string {
+            $str = (string)($val ?? '');
+            if (preg_match('/^[=+\-@]/', $str)) {
+                $str = "'" . $str;
+            }
+            if (str_contains($str, ',') || str_contains($str, '"') || str_contains($str, "\n") || str_contains($str, "\r")) {
+                return '"' . str_replace('"', '""', $str) . '"';
+            }
+            return $str;
+        };
+
+        $lines = ['id,actor_email,action,target_id,details,created_at'];
+        foreach ($rows as $r) {
+            $details = is_string($r['details']) ? $r['details'] : json_encode($r['details'] ?? new \stdClass());
+            $ts = strtotime((string)$r['created_at']);
+            $iso = $ts !== false ? gmdate('Y-m-d\TH:i:s.000\Z', $ts) : (string)$r['created_at'];
+            $lines[] = implode(',', [
+                $escape($r['id']),
+                $escape($r['actor_email']),
+                $escape($r['action']),
+                $escape($r['target_id']),
+                $escape($details),
+                $escape($iso),
+            ]);
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @return array{items: array<int, array<string, mixed>>, notice: string}
+     */
+    public function deletionRequests(): array
+    {
+        $items = (new SystemRepository(DatabaseConnection::getInstance()))->listDeletionRequests();
+        return [
+            'items' => $items,
+            'notice' => 'Chỉ theo dõi. Chưa triển khai xóa hoặc ẩn danh dữ liệu cá nhân.',
+        ];
+    }
+
+    /**
+     * @return array{items: array<int, array<string, mixed>>, note: string}
+     */
+    public function listSettings(): array
+    {
+        $items = array_values(array_filter(
+            (new SystemRepository(DatabaseConnection::getInstance()))->listSettings(),
+            static fn(array $r): bool => ($r['key'] ?? '') !== 'ai_api_key'
+        ));
+        return [
+            'items' => $items,
+            'note' => 'Các tham số registration_enabled, minimum_password_length và session_idle_minutes được áp dụng trực tiếp trên máy chủ.',
+        ];
+    }
+
+    /**
+     * @return array{ok: bool, key: string, value: mixed, applied: bool}
+     */
+    public function updateSetting(string $actorId, string $key, mixed $value): array
+    {
+        $valid = match ($key) {
+            'registration_enabled', 'ai_enabled', 'vip_sales_enabled' => is_bool($value),
+            'minimum_password_length' => is_int($value) && $value >= 8 && $value <= 128,
+            'session_idle_minutes' => is_int($value) && $value >= 5 && $value <= 240,
+            default => false,
+        };
+
+        if (!$valid) {
+            throw new BadRequestException('Tham số hoặc giá trị không hợp lệ');
+        }
+
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $key, $value): void {
+            $repo = new SystemRepository($pdo);
+            $oldVal = $repo->getSettingForUpdate($key);
+            $repo->upsertSetting($key, $value, $actorId);
+            (new AuditLogRepository($pdo))->record($actorId, 'SYSTEM_SETTING_UPDATE', $key, [
+                'old' => $oldVal,
+                'new' => $value,
+            ]);
+        });
+
+        return [
+            'ok' => true,
+            'key' => $key,
+            'value' => $value,
+            'applied' => in_array($key, self::APPLIED_SETTINGS, true),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     * @return array{ok: bool, status: string}
+     */
+    public function reviewDeletion(string $actorId, string $id, array $body): array
+    {
+        $status = $body['status'] ?? null;
+        $reason = isset($body['reason']) && is_string($body['reason']) ? trim($body['reason']) : '';
+
+        if (!ScholyxFormat::matches($id, ScholyxFormat::UUID) || !in_array($status, ['in_review', 'rejected'], true)) {
+            throw new BadRequestException('Chỉ cho phép đánh dấu đang xem xét hoặc từ chối; không giả lập xóa dữ liệu');
+        }
+        if (mb_strlen($reason) < 5) {
+            throw new BadRequestException('Cần lý do ít nhất 5 ký tự');
+        }
+
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $id, $status, $reason): void {
+            $repo = new SystemRepository($pdo);
+            $row = $repo->findDeletionRequestForUpdate($id);
+            if ($row === null) {
+                throw new NotFoundException('Không tìm thấy yêu cầu');
+            }
+            if (!in_array($row['status'], ['new', 'in_review'], true)) {
+                throw new BadRequestException('Yêu cầu đã kết thúc');
+            }
+            $repo->updateDeletionRequestStatus($id, (string)$status);
+            (new AuditLogRepository($pdo))->record($actorId, 'DATA_DELETION_REVIEW', $id, [
+                'oldStatus' => $row['status'],
+                'newStatus' => $status,
+                'reason' => $reason,
+                'accountId' => $row['account_id'],
+            ]);
+        });
+
+        return ['ok' => true, 'status' => (string)$status];
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     * @return array{actor: string, action: string, target: string, start: string, end: string}
+     */
+    public static function parseAuditFilter(array $query): array
+    {
+        $filter = [
+            'actor' => Guards::optionalString($query['actor'] ?? null),
+            'action' => Guards::optionalString($query['action'] ?? null),
+            'target' => Guards::optionalString($query['target'] ?? null),
+            'start' => Guards::optionalString($query['start'] ?? null, 32),
+            'end' => Guards::optionalString($query['end'] ?? null, 32),
+        ];
+        if (
+            ($filter['start'] !== '' && !Guards::isIsoDate($filter['start']))
+            || ($filter['end'] !== '' && !Guards::isIsoDate($filter['end']))
+            || ($filter['start'] !== '' && $filter['end'] !== '' && $filter['start'] > $filter['end'])
+        ) {
+            throw new BadRequestException('Khoảng ngày không hợp lệ');
+        }
+        return $filter;
+    }
+
+    /**
+     * @return array{items: array<int, array<string, mixed>>, unreadCount: int}
+     */
+    public function listNotifications(string $actorId): array
+    {
+        $rows = (new SystemRepository(DatabaseConnection::getInstance()))->listNotifications($actorId, 30);
+        $unreadCount = 0;
+        $items = [];
+        foreach ($rows as $r) {
+            $daDoc = (bool)($r['da_doc'] ?? false);
+            if (!$daDoc) {
+                $unreadCount++;
+            }
+            $items[] = [
+                'id' => (string)$r['ma_thong_bao'],
+                'type' => (string)$r['loai'],
+                'title' => (string)$r['tieu_de'],
+                'desc' => (string)($r['noi_dung'] ?? ''),
+                'actionScreen' => $r['lien_ket'] ?: 'home',
+                'unread' => !$daDoc,
+                'createdAt' => (string)$r['created_at'],
+            ];
+        }
+
+        return [
+            'items' => $items,
+            'unreadCount' => $unreadCount,
+        ];
+    }
+
+    /**
+     * @return array{ok: bool, updated: int}
+     */
+    public function markNotificationRead(string $actorId, string $id): array
+    {
+        $targetId = null;
+        if ($id !== 'all') {
+            if (!ctype_digit($id)) {
+                throw new BadRequestException('Mã thông báo không hợp lệ');
+            }
+            $targetId = (int)$id;
+        }
+
+        $updated = (new SystemRepository(DatabaseConnection::getInstance()))->markNotificationRead($actorId, $targetId);
+        return ['ok' => true, 'updated' => $updated];
+    }
+
+    /**
+     * @return array{items: array<int, array<string, mixed>>, isStaff: bool}
+     */
+    public function listFeedback(string $actorId): array
+    {
+        $repo = new SystemRepository(DatabaseConnection::getInstance());
+        $isStaff = $repo->isStaffAccount($actorId);
+        $rows = $repo->listFeedback($isStaff ? null : $actorId, 100);
+        return [
+            'items' => array_map([self::class, 'mapFeedbackRow'], $rows),
+            'isStaff' => $isStaff,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     * @return array{ok: bool, item: array<string, mixed>}
+     */
+    public function createFeedback(string $actorId, array $body): array
+    {
+        $rawType = (string)($body['type'] ?? $body['loai'] ?? 'general');
+        $loai = match ($rawType) {
+            'lesson_error', 'loi_bai_giang' => 'loi_bai_giang',
+            'question_error', 'loi_cau_hoi' => 'loi_cau_hoi',
+            'answer_error', 'loi_dap_an' => 'loi_dap_an',
+            'support', 'ho_tro' => 'ho_tro',
+            default => 'gop_y',
+        };
+        $content = trim((string)($body['content'] ?? $body['mo_ta'] ?? ''));
+        if (mb_strlen($content) < 3) {
+            throw new BadRequestException('Nội dung góp ý phải có ít nhất 3 ký tự');
+        }
+        $relatedId = isset($body['relatedId']) ? trim((string)$body['relatedId']) : trim((string)($body['doi_tuong'] ?? ''));
+
+        $inserted = [];
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $loai, $relatedId, $content, &$inserted): void {
+            $repo = new SystemRepository($pdo);
+            $inserted = $repo->insertFeedback($actorId, $loai, $relatedId !== '' ? $relatedId : null, $content);
+            (new AuditLogRepository($pdo))->record($actorId, 'FEEDBACK_SUBMIT', (string)($inserted['ma_phan_hoi'] ?? ''), [
+                'loai' => $loai,
+                'doi_tuong' => $relatedId,
+            ]);
+        });
+
+        return [
+            'ok' => true,
+            'item' => self::mapFeedbackRow($inserted),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     * @return array{ok: bool, id: string, status: string, response: string}
+     */
+    public function replyFeedback(string $actorId, string $feedbackId, array $body): array
+    {
+        if (!ctype_digit($feedbackId)) {
+            throw new BadRequestException('Mã phản hồi không hợp lệ');
+        }
+        $repoRead = new SystemRepository(DatabaseConnection::getInstance());
+        if (!$repoRead->isStaffAccount($actorId)) {
+            throw new ForbiddenException('Chỉ QTV hoặc QTND mới có quyền phản hồi góp ý');
+        }
+
+        $response = trim((string)($body['response'] ?? $body['phan_hoi_lai'] ?? ''));
+        if (mb_strlen($response) < 2) {
+            throw new BadRequestException('Nội dung phản hồi không được để trống');
+        }
+
+        $rawStatus = (string)($body['status'] ?? $body['trang_thai'] ?? 'da_xu_ly');
+        $dbStatus = match ($rawStatus) {
+            'in_progress', 'dang_xu_ly' => 'dang_xu_ly',
+            'rejected', 'tu_choi' => 'tu_choi',
+            default => 'da_xu_ly',
+        };
+
+        $idInt = (int)$feedbackId;
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $idInt, $dbStatus, $response): void {
+            $repo = new SystemRepository($pdo);
+            $row = $repo->findFeedbackForUpdate($idInt);
+            if ($row === null) {
+                throw new NotFoundException('Không tìm thấy phản hồi');
+            }
+            $repo->updateFeedbackReply($idInt, $dbStatus, $response, $actorId);
+            if (!empty($row['ma_tai_khoan'])) {
+                $repo->insertNotification(
+                    (string)$row['ma_tai_khoan'],
+                    'he_thong',
+                    'Ban quản trị đã phản hồi góp ý #' . $idInt,
+                    mb_substr($response, 0, 240),
+                    'home'
+                );
+            }
+            (new AuditLogRepository($pdo))->record($actorId, 'FEEDBACK_REPLY', (string)$idInt, [
+                'trang_thai' => $dbStatus,
+            ]);
+        });
+
+        return [
+            'ok' => true,
+            'id' => (string)$idInt,
+            'status' => $dbStatus === 'da_xu_ly' ? 'resolved' : ($dbStatus === 'tu_choi' ? 'rejected' : 'in_progress'),
+            'response' => $response,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $r
+     * @return array<string, mixed>
+     */
+    private static function mapFeedbackRow(array $r): array
+    {
+        $uiType = match ($r['loai'] ?? 'gop_y') {
+            'loi_cau_hoi', 'loi_dap_an' => 'question_error',
+            'loi_bai_giang' => 'lesson_error',
+            default => 'general',
+        };
+        $uiStatus = match ($r['trang_thai'] ?? 'moi') {
+            'da_xu_ly' => 'resolved',
+            'dang_xu_ly' => 'in_progress',
+            'tu_choi' => 'rejected',
+            default => 'new',
+        };
+        return [
+            'id' => (string)($r['ma_phan_hoi'] ?? ''),
+            'userId' => (string)($r['ma_tai_khoan'] ?? ''),
+            'userName' => (string)($r['nguoi_gui_ten'] ?? $r['nguoi_gui_email'] ?? ''),
+            'type' => $uiType,
+            'rawType' => (string)($r['loai'] ?? 'gop_y'),
+            'relatedId' => $r['doi_tuong'] ?? null,
+            'content' => (string)($r['mo_ta'] ?? ''),
+            'status' => $uiStatus,
+            'rawStatus' => (string)($r['trang_thai'] ?? 'moi'),
+            'response' => $r['phan_hoi_lai'] ?? null,
+            'createdAt' => (string)($r['created_at'] ?? ''),
+        ];
+    }
+}

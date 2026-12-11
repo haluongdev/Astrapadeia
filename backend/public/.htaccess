@@ -1,0 +1,23 @@
+# ============================================================================
+# Apache .htaccess for Scholyx PHP Front Controller (XAMPP / Laragon)
+# Only `backend/public/` should be publicly accessible.
+# ============================================================================
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct access to any dotfiles (.env, .git, .htaccess)
+    RewriteRule (^|/)\. - [F,L]
+
+    # Route all non-file, non-directory requests to index.php
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "no-referrer"
+</IfModule>
