@@ -41,13 +41,13 @@ const LEVEL_META: Record<LevelKey, { label: string; color: string }> = {
   van_dung_cao: { label: 'Khó (Vận dụng cao)', color: 'text-rose-300 bg-rose-500/15 border-rose-500/30' },
 };
 
-/** Tạo bộ câu hỏi dự phòng chuẩn lớp 12 nếu môn được chọn có ít hơn 10 câu trắc nghiệm. */
+/** Tạo bộ câu hỏi dự phòng chuẩn THPT nếu môn được chọn có ít hơn 10 câu trắc nghiệm. */
 function buildFallbackQuestionsForSubject(subjectId: string, subjectName: string, needed: number): Question[] {
   const templates: Array<{ level: LevelKey; topic: string; content: string; options: string[]; ans: number; exp: string }> = [
     {
       level: 'nhan_biet',
-      topic: `Kiến thức nền tảng ${subjectName} 12`,
-      content: `Trong chương trình ${subjectName} lớp 12, bước đầu tiên quan trọng nhất khi tiếp cận một chuyên đề trọng tâm là gì?`,
+      topic: `Kiến thức nền tảng ${subjectName}`,
+      content: `Trong chương trình ${subjectName} THPT, bước đầu tiên quan trọng nhất khi tiếp cận một chuyên đề trọng tâm là gì?`,
       options: ['Nắm vững khái niệm cốt lõi và định nghĩa chuẩn', 'Học thuộc đáp án không cần hiểu bản chất', 'Bỏ qua phần lý thuyết nền tảng', 'Chỉ làm câu vận dụng cao ngay từ đầu'],
       ans: 0,
       exp: 'Nắm vững khái niệm cốt lõi giúp xử lý chắc chắn nhóm câu Nhận biết và Thông hiểu.',
@@ -55,14 +55,14 @@ function buildFallbackQuestionsForSubject(subjectId: string, subjectName: string
     {
       level: 'nhan_biet',
       topic: `Hệ thống hóa kiến thức ${subjectName}`,
-      content: `Phương pháp nào giúp ghi nhớ lâu các quy luật, công thức hoặc mốc sự kiện của môn ${subjectName} 12?`,
+      content: `Phương pháp nào giúp ghi nhớ lâu các quy luật, công thức hoặc mốc sự kiện của môn ${subjectName}?`,
       options: ['Tóm tắt theo sơ đồ ý và làm bài tập củng cố ngay', 'Đọc lướt một lần trước ngày thi', 'Không ghi chú lại lỗi sai', 'Học rời rạc không liên kết chương'],
       ans: 0,
       exp: 'Kết hợp kiến thức trọng tâm ngắn gọn với bài tập củng cố ngay sau bài giảng tăng khả năng ghi nhớ vượt trội.',
     },
     {
       level: 'thong_hieu',
-      topic: `Phân tích dạng bài ${subjectName} 12`,
+      topic: `Phân tích dạng bài ${subjectName}`,
       content: `Khi gặp câu hỏi mức Thông hiểu môn ${subjectName}, chiến lược xử lý hiệu quả nhất là gì?`,
       options: ['Xác định từ khóa trọng tâm và đối chiếu trực tiếp quy luật/công thức liên quan', 'Chọn ngẫu nhiên đáp án dài nhất', 'Bỏ qua dữ kiện điều kiện của đề', 'Không kiểm tra lại đơn vị hay ngữ cảnh'],
       ans: 0,
@@ -70,9 +70,9 @@ function buildFallbackQuestionsForSubject(subjectId: string, subjectName: string
     },
     {
       level: 'van_dung',
-      topic: `Vận dụng liên chương ${subjectName} 12`,
-      content: `Đặc trưng của câu hỏi mức Vận dụng trong đề tốt nghiệp THPT môn ${subjectName} là gì?`,
-      options: ['Kết hợp từ 2 đơn vị kiến thức trở lên để giải quyết tình huống mới', 'Chỉ hỏi lại nguyên văn một định nghĩa', 'Không liên quan đến chương trình lớp 12', 'Luôn chỉ có 1 bước suy luận trực tiếp'],
+      topic: `Vận dụng liên chương ${subjectName}`,
+      content: `Đặc trưng của câu hỏi mức Vận dụng trong đề thi THPT môn ${subjectName} là gì?`,
+      options: ['Kết hợp từ 2 đơn vị kiến thức trở lên để giải quyết tình huống mới', 'Chỉ hỏi lại nguyên văn một định nghĩa', 'Không liên quan đến chương trình THPT', 'Luôn chỉ có 1 bước suy luận trực tiếp'],
       ans: 0,
       exp: 'Câu Vận dụng yêu cầu kết nối kiến thức giữa các chuyên đề để xử lý bài toán thực tiễn hoặc tổng hợp.',
     },
@@ -202,7 +202,7 @@ export const PlacementAssessmentPanel: React.FC<PlacementAssessmentPanelProps> =
           : 'thong_hieu';
       breakdown[lvl].total += 1;
 
-      const topic = q.topic || selectedSubject?.name || 'Chuyên đề lớp 12';
+      const topic = q.topic || selectedSubject?.name || 'Chuyên đề THPT';
       if (!topicStats[topic]) topicStats[topic] = { total: 0, correct: 0 };
       topicStats[topic].total += 1;
 

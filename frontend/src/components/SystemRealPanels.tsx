@@ -25,7 +25,7 @@ export function SystemRealPanel({view}:{view:View}){
     <p className="text-amber-200 text-sm">Chưa triển khai lưu tham số vào backend. Giao diện cũ dùng dữ liệu mô phỏng, nên đã tạm dừng chức năng lưu để tránh thông báo thành công không thật.</p>
     <p className="text-slate-300 text-sm">Cần đối chiếu quy tắc bảo mật và các middleware xác thực trước khi áp dụng cấu hình mật khẩu, phiên, đăng ký, AI và VIP.</p>
   </div>;
-  return <div className="space-y-4 text-white">
+  return <div className="cosmic-card p-5 rounded-2xl border border-indigo-400/25 space-y-4 text-white">
     <div className="flex justify-between items-center gap-2">
       <h3 className="font-bold">{view==='overview'?'Tổng quan hệ thống — dữ liệu thật':'Audit Log — chỉ đọc'}</h3>
       <button className={input} onClick={()=>void load()} disabled={loading}>Tải lại</button>

@@ -110,7 +110,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
             <div className="text-2xl font-black text-cyan-300 font-space">
               {aiDailyUsage} <span className="text-sm font-normal text-slate-400">/ {maxAIDailyUsage} lượt</span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">Hỏi đáp theo SGK lớp 12</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">Hỏi đáp kiến thức THPT</p>
           </div>
           <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
             <div
@@ -234,7 +234,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
                 <BookOpen className="w-5 h-5" />
               </div>
               <h4 className="font-bold text-sm text-white group-hover:text-cyan-300 transition">
-                Thư Viện Bài Học Chuẩn 2018
+                Thư Viện Bài Học THPT
               </h4>
               <p className="text-xs text-slate-400 leading-relaxed">
                 Đã hoàn thành {completedLessonIds.length} bài học. Tiếp tục học lý thuyết trọng tâm và công thức.
@@ -260,7 +260,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
 
         {/* Right Column: VIP Comparison Banner (1 col) */}
         <div className="space-y-6">
-          <div className="p-6 rounded-2xl border-tracing-box space-y-4 box-lift">
+          <div className="p-6 rounded-2xl cosmic-card border border-amber-400/35 border-tracing-box space-y-4 box-lift">
             <div className="flex items-center gap-2 text-amber-300 font-bold text-xs uppercase">
               <Crown className="w-4 h-4 text-amber-400 animate-pulse" />
               <span>Đặc Quyền Astrapeidia VIP</span>

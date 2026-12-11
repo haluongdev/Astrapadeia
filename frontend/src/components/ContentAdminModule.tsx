@@ -759,7 +759,7 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({ initialT
                   type="text"
                   value={ragSource}
                   onChange={e => setRagSource(e.target.value)}
-                  placeholder="Ví dụ: Bản quyền THPT Lớp 12 NXB GDVN"
+                  placeholder="Ví dụ: Bản quyền tài liệu THPT NXB GDVN"
                   className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-xs text-white focus:outline-none"
                 />
               </div>

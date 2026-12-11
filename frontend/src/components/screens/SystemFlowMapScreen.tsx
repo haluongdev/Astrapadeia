@@ -69,7 +69,7 @@ export const SystemFlowMapScreen: React.FC<SystemFlowMapScreenProps> = ({ onNavi
       id: 'student_core',
       title: '2. Luồng Học Sinh: Học Tập & Luyện Đề (Core Student)',
       color: 'border-indigo-500/30 bg-indigo-950/40 text-indigo-300',
-      description: 'Khởi tạo mục tiêu điểm số, học bài giảng THPT Lớp 12, luyện tập 3 dạng câu chuẩn 764, thu thập sổ lỗi.',
+      description: 'Khởi tạo mục tiêu điểm số, học bài giảng THPT, luyện tập 3 dạng câu chuẩn 764, thu thập sổ lỗi.',
       screenIds: ['onboarding', 'overview-free', 'lessons', 'lesson-detail', 'practice-setup', 'practice-room', 'practice-result'] as ScreenId[]
     },
     {

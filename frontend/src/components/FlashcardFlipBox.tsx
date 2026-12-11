@@ -84,7 +84,7 @@ export const FlashcardFlipBox: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="px-4 py-2.5 rounded-2xl cosmic-card border border-indigo-400/25 shadow-sm flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
           <h4 className="text-sm font-bold text-white font-space flex items-center gap-1.5">
@@ -92,7 +92,7 @@ export const FlashcardFlipBox: React.FC = () => {
             Hộp Flashcard 3D Lật Mặt (Card Flipping)
           </h4>
         </div>
-        <div className="flex items-center gap-1 text-xs text-slate-400">
+        <div className="flex items-center gap-1 text-xs font-semibold text-slate-400">
           <span>{currentIndex + 1} / {SAMPLE_FLASHCARDS.length}</span>
           <div className="flex items-center gap-1 ml-2">
             <button
@@ -135,14 +135,14 @@ export const FlashcardFlipBox: React.FC = () => {
         <div className={`flipper w-full h-full ${isFlipped ? 'flipped' : ''}`}>
           {/* Front Face */}
           <div
-            className={`front w-full h-full rounded-2xl p-5 cosmic-glass border bg-gradient-to-br ${card.color} flex flex-col justify-between shadow-lg`}
+            className={`front w-full h-full rounded-2xl p-5 cosmic-card border bg-gradient-to-br ${card.color} flex flex-col justify-between shadow-lg`}
           >
             <div>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-white/10 text-cyan-300">
                   {card.subject} • {card.topic}
                 </span>
-                <span className="text-[11px] text-slate-400 flex items-center gap-1 group-hover:text-cyan-300 transition">
+                <span className="text-[11px] font-medium text-slate-400 flex items-center gap-1 group-hover:text-cyan-300 transition">
                   <RotateCw className="w-3 h-3 group-hover:rotate-180 transition duration-500" />
                   Bấm để lật xem đáp án
                 </span>
@@ -155,7 +155,7 @@ export const FlashcardFlipBox: React.FC = () => {
               </p>
             </div>
 
-            <div className="text-[11px] text-cyan-300/80 italic flex items-center gap-1">
+            <div className="text-xs font-semibold text-cyan-300 italic flex items-center gap-1">
               <span>💡 {card.frontHint}</span>
             </div>
           </div>
