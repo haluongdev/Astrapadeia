@@ -1,0 +1,68 @@
+name: Auto Deploy minhver3 to Vercel Production
+
+on:
+  push:
+    branches:
+      - minhver3
+  workflow_dispatch:
+
+concurrency:
+  group: vercel-prod-minhver3
+  cancel-in-progress: false
+
+env:
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+jobs:
+  deploy:
+    name: Build Check & Deploy to Vercel
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout minhver3
+        uses: actions/checkout@v4
+
+      - name: Verify Vercel CI Secrets
+        run: |
+          missing=""
+          [ -z "$VERCEL_TOKEN" ] && missing="$missing VERCEL_TOKEN"
+          [ -z "$VERCEL_ORG_ID" ] && missing="$missing VERCEL_ORG_ID"
+          [ -z "$VERCEL_PROJECT_ID" ] && missing="$missing VERCEL_PROJECT_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Thiếu GitHub Repository Secrets:$missing"
+            echo "Hãy thêm 3 secret này tại Settings -> Secrets and variables -> Actions của repo GitHub."
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Verify Frontend Build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Pinned Vercel CLI
+        run: npm install -g vercel@68.9.0
+
+      - name: Pull Vercel Project Settings
+        run: vercel pull --yes --environment=production
+
+      - name: Deploy Services to Vercel Production
+        id: deploy
+        run: |
+          DEPLOY_URL=$(vercel deploy --prod --yes)
+          echo "url=$DEPLOY_URL" >> "$GITHUB_OUTPUT"
+          echo "Deployed successfully to: $DEPLOY_URL"
+
+      - name: Verify Production Health
+        run: |
+          curl -fsS --retry 5 --retry-delay 5 --max-time 30 https://astrapeidia.vercel.app/api/health
+          echo ""
