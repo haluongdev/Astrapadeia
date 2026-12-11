@@ -110,7 +110,7 @@ export const ScreenNavigatorModal: React.FC<ScreenNavigatorModalProps> = ({
                   Điều Hướng 30 Màn Hình Figma Astrapeidia
                 </h3>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                  Chương trình lớp 12
+                  Chương trình THPT
                 </span>
               </div>
               <p className="text-xs text-slate-400">

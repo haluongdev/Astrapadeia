@@ -211,7 +211,10 @@ export const ComprehensiveReview: React.FC = () => {
           </div>
 
           {isLoading && (
-            <div className="text-xs text-cyan-300">Đang tải chuyên đề, câu hỏi và đề thi từ máy chủ...</div>
+            <div className="px-4 py-3 rounded-2xl cosmic-card border border-cyan-400/30 text-xs font-semibold text-cyan-300 flex items-center gap-2 shadow-sm">
+              <Sparkles className="w-3.5 h-3.5 animate-pulse shrink-0" />
+              <span>Đang tải chuyên đề, câu hỏi và đề thi từ máy chủ...</span>
+            </div>
           )}
 
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">

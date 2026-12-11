@@ -67,7 +67,7 @@ export const CosmicCountdown: React.FC<CountdownProps> = ({
                 Đếm Ngược Kỳ Thi {BRAND_CONFIG.name}
               </span>
               <span className="text-[10px] bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-500/30">
-                THPT Lớp 12 • {ACADEMIC_CONFIG.academicYear}
+                Ôn Thi THPT • {ACADEMIC_CONFIG.academicYear}
               </span>
             </div>
             <h4 className="text-base font-bold text-slate-100 font-space mt-0.5">

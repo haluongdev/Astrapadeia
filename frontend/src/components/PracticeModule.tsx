@@ -680,7 +680,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
         for (const q of sessionQuestions) {
           const ans = userAnswers[q.id];
-          const topic = q.topic || 'Chuyên đề lớp 12';
+          const topic = q.topic || 'Chuyên đề THPT';
           if (!topicBreakdownSimple[topic]) topicBreakdownSimple[topic] = { total: 0, correct: 0 };
           topicBreakdownSimple[topic].total += 1;
 
@@ -1162,7 +1162,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
             {/* 1. Subject Selector (from PostgreSQL mon_hoc) */}
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-300">1. Chọn Môn Học (Ngân hàng câu hỏi chương trình lớp 12):</label>
+              <label className="text-xs font-semibold text-slate-300">1. Chọn Môn Học (Ngân hàng câu hỏi THPT):</label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {(dbSubjects.length > 0
                   ? dbSubjects.map(s => ({ code: s.ma_mon, name: s.ten_mon }))

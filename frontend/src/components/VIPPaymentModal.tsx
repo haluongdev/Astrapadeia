@@ -166,7 +166,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
             Nâng Tầm Điểm Số Với Gói VIP Chuyên Nghiệp
           </h2>
           <p className="text-xs sm:text-sm text-slate-300">
-            Mở khóa toàn bộ ngân hàng đề THPT chương trình THPT lớp 12, Trợ lý AI Cosmos không giới hạn, và nhận ngay +1,500 Điểm Chiến Lực!
+            Mở khóa toàn bộ ngân hàng đề ôn luyện & thi thử THPT, Trợ lý AI Cosmos không giới hạn, và nhận ngay +1,500 Điểm Chiến Lực!
           </p>
 
           {/* Navigation Tabs in Modal */}

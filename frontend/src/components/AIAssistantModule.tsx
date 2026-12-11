@@ -432,10 +432,13 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
       setThinkingProgress(62);
       setThinkingStage('Astrapeidia AI đang suy luận câu trả lời...');
 
-      // 1. Ưu tiên gọi trực tiếp Fast AI LLM (Gemini API thật, không phụ thuộc PostgreSQL)
+      // 1. Ưu tiên gọi trực tiếp Fast AI LLM (Gemini API thật kèm lịch sử trò chuyện & Google Search Grounding)
       try {
         const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 7000);
+        const timer = window.setTimeout(() => controller.abort(), 16000);
+        const recentHistory = activeSession.messages
+          .slice(-6)
+          .map(m => ({ role: m.role, content: m.content }));
         try {
           const resp = await fetch(`${API_BASE_URL}/api/ai/fast-chat`, {
             method: 'POST',
@@ -446,6 +449,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
               ragContext: strictRag.contextText,
               imageBase64: currentImg?.base64 || '',
               imageMime: currentImg?.mime || 'image/jpeg',
+              history: recentHistory,
             }),
           });
           if (resp.ok) {
@@ -461,7 +465,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                 sources: strictRag.matchedTitles,
                 externalSources: Array.isArray(data.externalSources) ? data.externalSources : [],
                 sourceTier: data.sourceTier || (strictRag.matchedTitles.length > 0 ? 'internal_rag' : 'official_edu'),
-                accuracyWarning: null,
+                accuracyWarning: data.accuracyWarning || null,
               };
             }
           }
@@ -906,7 +910,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                     void handleSend();
                   }
                 }}
-                placeholder="Hỏi Astrapeidia AI bất kỳ bài tập lớp 12 nào, hoặc đính kèm ảnh / ghi âm giọng nói..."
+                placeholder="Hỏi Astrapeidia AI bất kỳ bài tập THPT nào, hoặc đính kèm ảnh / ghi âm giọng nói..."
                 className="flex-1 resize-none px-3.5 py-2.5 rounded-lg bg-[#0d132b] border border-white/15 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400 max-h-28"
               />
 

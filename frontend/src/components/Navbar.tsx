@@ -68,18 +68,36 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
-  const [showSubjectDropdown, setShowSubjectDropdown] = useState(false);
+  const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
 
   const vietjackSubjects = [
-    { id: 'toan', label: 'Toán Học 12', desc: 'Đạo hàm, Nguyên hàm, Oxyz, Xác suất' },
-    { id: 'ly', label: 'Vật Lí 12', desc: 'Vật lí nhiệt, Khí lí tưởng, Từ trường, Hạt nhân' },
-    { id: 'hoa', label: 'Hóa Học 12', desc: 'Ester-Lipid, Carbohydrate, Amine, Pin điện' },
-    { id: 'anh', label: 'Tiếng Anh 12', desc: 'Ngữ pháp, Từ vựng, Đọc hiểu & Luyện nói AI' },
-    { id: 'sinh', label: 'Sinh Học 12', desc: 'Di truyền phân tử, Quy luật, Tiến hóa' },
-    { id: 'su', label: 'Lịch Sử 12', desc: 'Thế giới, ASEAN, Cách mạng VN, Đổi mới' },
-    { id: 'dia', label: 'Địa Lí 12', desc: 'Địa lí tự nhiên, Dân cư, Kinh tế & Vùng' }
+    { id: 'toan', label: 'Toán Học', desc: 'Đạo hàm, Nguyên hàm, Oxyz, Xác suất' },
+    { id: 'ly', label: 'Vật Lí', desc: 'Vật lí nhiệt, Khí lí tưởng, Từ trường, Hạt nhân' },
+    { id: 'hoa', label: 'Hóa Học', desc: 'Ester-Lipid, Carbohydrate, Amine, Pin điện' },
+    { id: 'anh', label: 'Tiếng Anh', desc: 'Ngữ pháp, Từ vựng, Đọc hiểu & Luyện nói AI' },
+    { id: 'sinh', label: 'Sinh Học', desc: 'Di truyền phân tử, Quy luật, Tiến hóa' },
+    { id: 'su', label: 'Lịch Sử', desc: 'Thế giới, ASEAN, Cách mạng VN, Đổi mới' },
+    { id: 'dia', label: 'Địa Lí', desc: 'Địa lí tự nhiên, Dân cư, Kinh tế & Vùng' }
+  ];
+
+  const practiceMenuItems = [
+    { label: 'Tạo Bộ Đề Luyện Tập', desc: 'Tỷ lệ 70% bài giảng + 30% mở rộng đa mức độ', screen: 'practice-setup' as ScreenId },
+    { label: 'Sổ Câu Sai Tự Động', desc: 'Ôn lại toàn bộ câu đã làm sai theo từng môn', screen: 'practice-result' as ScreenId },
+    { label: 'Ôn Tập & Công Thức Cốt Lõi', desc: 'Tổng hợp lý thuyết trọng tâm các môn THPT', screen: 'review-progress' as ScreenId, params: { tab: 'review' } }
+  ];
+
+  const examMenuItems = [
+    { label: 'Kho Đề Thi Thử THPT', desc: 'Đề chuẩn cấu trúc 3 phần & đề các năm gần đây', screen: 'exam-catalog' as ScreenId },
+    { label: 'Tiến Độ & Phân Tích Điểm', desc: 'Theo dõi kết quả thi thử và mục tiêu điểm số', screen: 'review-progress' as ScreenId, params: { tab: 'progress' } }
+  ];
+
+  const progressMenuItems = [
+    { label: 'Tiến Độ Học Tập', desc: 'Radar điểm yếu, chuỗi ngày học & lộ trình cá nhân', screen: 'review-progress' as ScreenId, params: { tab: 'progress' } },
+    { label: 'Kiểm Tra Đầu Vào Lộ Trình', desc: 'Làm bài 10 câu theo môn để AI tạo & cập nhật lộ trình học', screen: 'review-progress' as ScreenId, params: { tab: 'progress', openPlacement: true } },
+    { label: 'Ôn Tập Tổng Hợp', desc: 'Sổ tay công thức cốt lõi & mốc thời gian thi THPT', screen: 'review-progress' as ScreenId, params: { tab: 'review' } },
+    { label: 'Lộ Trình Tuần VIP', desc: 'Kế hoạch học tập thích ứng theo mục tiêu điểm số', screen: 'vip-roadmap' as ScreenId }
   ];
 
   const unresolvedMistakesCount = mistakeItems.filter(m => !m.resolved).length;
@@ -256,7 +274,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     {
       id: 'notif-3',
       title: 'Trợ lý AI Cosmos cập nhật kho tri thức RAG',
-      desc: 'Đã bổ sung bộ công thức Giải tích, Vật lí và Hóa học chương trình lớp 12.',
+      desc: 'Đã bổ sung bộ công thức Giải tích, Vật lí và Hóa học chương trình THPT.',
       time: 'Hôm qua',
       unread: false,
       actionScreen: 'ai' as ScreenId
@@ -294,10 +312,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   const unreadNotificationsCount = notifications.filter(n => n.unread).length;
 
   return (
-    <header className="sticky top-0 z-30 w-full border-b border-indigo-900/30 cosmic-glass backdrop-blur-xl">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
-        {/* Left Section: Brand Logo */}
-        <div className="flex items-center gap-2 sm:gap-3">
+    <header className="sticky top-0 z-30 mx-2 sm:mx-4 xl:mx-auto max-w-7xl rounded-b-2xl rounded-t-none border-x border-b border-cyan-400/30 cosmic-glass backdrop-blur-xl shadow-xl">
+      <div className="px-3 sm:px-5 lg:px-6 h-16 flex items-center justify-between gap-4">
+        {/* Left Section: Brand Logo — tách rộng rõ ràng khỏi thanh menu */}
+        <div className="flex items-center gap-2 sm:gap-3 lg:pr-7 lg:mr-6 lg:border-r lg:border-cyan-300/20 shrink-0">
           {/* Brand Logo - Click quay về Trang chủ */}
           <button
             onClick={() => navigateTo('home')}
@@ -314,9 +332,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="font-extrabold text-xl font-space tracking-tight text-white transition">
                   ASTRAPEIDIA
                 </span>
-                <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 hidden sm:inline-block">
-                  THPT Lớp 12
-                </span>
               </div>
               <p className="text-[10px] text-slate-400 font-medium hidden md:block -mt-0.5">
                 Ôn Luyện & Thi Thử THPT
@@ -325,7 +340,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         </div>
 
-        {/* Center Section: Desktop Navigation Links */}
+        {/* Center Section: Desktop Navigation Links (Nền trùng khối cha, không viền, menu thả mượt) */}
         <nav className="hidden lg:flex items-center gap-1">
           {primaryNavItems.map(item => {
             const Icon = item.icon;
@@ -335,34 +350,33 @@ export const Navbar: React.FC<NavbarProps> = ({
               (item.id === 'practice-setup' && activeScreenId === 'practice-room') ||
               (item.id === 'exam-catalog' && (activeScreenId === 'exam-room' || activeScreenId === 'exam-result'));
 
-            // Menu thả chọn môn học kiểu VietJack cho mục Khóa Ôn Luyện (Học sinh & Khách)
-            if (item.id === 'lessons' && (currentUser.role === 'student' || currentUser.role === 'guest')) {
+            const isStudentOrGuest = currentUser.role === 'student' || currentUser.role === 'guest';
+
+            // Menu thả chọn môn học cho mục Khóa Ôn Luyện
+            if (item.id === 'lessons' && isStudentOrGuest) {
               return (
                 <div
                   key={item.id}
                   className="relative"
-                  onMouseEnter={() => setShowSubjectDropdown(true)}
-                  onMouseLeave={() => setShowSubjectDropdown(false)}
+                  onMouseEnter={() => setOpenDropdownId('lessons')}
+                  onMouseLeave={() => setOpenDropdownId(null)}
                 >
                   <button
                     type="button"
+                    data-active={isActive ? 'true' : 'false'}
                     onClick={() => navigateTo('lessons')}
-                    className={`relative px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 interactive-bounce ${
-                      isActive
-                        ? 'text-cyan-300 bg-indigo-500/25 border border-indigo-500/40 shadow-[0_0_15px_-3px_rgba(6,182,212,0.3)]'
-                        : 'text-slate-300 hover:text-white hover:bg-white/5 box-lift-subtle'
-                    }`}
+                    className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
                   >
-                    <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-cyan-400' : 'text-slate-400'}`} />
+                    <Icon className="w-3.5 h-3.5" />
                     <span>{item.label}</span>
-                    <ChevronDown className="w-3 h-3 opacity-75" />
+                    <ChevronDown className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === 'lessons' ? 'rotate-180' : ''}`} />
                   </button>
 
-                  {showSubjectDropdown && (
+                  {openDropdownId === 'lessons' && (
                     <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
-                      <div className="rounded-xl cosmic-card p-2 border border-indigo-500/40 shadow-2xl space-y-1">
-                        <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
-                          Chọn Môn Học Lớp 12
+                      <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
+                        <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
+                          Chọn Môn Học THPT
                         </div>
                         {vietjackSubjects.map(sub => (
                           <button
@@ -370,9 +384,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                             type="button"
                             onClick={() => {
                               navigateTo('lessons', { subjectId: sub.id });
-                              setShowSubjectDropdown(false);
+                              setOpenDropdownId(null);
                             }}
-                            className="astr-subject-dropdown-item w-full text-left px-2.5 py-2 rounded-lg border border-transparent transition flex flex-col"
+                            className="astr-subject-dropdown-item w-full text-left px-3 py-2 rounded-xl border border-transparent transition flex flex-col"
                           >
                             <span className="text-xs font-bold text-white">{sub.label}</span>
                             <span className="text-[11px] text-slate-400 truncate">{sub.desc}</span>
@@ -385,78 +399,230 @@ export const Navbar: React.FC<NavbarProps> = ({
               );
             }
 
+            // Menu thả cho mục Luyện Tập
+            if (item.id === 'practice-setup' && isStudentOrGuest) {
+              return (
+                <div
+                  key={item.id}
+                  className="relative"
+                  onMouseEnter={() => setOpenDropdownId('practice')}
+                  onMouseLeave={() => setOpenDropdownId(null)}
+                >
+                  <button
+                    type="button"
+                    data-active={isActive ? 'true' : 'false'}
+                    onClick={() => navigateTo('practice-setup')}
+                    className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{item.label}</span>
+                    <ChevronDown className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === 'practice' ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {openDropdownId === 'practice' && (
+                    <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
+                      <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
+                        <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
+                          Luyện Tập & Củng Cố
+                        </div>
+                        {practiceMenuItems.map(entry => (
+                          <button
+                            key={entry.label}
+                            type="button"
+                            onClick={() => {
+                              const nextParams = entry.params?.openPlacement
+                                ? { ...entry.params, openPlacement: Date.now() }
+                                : entry.params;
+                              navigateTo(entry.screen, nextParams);
+                              setOpenDropdownId(null);
+                            }}
+                            className="astr-subject-dropdown-item w-full text-left px-3 py-2 rounded-xl border border-transparent transition flex flex-col"
+                          >
+                            <span className="text-xs font-bold text-white">{entry.label}</span>
+                            <span className="text-[11px] text-slate-400 truncate">{entry.desc}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            // Menu thả cho mục Thi Thử
+            if (item.id === 'exam-catalog' && isStudentOrGuest) {
+              return (
+                <div
+                  key={item.id}
+                  className="relative"
+                  onMouseEnter={() => setOpenDropdownId('exam')}
+                  onMouseLeave={() => setOpenDropdownId(null)}
+                >
+                  <button
+                    type="button"
+                    data-active={isActive ? 'true' : 'false'}
+                    onClick={() => navigateTo('exam-catalog')}
+                    className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{item.label}</span>
+                    <ChevronDown className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === 'exam' ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {openDropdownId === 'exam' && (
+                    <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
+                      <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
+                        <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
+                          Phòng Thi Thử THPT
+                        </div>
+                        {examMenuItems.map(entry => (
+                          <button
+                            key={entry.label}
+                            type="button"
+                            onClick={() => {
+                              const nextParams = entry.params?.openPlacement
+                                ? { ...entry.params, openPlacement: Date.now() }
+                                : entry.params;
+                              navigateTo(entry.screen, nextParams);
+                              setOpenDropdownId(null);
+                            }}
+                            className="astr-subject-dropdown-item w-full text-left px-3 py-2 rounded-xl border border-transparent transition flex flex-col"
+                          >
+                            <span className="text-xs font-bold text-white">{entry.label}</span>
+                            <span className="text-[11px] text-slate-400 truncate">{entry.desc}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            // Menu thả cho mục Tiến Độ Học Tập (gồm luôn Ôn Tập Tổng Hợp & Lộ Trình Tuần VIP)
+            if (item.id === 'review-progress' && isStudentOrGuest) {
+              return (
+                <div
+                  key={item.id}
+                  className="relative"
+                  onMouseEnter={() => setOpenDropdownId('progress')}
+                  onMouseLeave={() => setOpenDropdownId(null)}
+                >
+                  <button
+                    type="button"
+                    data-active={isActive || activeScreenId === 'vip-roadmap' ? 'true' : 'false'}
+                    onClick={() => navigateTo('review-progress', { tab: 'progress' })}
+                    className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{item.label}</span>
+                    <ChevronDown className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === 'progress' ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {openDropdownId === 'progress' && (
+                    <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
+                      <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
+                        <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
+                          Tiến Độ & Ôn Tập Tổng Hợp
+                        </div>
+                        {progressMenuItems.map(entry => (
+                          <button
+                            key={entry.label}
+                            type="button"
+                            onClick={() => {
+                              const nextParams = entry.params?.openPlacement
+                                ? { ...entry.params, openPlacement: Date.now() }
+                                : entry.params;
+                              navigateTo(entry.screen, nextParams);
+                              setOpenDropdownId(null);
+                            }}
+                            className="astr-subject-dropdown-item w-full text-left px-3 py-2 rounded-xl border border-transparent transition flex flex-col"
+                          >
+                            <span className="text-xs font-bold text-white">{entry.label}</span>
+                            <span className="text-[11px] text-slate-400 truncate">{entry.desc}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
             return (
               <button
                 key={item.id + (item.params?.tab || '')}
+                type="button"
+                data-active={isActive ? 'true' : 'false'}
                 onClick={() => navigateTo(item.id, item.params)}
-                className={`relative px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 interactive-bounce ${
-                  isActive
-                    ? 'text-cyan-300 bg-indigo-500/25 border border-indigo-500/40 shadow-[0_0_15px_-3px_rgba(6,182,212,0.3)]'
-                    : 'text-slate-300 hover:text-white hover:bg-white/5 box-lift-subtle'
-                }`}
+                className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
               >
-                <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-cyan-400' : 'text-slate-400'}`} />
+                <Icon className="w-3.5 h-3.5" />
                 <span>{item.label}</span>
               </button>
             );
           })}
 
           {/* Menu mở rộng (Dropdown for additional features) */}
-          <div className="relative">
+          <div
+            className="relative"
+            onMouseEnter={() => setShowMoreMenu(true)}
+            onMouseLeave={() => setShowMoreMenu(false)}
+          >
             <button
+              type="button"
               onClick={() => {
                 setShowMoreMenu(!showMoreMenu);
                 setShowNotifications(false);
                 setShowUserMenu(false);
               }}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-1 interactive-bounce"
+              className="astr-header-btn px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1"
               title="Menu mở rộng cho các chức năng khác"
             >
-              <MoreHorizontal className="w-4 h-4 text-slate-400" />
+              <MoreHorizontal className="w-4 h-4" />
               <span>Khám Phá</span>
-              <ChevronDown className="w-3 h-3 text-slate-400" />
+              <ChevronDown className={`w-3 h-3 opacity-80 transition-transform ${showMoreMenu ? 'rotate-180' : ''}`} />
             </button>
 
             {showMoreMenu && (
-              <div
-                onMouseLeave={() => setShowMoreMenu(false)}
-                className="absolute left-0 mt-2 w-72 rounded-2xl cosmic-card p-2 border border-indigo-500/40 shadow-2xl z-50 text-xs animate-fadeIn"
-              >
-                <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 border-b border-white/10 mb-1">
-                  Chức Năng Mở Rộng
-                </div>
+              <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
+                <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/40 shadow-2xl text-xs">
+                  <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 border-b border-white/10 mb-1">
+                    Chức Năng Mở Rộng
+                  </div>
 
-                <div className="space-y-1">
-                  {moreNavItems.map(item => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.id + (item.params?.tab || '')}
-                        onClick={() => {
-                          navigateTo(item.id, item.params);
-                          setShowMoreMenu(false);
-                        }}
-                        className="w-full text-left p-2 rounded-xl hover:bg-white/5 transition flex items-start gap-2.5 group"
-                      >
-                        <div className="w-7 h-7 rounded-lg bg-indigo-500/15 flex items-center justify-center text-cyan-400 shrink-0 group-hover:scale-105 transition">
-                          <Icon className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-bold text-white group-hover:text-cyan-300 transition truncate">
-                              {item.label}
-                            </span>
-                            {item.badge && (
-                              <span className="text-[9px] uppercase px-1.5 py-0.2 rounded font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                                {item.badge}
-                              </span>
-                            )}
+                  <div className="space-y-1">
+                    {moreNavItems.map(item => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.id + (item.params?.tab || '')}
+                          onClick={() => {
+                            navigateTo(item.id, item.params);
+                            setShowMoreMenu(false);
+                          }}
+                          className="w-full text-left p-2 rounded-xl hover:bg-white/5 transition flex items-start gap-2.5 group"
+                        >
+                          <div className="w-7 h-7 rounded-lg bg-indigo-500/15 flex items-center justify-center text-cyan-400 shrink-0 group-hover:scale-105 transition">
+                            <Icon className="w-3.5 h-3.5" />
                           </div>
-                          <p className="text-[10px] text-slate-400 truncate mt-0.5">{item.desc}</p>
-                        </div>
-                      </button>
-                    );
-                  })}
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-bold text-white group-hover:text-cyan-300 transition truncate">
+                                {item.label}
+                              </span>
+                              {item.badge && (
+                                <span className="text-[9px] uppercase px-1.5 py-0.2 rounded font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                  {item.badge}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-slate-400 truncate mt-0.5">{item.desc}</p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
@@ -471,17 +637,18 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Biểu tượng thông báo (Notification Bell) */}
           <div className="relative">
             <button
+              type="button"
               onClick={() => {
                 setShowNotifications(!showNotifications);
                 setShowMoreMenu(false);
                 setShowUserMenu(false);
               }}
-              className="p-2 rounded-xl bg-[#0e1329] border border-white/10 text-slate-300 hover:text-white hover:border-indigo-500/40 transition relative interactive-bounce"
+              className="astr-header-btn p-2 rounded-xl transition relative"
               title="Thông báo học tập & đề thi mới"
             >
-              <Bell className="w-4 h-4 text-slate-300" />
+              <Bell className="w-4 h-4" />
               {unreadNotificationsCount > 0 && (
-                <span className="w-2 h-2 rounded-full bg-cyan-500 absolute top-1.5 right-1.5" />
+                <span className="w-2 h-2 rounded-full bg-cyan-400 absolute top-1.5 right-1.5" />
               )}
             </button>
 

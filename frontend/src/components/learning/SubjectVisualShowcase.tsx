@@ -19,12 +19,29 @@ const LITERARY_MASTERS = [
 ];
 
 const HISTORY_MILESTONES = [
-  { year: '1789', title: 'Cách mạng Tư sản Pháp', region: 'Cách mạng lớn Thế giới' },
-  { year: '1917', title: 'Cách mạng Tháng Mười Nga', region: 'Cách mạng lớn Thế giới' },
-  { year: '1945', title: 'Cách mạng Tháng Tám thành công (2/9/1945)', region: 'Mốc trọng đại Việt Nam' },
-  { year: '1954', title: 'Chiến thắng lịch sử Điện Biên Phủ', region: 'Mốc trọng đại Việt Nam' },
-  { year: '1975', title: 'Đại thắng Mùa Xuân, thống nhất đất nước', region: 'Mốc trọng đại Việt Nam' },
-  { year: '1986', title: 'Đại hội VI mở đầu công cuộc Đổi mới', region: 'Mốc trọng đại Việt Nam' },
+  { year: '5-6-1911', title: 'Nguyễn Tất Thành ra đi tìm đường cứu nước', region: 'Mở đầu hành trình cứu nước' },
+  { year: '6-1919', title: 'Gửi bản yêu sách đến Hội nghị Véc-xai', region: 'Phong trào dân tộc dân chủ (1919–1930)' },
+  { year: '1919', title: 'Chấn hưng nội hóa, bài trừ ngoại hóa (phong trào của giai cấp tư sản)', region: 'Phong trào tư sản dân tộc' },
+  { year: '1920', title: 'Công hội đỏ', region: 'Phong trào công nhân' },
+  { year: '7-1920', title: 'Đọc "Sơ thảo lần thứ nhất..." của V.I. Lê-nin', region: 'Bước ngoặt tư tưởng cứu nước' },
+  { year: '12-1920', title: 'Nguyễn Ái Quốc gia nhập Quốc tế Cộng sản & sáng lập Đảng Cộng sản Pháp', region: 'Đại hội Tua (Pháp)' },
+  { year: '1921', title: 'Hội Liên hiệp thuộc địa ở Pa-ri (cơ quan ngôn luận: báo "Người cùng khổ")', region: 'Hoạt động tại Pháp' },
+  { year: '1921–1923', title: 'Báo "Nhân đạo", "Đời sống công nhân"...', region: 'Báo chí cách mạng tại Pháp' },
+  { year: '1923', title: 'Chống độc quyền cảng Sài Gòn và xuất khẩu lúa gạo Nam Kì (giai cấp tư sản)', region: 'Phong trào tư sản Nam Kì' },
+  { year: '1923–1924', title: 'Báo "Sự thật", "Tạp chí Thư tín Quốc tế"', region: 'Hoạt động tại Liên Xô' },
+  { year: '11-11-1924', title: 'Nguyễn Ái Quốc đến Quảng Châu đào tạo cán bộ, xây dựng tổ chức và truyền bá lí luận cách mạng vào Việt Nam', region: 'Hoạt động tại Quảng Châu' },
+  { year: '2-1925', title: 'Cộng sản đoàn', region: 'Tổ chức tiền thân' },
+  { year: '6-1925', title: 'Hội Việt Nam Cách mạng Thanh niên', region: 'Chuẩn bị tổ chức & cán bộ' },
+  { year: '21-6-1925', title: 'Báo "Thanh niên"', region: 'Báo chí cách mạng Việt Nam' },
+  { year: '8-1925', title: 'Công nhân Ba Son đấu tranh → bước tiến mới của phong trào công nhân', region: 'Chuyển sang đấu tranh tự giác' },
+  { year: '1925', title: '"Bản án chế độ thực dân Pháp"', region: 'Tác phẩm tố cáo thực dân' },
+  { year: '1926–1927', title: 'Các cuộc bãi công của công nhân', region: 'Phong trào công nhân phát triển' },
+  { year: '1927', title: '"Đường Kách mệnh"', region: 'Chuẩn bị về tư tưởng, chính trị' },
+  { year: '25-12-1927', title: 'Việt Nam Quốc dân Đảng', region: 'Khuynh hướng dân chủ tư sản' },
+  { year: 'Cuối 1928', title: 'Phong trào "Vô sản hóa"', region: 'Đưa lí luận vào phong trào công nhân' },
+  { year: '2-1929', title: 'Ám sát trùm mộ phu Ba-danh (Hà Nội)', region: 'Hoạt động Việt Nam Quốc dân Đảng' },
+  { year: '3-1929', title: 'Chi bộ Cộng sản đầu tiên ở Bắc Kì', region: 'Số 5D Hàm Long (Hà Nội)' },
+  { year: '17-6-1929', title: 'Đông Dương Cộng sản Đảng', region: 'Tổ chức cộng sản đầu tiên' },
 ];
 
 interface ElementSpec {
@@ -48,11 +65,14 @@ export const SubjectVisualShowcase: React.FC<SubjectVisualShowcaseProps> = ({
   subjectName,
 }) => {
   const [activeAuthorIdx, setActiveAuthorIdx] = useState(0);
-  const [activeMilestoneIdx, setActiveMilestoneIdx] = useState(2);
+  const [activeMilestoneIdx, setActiveMilestoneIdx] = useState(0);
   const [activeElementIdx, setActiveElementIdx] = useState(0);
 
-  // Góc xoay 360° 3D dùng chung cho tất cả mô hình trong khung trực quan
+  // Góc xoay 360° 3D + 6 bậc tự do (6D: X, Y, Roll Z, Zoom chiều sâu, Parallax X/Y)
   const [rot, setRot] = useState({ x: -16, y: 24 });
+  const [rollZ, setRollZ] = useState(0);
+  const [zoom6D, setZoom6D] = useState(1);
+  const [parallax, setParallax] = useState({ px: 0, py: 0 });
   const dragRef = useRef<{ active: boolean; sx: number; sy: number; rx: number; ry: number }>({
     active: false,
     sx: 0,
@@ -67,6 +87,10 @@ export const SubjectVisualShowcase: React.FC<SubjectVisualShowcaseProps> = ({
     dragRef.current = { active: true, sx: e.clientX, sy: e.clientY, rx: rot.x, ry: rot.y };
   };
   const onPointerMove = (e: React.PointerEvent) => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 14;
+    const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 10;
+    setParallax({ px: nx, py: ny });
     if (!dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.sx;
     const dy = e.clientY - dragRef.current.sy;
@@ -78,10 +102,26 @@ export const SubjectVisualShowcase: React.FC<SubjectVisualShowcaseProps> = ({
   const onPointerUp = () => {
     dragRef.current.active = false;
   };
+  const onWheel6D = (e: React.WheelEvent) => {
+    if (subjectId !== 'dia') return;
+    e.preventDefault();
+    setZoom6D(prev => Math.max(0.75, Math.min(1.45, Number((prev - e.deltaY * 0.001).toFixed(2)))));
+  };
 
-  const resetView = () => setRot({ x: -16, y: 24 });
+  const resetView = () => {
+    setRot({ x: -16, y: 24 });
+    setRollZ(0);
+    setZoom6D(1);
+    setParallax({ px: 0, py: 0 });
+  };
   const elem = CHEM_ELEMENTS[activeElementIdx];
   const globeLon = (((106 - rot.y) % 360) + 360) % 360;
+
+  if (!['toan', 'ly', 'hoa', 'sinh', 'dia', 'su', 'van', 'anh'].includes(subjectId)) {
+    return null;
+  }
+
+  const isFlatVisual = subjectId === 'dia' || subjectId === 'anh' || subjectId === 'su';
 
   return (
     <div className="rounded-xl cosmic-card border border-indigo-500/25 p-4 overflow-hidden">
@@ -91,17 +131,19 @@ export const SubjectVisualShowcase: React.FC<SubjectVisualShowcaseProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-[11px] font-bold text-cyan-300">
               <Sparkles className="w-3 h-3" />
-              <span>Mô hình 3D xoay 360° • {subjectName || 'Lớp 12'}</span>
+              <span>{isFlatVisual ? `Hình ảnh trực quan • ${subjectName || 'THPT'}` : `Mô hình 3D xoay 360° • ${subjectName || 'THPT'}`}</span>
             </div>
-            <button
-              type="button"
-              onClick={resetView}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] text-cyan-300"
-              title="Đặt lại góc nhìn 3D"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Đặt lại</span>
-            </button>
+            {!isFlatVisual && (
+              <button
+                type="button"
+                onClick={resetView}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] text-cyan-300"
+                title="Đặt lại góc nhìn 3D"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Đặt lại</span>
+              </button>
+            )}
           </div>
 
           {subjectId === 'toan' && (
@@ -172,10 +214,10 @@ export const SubjectVisualShowcase: React.FC<SubjectVisualShowcaseProps> = ({
             <>
               <h3 className="text-base font-bold text-white flex items-center gap-1.5">
                 <Globe className="w-4 h-4 text-sky-400" />
-                <span>Quả Địa Cầu 3D Xoay 360° & Bản Đồ Việt Nam</span>
+                <span>Quả Địa Cầu & Bản Đồ Việt Nam</span>
               </h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Kéo xoay quả địa cầu 3D (kinh tuyến <strong className="text-cyan-300">{Math.round(globeLon)}°Đ</strong>). Bản đồ Việt Nam thể hiện toàn vẹn lãnh thổ đất liền hình chữ S cùng hai quần đảo <strong className="text-amber-300">Hoàng Sa</strong> và <strong className="text-amber-300">Trường Sa</strong>.
+                Minh họa trực quan Trái Đất cùng bản đồ Việt Nam toàn vẹn lãnh thổ đất liền hình chữ S và hai quần đảo <strong className="text-amber-300">Hoàng Sa</strong>, <strong className="text-amber-300">Trường Sa</strong>.
               </p>
             </>
           )}
@@ -184,10 +226,10 @@ export const SubjectVisualShowcase: React.FC<SubjectVisualShowcaseProps> = ({
             <>
               <h3 className="text-base font-bold text-white flex items-center gap-1.5">
                 <History className="w-4 h-4 text-amber-400" />
-                <span>Mốc Lịch Sử Việt Nam & Cách Mạng Lớn Thế Giới</span>
+                <span>Hệ Thống Mốc Lịch Sử Việt Nam (1911 – 1929)</span>
               </h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Chọn từng mốc lịch sử trọng đại của Việt Nam (1945, 1954, 1975, 1986) và các cuộc cách mạng lớn của thế giới (1789, 1917).
+                Phong trào dân tộc dân chủ ở Việt Nam (1919–1930) với đầy đủ 23 mốc thời gian & từ khóa trọng tâm từ sự kiện 5-6-1911 đến 17-6-1929.
               </p>
             </>
           )}
@@ -211,30 +253,32 @@ export const SubjectVisualShowcase: React.FC<SubjectVisualShowcaseProps> = ({
                 <span>Hội Nhập Toàn Cầu — Tiếng Anh THPT</span>
               </h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Kết nối tri thức toàn cầu qua chương trình Tiếng Anh lớp 12 với hệ thống bài giảng video, ngữ pháp, từ vựng và bài tập sát đề thi.
+                Kết nối tri thức toàn cầu qua chương trình Tiếng Anh THPT với hệ thống bài giảng video, ngữ pháp, từ vựng và bài tập sát đề thi.
               </p>
             </>
           )}
         </div>
 
-        {/* Cột phải: Sân khấu 3D xoay 360° nhiều lớp kính tinh tế */}
+        {/* Cột phải: Sân khấu 3D xoay 360° (riêng Địa Lí & Tiếng Anh hiển thị ảnh phẳng trực quan) */}
         <div
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          className="md:col-span-7 h-52 rounded-xl border border-indigo-400/25 relative overflow-hidden flex items-center justify-center p-3 select-none cursor-grab active:cursor-grabbing touch-none"
+          onPointerDown={isFlatVisual ? undefined : onPointerDown}
+          onPointerMove={isFlatVisual ? undefined : onPointerMove}
+          onPointerUp={isFlatVisual ? undefined : onPointerUp}
+          onPointerCancel={isFlatVisual ? undefined : onPointerUp}
+          className={`astr-3d-stage md:col-span-7 h-52 rounded-xl border border-indigo-400/25 relative overflow-hidden flex items-center justify-center p-3 select-none ${
+            isFlatVisual ? '' : 'cursor-grab active:cursor-grabbing touch-none'
+          }`}
           style={{
-            background:
-              'radial-gradient(circle at 20% 20%, rgba(56,189,248,0.16), transparent 48%), radial-gradient(circle at 82% 80%, rgba(168,85,247,0.18), transparent 52%), linear-gradient(145deg, #070d22, #0d1636)',
-            perspective: '760px',
+            perspective: isFlatVisual ? undefined : '760px',
           }}
         >
-          {/* Nhãn tương tác 360° */}
-          <div className="absolute top-2 right-2.5 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/65 border border-white/15 text-[10px] text-cyan-200 pointer-events-none">
-            <Move3d className="w-3 h-3 text-cyan-400" />
-            <span>Kéo xoay 360°</span>
-          </div>
+          {/* Nhãn tương tác 360° (ẩn ở chế độ phẳng của Địa Lí & Tiếng Anh) */}
+          {!isFlatVisual && (
+            <div className="astr-3d-badge absolute top-2 right-2.5 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/65 border border-white/15 text-[10px] text-cyan-200 pointer-events-none">
+              <Move3d className="w-3 h-3 text-cyan-400" />
+              <span>Kéo xoay 360°</span>
+            </div>
+          )}
 
           {/* TOÁN: Khối lập phương đa lớp 3D + Hệ trục Oxyz */}
           {subjectId === 'toan' && (
@@ -401,99 +445,52 @@ export const SubjectVisualShowcase: React.FC<SubjectVisualShowcaseProps> = ({
             </div>
           )}
 
-          {/* ĐỊA LÍ: Quả địa cầu 3D xoay 360° thực tế + Bản đồ Việt Nam chuẩn chủ quyền */}
-          {subjectId === 'dia' && (
-            <div className="flex items-center justify-around w-full h-full gap-3">
-              <div
-                className="relative w-32 h-32 rounded-full border border-sky-300/60 shadow-2xl shadow-sky-500/30 overflow-hidden shrink-0"
-                style={{
-                  background: 'radial-gradient(circle at 30% 28%, #7dd3fc 0%, #0284c7 42%, #0c1d4a 100%)',
-                }}
-              >
-                <svg viewBox="0 0 120 120" className="w-full h-full">
-                  <ellipse cx="60" cy="60" rx="58" ry="18" fill="none" stroke="#bae6fd" strokeOpacity="0.32" strokeWidth="0.9" />
-                  <ellipse cx="60" cy="36" rx="48" ry="12" fill="none" stroke="#bae6fd" strokeOpacity="0.24" strokeWidth="0.8" />
-                  <ellipse cx="60" cy="84" rx="48" ry="12" fill="none" stroke="#bae6fd" strokeOpacity="0.24" strokeWidth="0.8" />
-                  {[-60, -30, 0, 30, 60].map((offset) => {
-                    const rad = (((globeLon + offset) % 180) - 90) * (Math.PI / 180);
-                    const rx = Math.max(4, Math.abs(Math.sin(rad)) * 56);
-                    return (
-                      <ellipse key={offset} cx="60" cy="60" rx={rx} ry="58" fill="none" stroke="#bae6fd" strokeOpacity="0.28" strokeWidth="0.8" />
-                    );
-                  })}
-                  <g transform={`translate(${((106 - globeLon) * 0.45) % 90}, ${Math.max(-14, Math.min(14, rot.x * 0.25))})`}>
-                    <path d="M 38 26 Q 58 18 76 34 Q 84 52 70 64 Q 52 60 44 46 Z" fill="#10b981" fillOpacity="0.78" />
-                    <path d="M 74 72 Q 92 74 96 90 Q 82 98 72 88 Z" fill="#10b981" fillOpacity="0.65" />
-                    <circle cx="66" cy="54" r="3.2" fill="#fde047" stroke="#ef4444" strokeWidth="1" />
-                  </g>
-                </svg>
-              </div>
-
-              <svg viewBox="0 0 250 155" className="h-40 w-64" role="img" aria-label="Bản đồ Việt Nam toàn vẹn chủ quyền Hoàng Sa và Trường Sa">
-                <defs>
-                  <linearGradient id="vnSeaGrad3" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#082f49" />
-                    <stop offset="100%" stopColor="#0c1938" />
-                  </linearGradient>
-                  <linearGradient id="vnLandGrad3" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#34d399" />
-                    <stop offset="55%" stopColor="#10b981" />
-                    <stop offset="100%" stopColor="#059669" />
-                  </linearGradient>
-                </defs>
-                <rect x="1" y="1" width="248" height="153" rx="10" fill="url(#vnSeaGrad3)" stroke="#38bdf8" strokeOpacity="0.35" />
-                <path
-                  d="M 76 12 C 88 10, 102 16, 104 24 C 102 32, 92 36, 90 44 C 94 54, 106 62, 112 76 C 117 88, 115 104, 104 116 C 95 126, 84 138, 76 142 C 70 138, 71 128, 79 120 C 88 112, 96 100, 96 86 C 95 72, 84 62, 76 50 C 70 40, 62 32, 62 22 C 64 16, 70 13, 76 12 Z"
-                  fill="url(#vnLandGrad3)"
-                  stroke="#a7f3d0"
-                  strokeWidth="1.5"
+          {/* TIẾNG ANH: Hiển thị ảnh trực quan sắc nét (không chế độ 3D) */}
+          {subjectId === 'anh' && (
+            <div className="w-full h-full flex items-center justify-center">
+              <div className="w-full h-44 rounded-xl overflow-hidden border border-cyan-300/45 shadow-lg bg-white">
+                <img
+                  src="/english-showcase.jpg"
+                  alt="Minh họa Tiếng Anh THPT"
+                  draggable={false}
+                  className="w-full h-full object-cover"
                 />
-                <circle cx="84" cy="27" r="3.4" fill="#dc2626" stroke="#fde047" strokeWidth="1.1" />
-                <text x="12" y="29" fill="#f8fafc" fontSize="8.5" fontWeight="bold">★ Hà Nội</text>
-                <circle cx="96" cy="116" r="2.5" fill="#fde047" />
-                <text x="12" y="114" fill="#e2e8f0" fontSize="7.5">TP.HCM</text>
-                <circle cx="107" cy="34" r="1.8" fill="#6ee7b7" />
-                <circle cx="67" cy="128" r="2.6" fill="#34d399" stroke="#a7f3d0" strokeWidth="0.7" />
-                <text x="16" y="133" fill="#a7f3d0" fontSize="7.5">Phú Quốc</text>
-                <circle cx="98" cy="136" r="2.1" fill="#34d399" />
-                <text x="103" y="140" fill="#a7f3d0" fontSize="7">Côn Đảo</text>
-                <g>
-                  <circle cx="166" cy="66" r="14" fill="rgba(251,191,36,0.12)" stroke="#fbbf24" strokeOpacity="0.45" strokeDasharray="3 2" />
-                  <circle cx="164" cy="64" r="2.8" fill="#fbbf24" />
-                  <circle cx="172" cy="68" r="2.2" fill="#fbbf24" />
-                  <circle cx="160" cy="71" r="2" fill="#fbbf24" />
-                  <text x="137" y="48" fill="#fde047" fontSize="8.5" fontWeight="bold">★ QĐ. Hoàng Sa</text>
-                  <text x="145" y="88" fill="#cbd5e1" fontSize="7">(TP. Đà Nẵng)</text>
-                </g>
-                <g>
-                  <circle cx="192" cy="118" r="16" fill="rgba(251,191,36,0.12)" stroke="#fbbf24" strokeOpacity="0.45" strokeDasharray="3 2" />
-                  <circle cx="190" cy="114" r="2.8" fill="#fbbf24" />
-                  <circle cx="199" cy="120" r="2.3" fill="#fbbf24" />
-                  <circle cx="184" cy="124" r="2.2" fill="#fbbf24" />
-                  <text x="158" y="99" fill="#fde047" fontSize="8.5" fontWeight="bold">★ QĐ. Trường Sa</text>
-                  <text x="164" y="142" fill="#cbd5e1" fontSize="7">(Tỉnh Khánh Hòa)</text>
-                </g>
-                <text x="14" y="14" fill="#7dd3fc" fontSize="8" fontWeight="bold">VIỆT NAM</text>
-              </svg>
+              </div>
             </div>
           )}
 
-          {/* LỊCH SỬ: Dòng thời gian 3D */}
+          {/* ĐỊA LÍ: Hiển thị phẳng sắc nét Quả địa cầu (tròn to, không viền) & Bản đồ Việt Nam */}
+          {subjectId === 'dia' && (
+            <div className="flex items-center justify-around w-full h-full gap-4 px-2">
+              <div className="w-44 h-44 rounded-full overflow-hidden shrink-0">
+                <img
+                  src="/geo-earth-globe.png"
+                  alt="Quả địa cầu Trái Đất"
+                  draggable={false}
+                  className="w-full h-full object-cover scale-[1.48]"
+                />
+              </div>
+              <div className="h-44 w-44 sm:w-48 rounded-xl overflow-hidden border border-amber-300/45 shadow-lg bg-white shrink-0">
+                <img
+                  src="/geo-vietnam-map.jpg"
+                  alt="Bản đồ Việt Nam toàn vẹn chủ quyền Hoàng Sa và Trường Sa"
+                  draggable={false}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* LỊCH SỬ: Dòng thời gian phẳng đầy đủ 23 mốc 1911–1929 (không xoay 3D) */}
           {subjectId === 'su' && (
-            <div
-              className="w-full h-full flex flex-col justify-between py-1"
-              style={{
-                transform: `rotateX(${rot.x * 0.22}deg) rotateY(${rot.y * 0.22}deg)`,
-                transition: 'transform 0.08s linear',
-              }}
-            >
-              <div className="flex items-center justify-between gap-1 overflow-x-auto pb-1 pr-20">
+            <div className="w-full h-full flex flex-col justify-between py-1 gap-1.5">
+              <div className="flex items-center gap-1 overflow-x-auto pb-1">
                 {HISTORY_MILESTONES.map((m, idx) => (
                   <button
-                    key={m.year}
+                    key={`${m.year}-${idx}`}
                     type="button"
                     onClick={() => setActiveMilestoneIdx(idx)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition shrink-0 ${
+                    className={`px-2 py-1 rounded-lg text-[11px] font-mono font-bold border transition shrink-0 ${
                       activeMilestoneIdx === idx
                         ? 'bg-amber-500/25 border-amber-400 text-amber-200'
                         : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
@@ -503,20 +500,39 @@ export const SubjectVisualShowcase: React.FC<SubjectVisualShowcaseProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="p-3 rounded-lg bg-[#0d1530]/90 border border-amber-500/35 space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-bold text-amber-300">Năm {HISTORY_MILESTONES[activeMilestoneIdx].year}</span>
-                  <span className="text-cyan-300 font-semibold">{HISTORY_MILESTONES[activeMilestoneIdx].region}</span>
+              <div className="p-2.5 rounded-lg bg-[#0d1530]/90 border border-amber-500/35 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-amber-300">Mốc {HISTORY_MILESTONES[activeMilestoneIdx].year}</span>
+                  <span className="text-cyan-300 font-semibold truncate">{HISTORY_MILESTONES[activeMilestoneIdx].region}</span>
                 </div>
-                <div className="text-xs sm:text-sm font-bold text-white">
+                <div className="text-xs font-bold text-white leading-snug line-clamp-2">
                   {HISTORY_MILESTONES[activeMilestoneIdx].title}
                 </div>
               </div>
-              <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-amber-400 to-cyan-400 transition-all duration-300"
-                  style={{ width: `${((activeMilestoneIdx + 1) / HISTORY_MILESTONES.length) * 100}%` }}
-                />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveMilestoneIdx(i => (i > 0 ? i - 1 : HISTORY_MILESTONES.length - 1))}
+                  className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] font-bold text-slate-200 hover:bg-white/10 shrink-0"
+                >
+                  ‹ Trước
+                </button>
+                <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-400 to-cyan-400 transition-all duration-300"
+                    style={{ width: `${((activeMilestoneIdx + 1) / HISTORY_MILESTONES.length) * 100}%` }}
+                  />
+                </div>
+                <span className="text-[10px] font-mono font-bold text-slate-300 shrink-0">
+                  {activeMilestoneIdx + 1}/{HISTORY_MILESTONES.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveMilestoneIdx(i => (i < HISTORY_MILESTONES.length - 1 ? i + 1 : 0))}
+                  className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] font-bold text-slate-200 hover:bg-white/10 shrink-0"
+                >
+                  Sau ›
+                </button>
               </div>
             </div>
           )}
@@ -563,30 +579,6 @@ export const SubjectVisualShowcase: React.FC<SubjectVisualShowcaseProps> = ({
                   </div>
                 </div>
               </div>
-            </div>
-          )}
-
-          {/* TIẾNG ANH: Hội nhập toàn cầu 3D xoay 360° */}
-          {!['toan', 'ly', 'hoa', 'sinh', 'dia', 'su', 'van'].includes(subjectId) && (
-            <div
-              className="w-full h-full flex items-center justify-center"
-              style={{
-                transformStyle: 'preserve-3d',
-                transform: `rotateX(${rot.x * 0.65}deg) rotateY(${rot.y * 0.65}deg)`,
-                transition: 'transform 0.06s linear',
-              }}
-            >
-              <svg viewBox="0 0 320 145" className="w-full h-full max-w-[320px]" role="img" aria-label="Hội nhập toàn cầu Tiếng Anh">
-                <circle cx="160" cy="70" r="46" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" strokeWidth="1.6" />
-                <ellipse cx="160" cy="70" rx="46" ry="18" fill="none" stroke="#818cf8" strokeWidth="1.2" />
-                <ellipse cx="160" cy="70" rx="18" ry="46" fill="none" stroke="#818cf8" strokeWidth="1.2" />
-                <path d="M 42 96 Q 160 12 278 96" fill="none" stroke="#34d399" strokeWidth="1.5" strokeDasharray="4 3" />
-                <circle cx="52" cy="90" r="4.2" fill="#fbbf24" />
-                <circle cx="160" cy="24" r="4.2" fill="#38bdf8" />
-                <circle cx="268" cy="90" r="4.2" fill="#34d399" />
-                <text x="115" y="74" fill="#f8fafc" fontSize="11" fontWeight="bold">GLOBAL ENGLISH</text>
-                <text x="88" y="136" fill="#cbd5e1" fontSize="9.5">Hội nhập tri thức & Ngôn ngữ quốc tế</text>
-              </svg>
             </div>
           )}
         </div>

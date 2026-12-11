@@ -114,7 +114,7 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
             Tạo Tài Khoản Mới
           </h2>
           <p className="text-xs text-slate-400">
-            Bắt đầu hành trình chinh phục kỳ thi tốt nghiệp THPT chương trình lớp 12
+            Bắt đầu hành trình chinh phục kỳ thi THPT cùng Astrapeidia
           </p>
         </div>
 

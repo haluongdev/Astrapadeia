@@ -886,7 +886,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 
         for (const q of examQuestions) {
           const ans = userAnswers[q.id];
-          const topic = q.topic || activeExam?.ten_mon || 'Chuyên đề lớp 12';
+          const topic = q.topic || activeExam?.ten_mon || 'Chuyên đề THPT';
           if (!topicBreakdownSimple[topic]) topicBreakdownSimple[topic] = { total: 0, correct: 0 };
           topicBreakdownSimple[topic].total += 1;
 

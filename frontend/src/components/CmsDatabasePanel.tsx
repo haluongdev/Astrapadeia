@@ -42,7 +42,7 @@ export const CmsDatabasePanel:React.FC<{initialTab?:string}>=({initialTab})=>{
     catch(e){setNotice('Không thể xóa: '+String(e));}
     finally{setBusy(false);}
   };
-  return <section className="mb-5 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-4 text-slate-100">
+  return <section className="mb-5 rounded-2xl cosmic-card border border-emerald-500/40 p-4 text-slate-100">
     <h3 className="font-bold text-emerald-300">CMS PostgreSQL — QTND / QTV (dữ liệu thật)</h3>
     <p className="text-xs text-slate-300 my-2">Các thao tác trong khung này được xác thực bằng cookie, kiểm tra quyền CMS tại backend và ghi audit. Trình soạn thảo mẫu phía dưới vẫn là dữ liệu frontend cũ; chưa được đồng bộ tự động.</p>
     <div className="flex flex-wrap gap-2 my-3">

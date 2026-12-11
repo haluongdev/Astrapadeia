@@ -307,7 +307,7 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
           </button>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs text-cyan-400 font-semibold">
-              <span>{subject?.name || 'Lớp 12'}</span>
+              <span>{subject?.name || 'THPT'}</span>
               <span>•</span>
               <span className="truncate text-white font-bold">{lesson.title}</span>
               <InfoTooltip
@@ -376,46 +376,44 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Bố cục chính 2 nửa màn hình cân đối: Trái 50% (Video vừa khung nhìn không phải cuộn + Bài tập/Bình luận) | Phải 50% (Trọng tâm / Ghi chú / Mục lục) */}
-      <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
-        {/* CỘT TRÁI (6/12 = 1 nửa màn hình): Video vừa khít khung nhìn + Bài tập không ô cuộn ở dưới */}
-        <div className="lg:col-span-6 flex flex-col gap-3">
-          {/* Khung Video bài giảng 1 nửa màn hình, có hào quang Ambient viền quanh khung video */}
-          <div className="relative rounded-xl cosmic-card border border-white/15 shrink-0 shadow-2xl">
-            {ambientEnabled && (
-              <div
-                aria-hidden="true"
-                className="astr-video-halo pointer-events-none absolute -inset-3 -z-10 rounded-2xl"
-                style={{
-                  backgroundImage: ambientThumbUrl ? `url(${ambientThumbUrl})` : undefined,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center',
-                  filter: `blur(${Math.max(20, Math.round(ambientBlur * 0.65))}px) saturate(155%)`,
-                  transition: `opacity ${ambientFadeSec}s ease, filter ${ambientFadeSec}s ease`,
-                }}
-              />
+      {/* HÀNG TRÊN (chiếm trọn chiều dọc màn hình trừ Header): Trái 60% Video lớn | Phải 40% Khung cuộn gọn (Trọng tâm / Ghi chú / Mục lục) */}
+      <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-3.5 items-stretch lg:h-[calc(100dvh-7.75rem)] lg:min-h-[540px]">
+        {/* CỘT TRÁI (60% chiều ngang, kéo đầy chiều dọc tới cuối màn hình): Video bài giảng */}
+        <div className="relative rounded-2xl cosmic-card border border-white/15 shadow-2xl flex flex-col h-full min-h-[340px]">
+          {ambientEnabled && (
+            <div
+              aria-hidden="true"
+              className="astr-video-halo pointer-events-none absolute -inset-3 -z-10 rounded-2xl"
+              style={{
+                backgroundImage: ambientThumbUrl ? `url(${ambientThumbUrl})` : undefined,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+                filter: `blur(${Math.max(20, Math.round(ambientBlur * 0.65))}px) saturate(155%)`,
+                transition: `opacity ${ambientFadeSec}s ease, filter ${ambientFadeSec}s ease`,
+              }}
+            />
+          )}
+          <div className="flex-1 min-h-0 rounded-t-2xl overflow-hidden bg-black">
+            {embedVideoUrl ? (
+              <div className="w-full h-full aspect-video lg:aspect-auto bg-black">
+                <iframe
+                  src={embedVideoUrl}
+                  title={lesson.videoTitle || lesson.title}
+                  className="w-full h-full"
+                  loading="lazy"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              </div>
+            ) : (
+              <div className="w-full h-full aspect-video lg:aspect-auto flex items-center justify-center bg-[#090d20] text-slate-400 text-xs">
+                Bài học này đang cập nhật video bài giảng.
+              </div>
             )}
-            <div className="rounded-t-xl overflow-hidden">
-              {embedVideoUrl ? (
-                <div className="aspect-video w-full max-h-[54dvh] bg-black">
-                  <iframe
-                    src={embedVideoUrl}
-                    title={lesson.videoTitle || lesson.title}
-                    className="w-full h-full"
-                    loading="lazy"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                </div>
-              ) : (
-                <div className="aspect-video w-full max-h-[40dvh] flex items-center justify-center bg-[#090d20] text-slate-400 text-xs">
-                  Bài học này đang cập nhật video bài giảng.
-                </div>
-              )}
-            </div>
-            <div className="relative px-3.5 py-2 flex items-center justify-between gap-2 text-xs bg-[#090d20] border-t border-white/10 rounded-b-xl">
+          </div>
+          <div className="relative px-3.5 py-2 flex items-center justify-between gap-2 text-xs bg-[#090d20] border-t border-white/10 rounded-b-2xl shrink-0">
               <span className="text-slate-300 truncate">
-                Nguồn bài giảng: <strong className="text-white">{lesson.videoChannel || 'Kho bài giảng lớp 12'}</strong>
+                Nguồn bài giảng: <strong className="text-white">{lesson.videoChannel || 'Kho bài giảng THPT'}</strong>
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
@@ -531,11 +529,185 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
                   </div>
                 </div>
               )}
-            </div>
+          </div>
+        </div>
+
+        {/* CỘT PHẢI (40% chiều ngang, 1 ô cuộn gọn bằng đúng chiều cao video): Kiến thức trọng tâm | Ghi chú | Mục lục */}
+        <aside className="rounded-2xl cosmic-card border border-white/10 flex flex-col h-[520px] lg:h-full min-h-0 overflow-hidden">
+          <div className="grid grid-cols-3 border-b border-white/10 bg-[#090d20] shrink-0">
+            <button
+              type="button"
+              onClick={() => setRightTab('keypoints')}
+              className={`py-2.5 px-2 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${
+                rightTab === 'keypoints'
+                  ? 'border-cyan-400 text-cyan-300'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Trọng tâm</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('notes')}
+              className={`py-2.5 px-2 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${
+                rightTab === 'notes'
+                  ? 'border-cyan-400 text-cyan-300'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Ghi chú</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('toc')}
+              className={`py-2.5 px-2 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${
+                rightTab === 'toc'
+                  ? 'border-cyan-400 text-cyan-300'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <ListTree className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Mục lục</span>
+            </button>
           </div>
 
-          {/* Phía dưới video: Tab Bài tập luyện tập cho bài học & Bình luận học sinh (không ô cuộn, hiển thị đầy đủ) */}
-          <div className="rounded-xl cosmic-card border border-white/10 flex flex-col">
+          {/* TASK 1: Kiến thức trọng tâm — gói gọn trong 1 ô cuộn bên trong, không tràn xuống dưới */}
+          {rightTab === 'keypoints' && (
+            <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
+              {keyPoints.map(kp => {
+                const isChecked = checkedPointIds.includes(kp.id);
+                return (
+                  <div
+                    key={kp.id}
+                    className={`p-3.5 rounded-xl border transition space-y-2.5 ${
+                      isChecked
+                        ? 'bg-emerald-950/20 border-emerald-500/35'
+                        : 'bg-[#0a0f25] border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <span className="inline-block px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">
+                          Mục {kp.order} • {CATEGORY_LABELS[kp.category] || 'Trọng tâm'}
+                        </span>
+                        <h4 className="text-sm font-bold text-white">{kp.title}</h4>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCheckedPointIds(prev =>
+                            prev.includes(kp.id) ? prev.filter(x => x !== kp.id) : [...prev, kp.id]
+                          )
+                        }
+                        className={`p-1.5 rounded-md border shrink-0 transition ${
+                          isChecked
+                            ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                            : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+                        }`}
+                        title={isChecked ? 'Đã nắm vững mục này' : 'Đánh dấu đã hiểu mục này'}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                      <RichLessonContent content={kp.content} />
+                    </div>
+
+                    {kp.formulas && kp.formulas.length > 0 && (
+                      <ul className="space-y-1.5 pt-1">
+                        {kp.formulas.map((f, idx) => (
+                          <li
+                            key={idx}
+                            className="px-2.5 py-1.5 rounded-md bg-indigo-950/50 border border-indigo-500/25 text-xs text-cyan-200"
+                          >
+                            <RichLessonContent content={f} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {/* Hình ảnh minh họa link trực tiếp từ nguồn ngoài + fallback SVG an toàn */}
+                    {kp.image && kp.image.url && (
+                      <SafeExternalImage
+                        src={kp.image.url}
+                        alt={kp.image.caption}
+                        source={kp.image.sourceName}
+                        subjectId={lesson.subjectId}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* TASK 2: Ghi chú cá nhân của học sinh */}
+          {rightTab === 'notes' && (
+            <div className="flex-1 min-h-0 flex flex-col p-3.5 gap-2.5 overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-300">Sổ ghi chú riêng cho bài học</span>
+                <button
+                  type="button"
+                  onClick={handleSaveNoteClick}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{noteSavedToast ? 'Đã lưu!' : 'Lưu ghi chú'}</span>
+                </button>
+              </div>
+              <textarea
+                value={noteDraft}
+                onChange={e => setNoteDraft(e.target.value)}
+                placeholder="Ghi lại công thức quan trọng, ví dụ hay hoặc đoạn video cần xem lại..."
+                className="flex-1 w-full resize-none p-3 rounded-lg bg-[#0a0f25] border border-white/15 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400 leading-relaxed"
+              />
+            </div>
+          )}
+
+          {/* TASK 3: Mục lục các bài giảng để chọn bài dễ dàng cạnh video */}
+          {rightTab === 'toc' && (
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+              {chapters.map(ch => {
+                const chLessons = lessonsInSubject.filter(l => l.chapterId === ch.id);
+                if (chLessons.length === 0) return null;
+                return (
+                  <div key={ch.id} className="space-y-1">
+                    <div className="text-xs font-bold text-cyan-300 px-2 py-1 bg-white/5 rounded-md">
+                      {ch.title}
+                    </div>
+                    <div className="space-y-1 pl-1">
+                      {chLessons.map(item => {
+                        const active = item.id === lesson.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => onSelectLesson(item)}
+                            className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
+                              active
+                                ? 'bg-indigo-600/30 border border-indigo-400/50 text-white font-bold'
+                                : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                            }`}
+                          >
+                            <span className="truncate">{item.title}</span>
+                            <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {/* HÀNG DƯỚI (toàn chiều ngang dưới Video & Trọng tâm): Bài tập luyện tập cho bài học & Bình luận học sinh */}
+      <div className="relative z-10 rounded-2xl cosmic-card border border-white/10 flex flex-col">
             <div className="flex items-center justify-between px-3 border-b border-white/10 bg-[#090d20] shrink-0">
               <div className="flex items-center gap-1">
                 <button
@@ -736,181 +908,6 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
               </div>
             )}
           </div>
-        </div>
-
-        {/* CỘT PHẢI (6/12 = 1 nửa màn hình): 3 Task làm việc cạnh video — Kiến thức trọng tâm | Ghi chú | Mục lục */}
-        <aside className="lg:col-span-6 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] rounded-xl cosmic-card border border-white/10 flex flex-col min-h-[380px] overflow-hidden">
-          <div className="grid grid-cols-3 border-b border-white/10 bg-[#090d20] shrink-0">
-            <button
-              type="button"
-              onClick={() => setRightTab('keypoints')}
-              className={`py-2.5 px-2 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${
-                rightTab === 'keypoints'
-                  ? 'border-cyan-400 text-cyan-300'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Trọng tâm</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setRightTab('notes')}
-              className={`py-2.5 px-2 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${
-                rightTab === 'notes'
-                  ? 'border-cyan-400 text-cyan-300'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Ghi chú</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setRightTab('toc')}
-              className={`py-2.5 px-2 text-xs font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${
-                rightTab === 'toc'
-                  ? 'border-cyan-400 text-cyan-300'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <ListTree className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Mục lục</span>
-            </button>
-          </div>
-
-          {/* TASK 1: Kiến thức trọng tâm chi tiết theo từng đầu mục + hình ảnh minh họa có nguồn */}
-          {rightTab === 'keypoints' && (
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
-              {keyPoints.map(kp => {
-                const isChecked = checkedPointIds.includes(kp.id);
-                return (
-                  <div
-                    key={kp.id}
-                    className={`p-3.5 rounded-lg border transition space-y-2.5 ${
-                      isChecked
-                        ? 'bg-emerald-950/20 border-emerald-500/35'
-                        : 'bg-[#0a0f25] border-white/10'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <span className="inline-block px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">
-                          Mục {kp.order} • {CATEGORY_LABELS[kp.category] || 'Trọng tâm'}
-                        </span>
-                        <h4 className="text-sm font-bold text-white">{kp.title}</h4>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCheckedPointIds(prev =>
-                            prev.includes(kp.id) ? prev.filter(x => x !== kp.id) : [...prev, kp.id]
-                          )
-                        }
-                        className={`p-1.5 rounded-md border shrink-0 transition ${
-                          isChecked
-                            ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
-                            : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
-                        }`}
-                        title={isChecked ? 'Đã nắm vững mục này' : 'Đánh dấu đã hiểu mục này'}
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                      <RichLessonContent content={kp.content} />
-                    </div>
-
-                    {kp.formulas && kp.formulas.length > 0 && (
-                      <ul className="space-y-1.5 pt-1">
-                        {kp.formulas.map((f, idx) => (
-                          <li
-                            key={idx}
-                            className="px-2.5 py-1.5 rounded-md bg-indigo-950/50 border border-indigo-500/25 text-xs text-cyan-200"
-                          >
-                            <RichLessonContent content={f} />
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-
-                    {/* Hình ảnh minh họa link trực tiếp từ nguồn ngoài + fallback SVG an toàn */}
-                    {kp.image && kp.image.url && (
-                      <SafeExternalImage
-                        src={kp.image.url}
-                        alt={kp.image.caption}
-                        source={kp.image.sourceName}
-                        subjectId={lesson.subjectId}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* TASK 2: Ghi chú cá nhân của học sinh */}
-          {rightTab === 'notes' && (
-            <div className="flex-1 flex flex-col p-3.5 gap-2.5 overflow-hidden">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-300">Sổ ghi chú riêng cho bài học</span>
-                <button
-                  type="button"
-                  onClick={handleSaveNoteClick}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 transition"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{noteSavedToast ? 'Đã lưu!' : 'Lưu ghi chú'}</span>
-                </button>
-              </div>
-              <textarea
-                value={noteDraft}
-                onChange={e => setNoteDraft(e.target.value)}
-                placeholder="Ghi lại công thức quan trọng, ví dụ hay hoặc đoạn video cần xem lại..."
-                className="flex-1 w-full resize-none p-3 rounded-lg bg-[#0a0f25] border border-white/15 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400 leading-relaxed"
-              />
-            </div>
-          )}
-
-          {/* TASK 3: Mục lục các bài giảng để chọn bài dễ dàng cạnh video */}
-          {rightTab === 'toc' && (
-            <div className="flex-1 overflow-y-auto p-3 space-y-3">
-              {chapters.map(ch => {
-                const chLessons = lessonsInSubject.filter(l => l.chapterId === ch.id);
-                if (chLessons.length === 0) return null;
-                return (
-                  <div key={ch.id} className="space-y-1">
-                    <div className="text-xs font-bold text-cyan-300 px-2 py-1 bg-white/5 rounded-md">
-                      {ch.title}
-                    </div>
-                    <div className="space-y-1 pl-1">
-                      {chLessons.map(item => {
-                        const active = item.id === lesson.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => onSelectLesson(item)}
-                            className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
-                              active
-                                ? 'bg-indigo-600/30 border border-indigo-400/50 text-white font-bold'
-                                : 'text-slate-300 hover:bg-white/5 hover:text-white'
-                            }`}
-                          >
-                            <span className="truncate">{item.title}</span>
-                            <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </aside>
-      </div>
     </div>
   );
 };

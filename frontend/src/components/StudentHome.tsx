@@ -69,7 +69,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const lastLesson = lessons.find(l => !completedLessonIds.includes(l.id)) || lessons[0];
 
   const heroTypingSlogans = [
-    'Hệ Thống Học Tập & Ôn Luyện Chương trình lớp 12',
+    'Hệ Thống Học Tập & Ôn Luyện THPT Toàn Diện',
     'Cấu Trúc Đề Mới 3 Phần Chuẩn Bộ GD&ĐT',
     'Trợ Lý AI Cosmos Đồng Hành 24/7',
     'Lộ Trình Cá Nhân Hóa Thích Ứng Năng Lực'
@@ -89,7 +89,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
     {
       id: 'lessons',
       title: 'Khóa Ôn Luyện',
-      description: 'Kho bài giảng THPT Lớp 12 theo chương mục và lý thuyết trọng tâm',
+      description: 'Kho bài giảng THPT theo chương mục và lý thuyết trọng tâm',
       icon: BookOpen,
       color: 'from-blue-600/20 to-indigo-600/30 border-blue-500/30 hover:border-blue-400',
       iconColor: 'text-blue-400 bg-blue-500/10'
@@ -199,7 +199,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           </div>
 
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed max-w-2xl pt-1">
-            Hệ thống học tập, ôn luyện và thi thử tốt nghiệp THPT chuẩn Chương trình THPT Lớp 12. Tích hợp cấu trúc đề thi 3 phần chuẩn Bộ GD&ĐT (Trắc nghiệm nhiều lựa chọn, Đúng/Sai 4 ý, Trả lời ngắn), ngân hàng câu hỏi phân cấp tư duy và Trợ lý AI Cosmos giải đáp tức thì theo kho tri thức sách giáo khoa.
+            Hệ thống học tập, ôn luyện và thi thử THPT toàn diện. Tích hợp cấu trúc đề thi 3 phần chuẩn Bộ GD&ĐT (Trắc nghiệm nhiều lựa chọn, Đúng/Sai 4 ý, Trả lời ngắn), ngân hàng câu hỏi phân cấp tư duy và Trợ lý AI Cosmos giải đáp tức thì theo kho tri thức sách giáo khoa.
           </p>
 
           {/* Action CTA Buttons */}
@@ -252,7 +252,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
       {/* 3. KHÁM PHÁ CHỨC NĂNG (8 Quick Access Cards - Yêu cầu 4)  */}
       {/* ========================================================= */}
       <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
+        <div className="px-5 py-3.5 rounded-2xl cosmic-card border border-indigo-400/25 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <div className="text-xs font-semibold uppercase text-cyan-400">
               Trung Tâm Điều Hướng Toàn Diện
@@ -262,7 +262,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
             </h2>
           </div>
           <p className="text-xs text-slate-400 max-w-sm">
-            Truy cập nhanh 8 module học tập và ôn thi tốt nghiệp THPT chương trình lớp 12
+            Truy cập nhanh 8 module học tập và ôn thi tốt nghiệp THPT
           </p>
         </div>
 
@@ -311,7 +311,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
       {/* 4. HÀNH TRÌNH HỌC TẬP CỦA BẠN (Yêu cầu mục 5)             */}
       {/* ========================================================= */}
       <section className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
+        <div className="px-5 py-3.5 rounded-2xl cosmic-card border border-indigo-400/25 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <div className="text-xs font-semibold uppercase text-cyan-400">
               Tiến Trình & Trải Nghiệm Học Sinh
@@ -596,7 +596,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
       {/* 5. ĐỀ XUẤT DÀNH CHO BẠN (Yêu cầu mục 6)                   */}
       {/* ========================================================= */}
       <section className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
+        <div className="px-5 py-3.5 rounded-2xl cosmic-card border border-indigo-400/25 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <div className="text-xs font-semibold uppercase text-cyan-400">
               Cá Nhân Hóa Học Tập
@@ -612,14 +612,14 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
 
         {/* 5.1 Các môn học gợi ý */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="px-4 py-2.5 rounded-2xl cosmic-card border border-indigo-400/25 flex items-center justify-between">
             <h3 className="font-bold text-sm sm:text-base text-white flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-cyan-400" />
-              <span>1. Khóa Học Trọng Tâm THPT Lớp 12</span>
+              <span>1. Khóa Học Trọng Tâm THPT</span>
             </h3>
             <button
               onClick={() => navigateTo('lessons')}
-              className="text-xs text-cyan-400 hover:underline flex items-center gap-1"
+              className="text-xs text-cyan-400 hover:underline flex items-center gap-1 font-semibold"
             >
               <span>Xem tất cả môn</span>
               <ArrowRight className="w-3.5 h-3.5" />
