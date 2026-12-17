@@ -6,7 +6,7 @@ from sqlalchemy import text
 from ..core.db import SessionLocal
 from ..core.embedding import MODEL_NAME
 
-_APPROVED = "t.da_duyet = true AND t.trang_thai = 'approved'"
+_APPROVED = "t.da_duyet = true AND t.trang_thai = 'approved' AND d.rag_version = t.rag_version"
 _cache = {"sig": None, "ts": 0.0, "meta": [], "mat": None}
 
 
@@ -20,9 +20,10 @@ def _signature(db):
 
 
 def _load(db):
+    global _cache
     sig = _signature(db)
     if _cache["sig"] == sig and time.time() - _cache["ts"] < 300:
-        return
+        return _cache["mat"], _cache["meta"]
     rows = db.execute(text(f"""
         SELECT d.id, d.ma_tai_lieu, t.ten_tai_lieu, t.ma_mon, t.ma_chu_de, t.khoi_lop,
                d.thu_tu_doan, d.noi_dung_doan, d.embedding
@@ -35,18 +36,19 @@ def _load(db):
         meta.append({"id": r[0], "ma_tai_lieu": r[1], "ten_tai_lieu": r[2], "ma_mon": r[3],
                      "ma_chu_de": r[4], "khoi_lop": r[5], "thu_tu_doan": r[6], "text": r[7]})
         vecs.append(v)
-    _cache.update(sig=sig, ts=time.time(), meta=meta,
-                  mat=np.asarray(vecs, dtype=np.float32) if vecs else None)
+    # Publish a complete snapshot, never pair a matrix with another thread's metadata.
+    mat = np.asarray(vecs, dtype=np.float32) if vecs else None
+    _cache = {"sig": sig, "ts": time.time(), "meta": meta, "mat": mat}
+    return mat, meta
 
 
 def search_similar_chunks(query_embedding, top_k: int = 10, ma_mon: Optional[str] = None,
                           ma_chu_de: Optional[str] = None, khoi_lop: Optional[int] = None) -> List[Dict]:
     db = SessionLocal()
     try:
-        _load(db)
+        mat, meta = _load(db)
     finally:
         db.close()
-    mat, meta = _cache["mat"], _cache["meta"]
     if mat is None:
         return []
     scores = mat @ np.asarray(query_embedding, dtype=np.float32)
@@ -58,7 +60,7 @@ def search_similar_chunks(query_embedding, top_k: int = 10, ma_mon: Optional[str
         if khoi_lop and m["khoi_lop"] and m["khoi_lop"] != khoi_lop: continue
         out.append({**m, "score": float(scores[i])})
         if len(out) >= top_k: break
-    return out
+    return current_chunks(out)
 
 
 def keyword_search(query: str, top_k: int = 5, ma_mon: Optional[str] = None,
@@ -120,11 +122,25 @@ def keyword_search(query: str, top_k: int = 5, ma_mon: Optional[str] = None,
 def get_document_chunks(ma_tai_lieu: str, limit: int = 60) -> List[Dict]:
     db = SessionLocal()
     try:
-        rows = db.execute(text("""
+        rows = db.execute(text(f"""
             SELECT d.id, d.thu_tu_doan, d.noi_dung_doan, t.ten_tai_lieu
             FROM tai_lieu_tri_thuc_doan d JOIN tai_lieu_tri_thuc t USING (ma_tai_lieu)
-            WHERE d.ma_tai_lieu = :m ORDER BY d.thu_tu_doan LIMIT :k
+            WHERE d.ma_tai_lieu = :m AND {_APPROVED} ORDER BY d.thu_tu_doan LIMIT :k
         """), {"m": ma_tai_lieu, "k": limit}).fetchall()
         return [{"id": r[0], "thu_tu_doan": r[1], "text": r[2], "ten_tai_lieu": r[3]} for r in rows]
     finally:
         db.close()
+
+
+def current_chunks(chunks: List[Dict]) -> List[Dict]:
+    """Recheck exact immutable index-row IDs against shared PostgreSQL, regardless of worker cache."""
+    ids = [chunk.get('id') for chunk in chunks if isinstance(chunk.get('id'), int)]
+    if not ids:
+        return []
+    with SessionLocal() as db:
+        rows = db.execute(text(f"""SELECT d.id, d.ma_tai_lieu, d.rag_version, t.rag_checksum
+           FROM tai_lieu_tri_thuc_doan d JOIN tai_lieu_tri_thuc t USING (ma_tai_lieu)
+           WHERE {_APPROVED} AND d.id = ANY(:ids)"""), {'ids': ids}).fetchall()
+    active = {r[0]: r for r in rows}
+    return [{**c, 'rag_version': active[c['id']][2], 'checksum': active[c['id']][3]}
+            for c in chunks if c.get('id') in active and c.get('ma_tai_lieu') == active[c['id']][1]]

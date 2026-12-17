@@ -3,8 +3,9 @@
  * (Course, Lesson, Question Bank, Practice, Exam, Attempt, Grading, Progress, Analytics, Personalized Learning Path)
  * implemented in Nhóm 4 & Mock Exam Upgrade.
  */
-import { request } from './http/apiClient';
-import type { UserExamAnswer } from '../types';
+import { request } from "./http/apiClient";
+import type { CmsAsset } from "./lessonCmsApi";
+import type { LessonKeyPoint, UserExamAnswer } from "../types";
 
 export type SubmittedAnswerPayload = Partial<UserExamAnswer> & {
   selectedOption?: string;
@@ -55,10 +56,12 @@ export interface ApiLesson {
   ma_mon?: string;
   khoi_lop?: number | null;
   tieu_de: string;
+  mo_ta?: string | null;
   noi_dung: string;
   trang_thai: string;
-  muc_truy_cap: 'public' | 'free' | 'vip';
-  tep_dinh_kem: unknown;
+  muc_truy_cap: "public" | "free" | "vip";
+  assets?: CmsAsset[];
+  published_key_points?: LessonKeyPoint[] | null;
   video_url?: string | null;
   video_watch_url?: string | null;
   playlist_url?: string | null;
@@ -92,14 +95,14 @@ export interface ApiQuestion {
   ma_mon?: string;
   khoi_lop?: number | null;
   noi_dung: string;
-  dinh_dang_cau: 'nhieu_lua_chon' | 'dung_sai' | 'tra_loi_ngan';
-  muc_do: 'biet' | 'hieu' | 'van_dung';
+  dinh_dang_cau: "nhieu_lua_chon" | "dung_sai" | "tra_loi_ngan";
+  muc_do: "biet" | "hieu" | "van_dung";
   du_lieu_cau_hoi: Record<string, any>;
   dap_an_dung?: Record<string, any>;
   loi_giai?: string | null;
   huong_dan_cham?: string | null;
   the: string[];
-  muc_truy_cap: 'public' | 'free' | 'vip';
+  muc_truy_cap: "public" | "free" | "vip";
   phien_ban: number;
   phan_thi?: string;
   thu_tu_trong_de?: number;
@@ -107,7 +110,7 @@ export interface ApiQuestion {
 }
 
 export interface ApiPracticeQuota {
-  tier: 'mien_phi' | 'vip';
+  tier: "mien_phi" | "vip";
   isVip: boolean;
   dailyLimit: number | null;
   usedToday: number;
@@ -118,7 +121,7 @@ export interface ApiPracticeQuota {
 export interface ApiExamSection {
   id: number;
   ma_de: string;
-  phan_thi: 'phan_I' | 'phan_II' | 'phan_III';
+  phan_thi: "phan_I" | "phan_II" | "phan_III";
   ten_phan: string;
   thu_tu: number;
   so_cau: number | null;
@@ -133,7 +136,7 @@ export interface ApiExam {
   ma_mon: string;
   ten_mon?: string;
   tieu_de: string;
-  loai_de: 'kiem_tra_dau_vao' | 'luyen_de' | 'thi_thu' | 'chuyen_de';
+  loai_de: "kiem_tra_dau_vao" | "luyen_de" | "thi_thu" | "chuyen_de";
   thoi_gian_phut: number;
   trang_thai: string;
   ten_de?: string | null;
@@ -141,18 +144,20 @@ export interface ApiExam {
   nguong_dat: number | string;
   phien_ban: number;
   nam: number | null;
+  nam_hoc?: number | null;
   so_lan_lam_toi_da: number | null;
   mo_luc?: string | null;
   dong_luc?: string | null;
-  hien_dap_an?: 'sau_khi_nop' | 'sau_khi_dong' | 'khong_hien';
-  muc_truy_cap: 'public' | 'free' | 'vip';
+  hien_dap_an?: "sau_khi_nop" | "sau_khi_dong" | "khong_hien";
+  muc_truy_cap: "public" | "free" | "vip";
   so_phan?: number;
   so_cau_thuc_te?: number;
+  tong_so_cau?: number;
   tong_diem_toi_da?: number | string;
   so_cau_biet?: number;
   so_cau_hieu?: number;
   so_cau_van_dung?: number;
-  muc_do_de?: 'biet' | 'hieu' | 'van_dung' | 'hon_hop';
+  muc_do_de?: "biet" | "hieu" | "van_dung" | "hon_hop";
   so_luot_thi?: number;
 }
 
@@ -197,7 +202,7 @@ export interface ApiSubmissionResult {
   subjectId?: string;
   subjectName?: string;
   practiceId?: string | null;
-  status: 'da_cham' | 'cho_cham';
+  status: "da_cham" | "cho_cham";
   autoSubmitted?: boolean;
   alreadySubmitted?: boolean;
   startedAt?: string;
@@ -227,7 +232,16 @@ export interface ApiSubmissionResult {
       total: number;
     }
   >;
-  topicBreakdown: Record<string, { topicName?: string; earned: number; max: number; correct: number; total: number }>;
+  topicBreakdown: Record<
+    string,
+    {
+      topicName?: string;
+      earned: number;
+      max: number;
+      correct: number;
+      total: number;
+    }
+  >;
   weakTopics?: Array<{
     topicId: string;
     topicName: string;
@@ -302,7 +316,7 @@ export interface ApiExamLeaderboard {
     durationSeconds: number;
     submittedAt: string | null;
   }>;
-  myRanking: ApiExamStatistics['myRanking'];
+  myRanking: ApiExamStatistics["myRanking"];
 }
 
 export interface ApiMistakeRow {
@@ -318,8 +332,8 @@ export interface ApiMistakeRow {
   ten_chu_de: string;
   ma_mon: string;
   ten_mon?: string;
-  dinh_dang_cau: 'nhieu_lua_chon' | 'dung_sai' | 'tra_loi_ngan';
-  muc_do: 'biet' | 'hieu' | 'van_dung';
+  dinh_dang_cau: "nhieu_lua_chon" | "dung_sai" | "tra_loi_ngan";
+  muc_do: "biet" | "hieu" | "van_dung";
   du_lieu_cau_hoi?: Record<string, any>;
   dap_an_dung?: Record<string, any>;
   loi_giai?: string | null;
@@ -328,18 +342,30 @@ export interface ApiMistakeRow {
 }
 
 export const learningApi = {
-  recordProgressActivity: (type: 'xem_bai_giang' | 'luyen_tap' | 'thi_thu' | 'kiem_tra_dau_vao' | 'hoi_ai', durationSeconds = 0) =>
-    request<{ ok: boolean }>('/api/progress/activity', {
-      method: 'POST',
+  recordProgressActivity: (
+    type:
+      | "xem_bai_giang"
+      | "luyen_tap"
+      | "thi_thu"
+      | "kiem_tra_dau_vao"
+      | "hoi_ai",
+    durationSeconds = 0,
+  ) =>
+    request<{ ok: boolean }>("/api/progress/activity", {
+      method: "POST",
       body: { type, durationSeconds },
     }),
   // Phase 1: Course & Lesson
-  getCatalog: (params?: { grade?: number; courseId?: string; subjectId?: string }) => {
+  getCatalog: (params?: {
+    grade?: number;
+    courseId?: string;
+    subjectId?: string;
+  }) => {
     const qs = new URLSearchParams();
-    if (params?.grade) qs.set('grade', String(params.grade));
-    if (params?.courseId) qs.set('courseId', params.courseId);
-    if (params?.subjectId) qs.set('subjectId', params.subjectId);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    if (params?.grade) qs.set("grade", String(params.grade));
+    if (params?.courseId) qs.set("courseId", params.courseId);
+    if (params?.subjectId) qs.set("subjectId", params.subjectId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<{
       courses: ApiCourse[];
       subjects: ApiSubject[];
@@ -349,36 +375,60 @@ export const learningApi = {
   },
 
   enrollCourse: (courseId: string) =>
-    request<{ ok: boolean; enrollment: unknown }>(`/api/courses/${encodeURIComponent(courseId)}/enroll`, {
-      method: 'POST',
-      body: { courseId },
-    }),
+    request<{ ok: boolean; enrollment: unknown }>(
+      `/api/courses/${encodeURIComponent(courseId)}/enroll`,
+      {
+        method: "POST",
+        body: { courseId },
+      },
+    ),
 
-  listLessons: (params?: { subjectId?: string; topicId?: string; grade?: number; search?: string }) => {
+  listLessons: (params?: {
+    subjectId?: string;
+    topicId?: string;
+    grade?: number;
+    search?: string;
+  }) => {
     const qs = new URLSearchParams();
-    if (params?.subjectId) qs.set('subjectId', params.subjectId);
-    if (params?.topicId) qs.set('topicId', params.topicId);
-    if (params?.grade) qs.set('grade', String(params.grade));
-    if (params?.search) qs.set('search', params.search);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<{ items: ApiLesson[]; progress: ApiLessonProgress[] }>(`/api/lessons${suffix}`);
+    if (params?.subjectId) qs.set("subjectId", params.subjectId);
+    if (params?.topicId) qs.set("topicId", params.topicId);
+    if (params?.grade) qs.set("grade", String(params.grade));
+    if (params?.search) qs.set("search", params.search);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<{ items: ApiLesson[]; progress: ApiLessonProgress[] }>(
+      `/api/lessons${suffix}`,
+    );
   },
 
   getContinueLearning: () =>
-    request<{ lesson: (ApiLesson & ApiLessonProgress) | null }>('/api/lessons/continue'),
+    request<{ lesson: (ApiLesson & ApiLessonProgress) | null }>(
+      "/api/lessons/continue",
+    ),
 
-  getLessonDetail: (lessonId: string) =>
+  getLessonDetail: (
+    lessonId: string,
+    options?: { signal?: AbortSignal; includeKeyPoints?: boolean },
+  ) =>
     request<{ lesson: ApiLesson; progress: ApiLessonProgress | null }>(
-      `/api/lessons/${encodeURIComponent(lessonId)}`
+      `/api/lessons/${encodeURIComponent(lessonId)}${options?.includeKeyPoints ? "?includeKeyPoints=1" : ""}`,
+      {
+        signal: options?.signal,
+        cache: options?.includeKeyPoints ? "no-store" : undefined,
+      },
     ),
 
   saveLessonProgress: (
     lessonId: string,
-    body: { completed?: boolean; progressPercent?: number; favorite?: boolean; note?: string | null }
+    body: {
+      completed?: boolean;
+      progressPercent?: number;
+      favorite?: boolean;
+      note?: string | null;
+    },
   ) =>
     request<{ ok: boolean; progress: ApiLessonProgress }>(
       `/api/lessons/${encodeURIComponent(lessonId)}/progress`,
-      { method: 'POST', body }
+      { method: "POST", body },
     ),
 
   // Phase 2: Question Bank & Practice
@@ -391,18 +441,17 @@ export const learningApi = {
     includeAnswers?: boolean;
   }) => {
     const qs = new URLSearchParams();
-    if (params?.subjectId) qs.set('subjectId', params.subjectId);
-    if (params?.topicId) qs.set('topicId', params.topicId);
-    if (params?.format) qs.set('format', params.format);
-    if (params?.level) qs.set('level', params.level);
-    if (params?.limit) qs.set('limit', String(params.limit));
-    if (params?.includeAnswers) qs.set('includeAnswers', 'true');
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    if (params?.subjectId) qs.set("subjectId", params.subjectId);
+    if (params?.topicId) qs.set("topicId", params.topicId);
+    if (params?.format) qs.set("format", params.format);
+    if (params?.level) qs.set("level", params.level);
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.includeAnswers) qs.set("includeAnswers", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<{ items: ApiQuestion[] }>(`/api/questions${suffix}`);
   },
 
-  getPracticeQuota: () =>
-    request<ApiPracticeQuota>('/api/practice/quota'),
+  getPracticeQuota: () => request<ApiPracticeQuota>("/api/practice/quota"),
 
   getActivePracticeSession: () =>
     request<{
@@ -416,14 +465,14 @@ export const learningApi = {
       savedAnswers?: Record<string, SubmittedAnswerPayload>;
       questions?: ApiQuestion[];
       quota: ApiPracticeQuota;
-    }>('/api/practice/sessions/active'),
+    }>("/api/practice/sessions/active"),
 
   abandonPracticeSession: (attemptId?: string) =>
     request<{ ok: boolean; abandonedCount: number; quota: ApiPracticeQuota }>(
       attemptId
         ? `/api/practice/sessions/${encodeURIComponent(attemptId)}`
-        : '/api/practice/sessions/active',
-      { method: 'DELETE' }
+        : "/api/practice/sessions/active",
+      { method: "DELETE" },
     ),
 
   startPracticeSession: (body: {
@@ -450,35 +499,41 @@ export const learningApi = {
       savedAnswers?: Record<string, SubmittedAnswerPayload>;
       questions: ApiQuestion[];
       quota?: ApiPracticeQuota;
-    }>('/api/practice/sessions', { method: 'POST', body }),
+    }>("/api/practice/sessions", { method: "POST", body }),
 
-  savePracticeAnswers: (attemptId: string, answers: Record<string, SubmittedAnswerPayload>) =>
+  savePracticeAnswers: (
+    attemptId: string,
+    answers: Record<string, SubmittedAnswerPayload>,
+  ) =>
     request<{
       ok: boolean;
       attemptId: string;
       savedCount: number;
       savedAt?: string;
       savedAnswers?: Record<string, SubmittedAnswerPayload>;
-    }>(
-      `/api/practice/sessions/${encodeURIComponent(attemptId)}/answers`,
-      { method: 'PATCH', body: { answers } }
-    ),
+    }>(`/api/practice/sessions/${encodeURIComponent(attemptId)}/answers`, {
+      method: "PATCH",
+      body: { answers },
+    }),
 
-  submitPracticeSession: (attemptId: string, answers?: Record<string, SubmittedAnswerPayload>) =>
+  submitPracticeSession: (
+    attemptId: string,
+    answers?: Record<string, SubmittedAnswerPayload>,
+  ) =>
     request<ApiSubmissionResult>(
       `/api/practice/sessions/${encodeURIComponent(attemptId)}/submit`,
-      { method: 'POST', body: { answers: answers ?? {} } }
+      { method: "POST", body: { answers: answers ?? {} } },
     ),
 
   listMistakes: (includeResolved = true) =>
     request<{ items: ApiMistakeRow[]; quota?: ApiPracticeQuota }>(
-      `/api/practice/mistakes?includeResolved=${includeResolved}`
+      `/api/practice/mistakes?includeResolved=${includeResolved}`,
     ),
 
   resolveMistake: (questionId: string) =>
     request<{ ok: boolean; resolved: boolean }>(
       `/api/practice/mistakes/${encodeURIComponent(questionId)}/resolve`,
-      { method: 'POST', body: {} }
+      { method: "POST", body: {} },
     ),
 
   // Phase 3: Exam, Attempt & Grading
@@ -493,15 +548,21 @@ export const learningApi = {
     pageSize?: number;
   }) => {
     const qs = new URLSearchParams();
-    if (params?.subjectId && params.subjectId !== 'all') qs.set('subjectId', params.subjectId);
-    if (params?.examType && params.examType !== 'all') qs.set('examType', params.examType);
-    if (params?.year && params.year !== 'all') qs.set('year', String(params.year));
-    if (params?.difficulty && params.difficulty !== 'all') qs.set('difficulty', params.difficulty);
-    if (params?.search && params.search.trim()) qs.set('search', params.search.trim());
-    if (params?.accessTier && params.accessTier !== 'all') qs.set('accessTier', params.accessTier);
-    if (params?.page) qs.set('page', String(params.page));
-    if (params?.pageSize) qs.set('pageSize', String(params.pageSize));
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    if (params?.subjectId && params.subjectId !== "all")
+      qs.set("subjectId", params.subjectId);
+    if (params?.examType && params.examType !== "all")
+      qs.set("examType", params.examType);
+    if (params?.year && params.year !== "all")
+      qs.set("year", String(params.year));
+    if (params?.difficulty && params.difficulty !== "all")
+      qs.set("difficulty", params.difficulty);
+    if (params?.search && params.search.trim())
+      qs.set("search", params.search.trim());
+    if (params?.accessTier && params.accessTier !== "all")
+      qs.set("accessTier", params.accessTier);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.pageSize) qs.set("pageSize", String(params.pageSize));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<{
       items: ApiExam[];
       total?: number;
@@ -520,7 +581,7 @@ export const learningApi = {
     }>(`/api/exams/${encodeURIComponent(examId)}`),
 
   getActiveExamSession: (examId?: string) => {
-    const suffix = examId ? `?examId=${encodeURIComponent(examId)}` : '';
+    const suffix = examId ? `?examId=${encodeURIComponent(examId)}` : "";
     return request<{
       active: boolean;
       recovered?: boolean;
@@ -548,26 +609,44 @@ export const learningApi = {
       remainingSeconds: number;
       savedAnswers: Record<string, SubmittedAnswerPayload>;
       questions: ApiQuestion[];
-    }>(`/api/exams/${encodeURIComponent(examId)}/start`, { method: 'POST', body: { examId } }),
-
-  submitExamAttempt: (attemptId: string, answers?: Record<string, SubmittedAnswerPayload>) =>
-    request<ApiSubmissionResult>(`/api/exams/attempts/${encodeURIComponent(attemptId)}/submit`, {
-      method: 'POST',
-      body: { answers: answers ?? {} },
+    }>(`/api/exams/${encodeURIComponent(examId)}/start`, {
+      method: "POST",
+      body: { examId },
     }),
 
+  submitExamAttempt: (
+    attemptId: string,
+    answers?: Record<string, SubmittedAnswerPayload>,
+  ) =>
+    request<ApiSubmissionResult>(
+      `/api/exams/attempts/${encodeURIComponent(attemptId)}/submit`,
+      {
+        method: "POST",
+        body: { answers: answers ?? {} },
+      },
+    ),
+
   getExamAttemptResult: (attemptId: string) =>
-    request<ApiSubmissionResult>(`/api/exams/attempts/${encodeURIComponent(attemptId)}/result`),
+    request<ApiSubmissionResult>(
+      `/api/exams/attempts/${encodeURIComponent(attemptId)}/result`,
+    ),
 
   getExamStatistics: (examId: string, attemptId?: string) => {
-    const suffix = attemptId ? `?attemptId=${encodeURIComponent(attemptId)}` : '';
-    return request<ApiExamStatistics>(`/api/exams/${encodeURIComponent(examId)}/statistics${suffix}`);
+    const suffix = attemptId
+      ? `?attemptId=${encodeURIComponent(attemptId)}`
+      : "";
+    return request<ApiExamStatistics>(
+      `/api/exams/${encodeURIComponent(examId)}/statistics${suffix}`,
+    );
   },
 
   getExamLeaderboard: (examId: string) =>
-    request<ApiExamLeaderboard>(`/api/exams/${encodeURIComponent(examId)}/leaderboard`),
+    request<ApiExamLeaderboard>(
+      `/api/exams/${encodeURIComponent(examId)}/leaderboard`,
+    ),
 
-  listMyAttempts: () => request<{ items: any[]; serverNow?: string }>('/api/attempts'),
+  listMyAttempts: () =>
+    request<{ items: any[]; serverNow?: string }>("/api/attempts"),
 
   getAttemptDetail: (attemptId: string) =>
     request<{
@@ -578,7 +657,10 @@ export const learningApi = {
       canShowSolutions?: boolean;
     }>(`/api/attempts/${encodeURIComponent(attemptId)}`),
 
-  saveAttemptAnswers: (attemptId: string, answers: Record<string, SubmittedAnswerPayload>) =>
+  saveAttemptAnswers: (
+    attemptId: string,
+    answers: Record<string, SubmittedAnswerPayload>,
+  ) =>
     request<{
       ok: boolean;
       attemptId: string;
@@ -587,14 +669,16 @@ export const learningApi = {
       serverNow?: string;
       remainingSeconds?: number | null;
       savedAnswers?: Record<string, SubmittedAnswerPayload>;
-    }>(
-      `/api/attempts/${encodeURIComponent(attemptId)}/answers`,
-      { method: 'PATCH', body: { answers } }
-    ),
+    }>(`/api/attempts/${encodeURIComponent(attemptId)}/answers`, {
+      method: "PATCH",
+      body: { answers },
+    }),
 
   // Phase 4: Progress & Analytics
   getProgressDashboard: (subjectId?: string) => {
-    const suffix = subjectId ? `?subjectId=${encodeURIComponent(subjectId)}` : '';
+    const suffix = subjectId
+      ? `?subjectId=${encodeURIComponent(subjectId)}`
+      : "";
     return request<{
       overview: {
         lessonsCompleted: number;
@@ -626,7 +710,9 @@ export const learningApi = {
   },
 
   getAnalytics: (subjectId?: string) => {
-    const suffix = subjectId ? `?subjectId=${encodeURIComponent(subjectId)}` : '';
+    const suffix = subjectId
+      ? `?subjectId=${encodeURIComponent(subjectId)}`
+      : "";
     return request<{
       timeline: any[];
       cognitiveBreakdown: any[];
@@ -642,7 +728,7 @@ export const learningApi = {
       roadmap: any;
       stages: any[];
       tasks: any[];
-    }>('/api/personalized-learning/roadmap'),
+    }>("/api/personalized-learning/roadmap"),
 
   generateRoadmap: (body: {
     grade?: 10 | 11 | 12;
@@ -661,11 +747,14 @@ export const learningApi = {
       roadmap: any;
       stages: any[];
       tasks: any[];
-    }>('/api/personalized-learning/roadmap', { method: 'POST', body }),
+    }>("/api/personalized-learning/roadmap", { method: "POST", body }),
 
-  updateRoadmapTaskStatus: (taskId: string, status: 'chua_lam' | 'hoan_thanh' | 'bo_qua') =>
+  updateRoadmapTaskStatus: (
+    taskId: string,
+    status: "chua_lam" | "hoan_thanh" | "bo_qua",
+  ) =>
     request<{ ok: boolean; task: any }>(
       `/api/personalized-learning/tasks/${encodeURIComponent(taskId)}`,
-      { method: 'PATCH', body: { status } }
+      { method: "PATCH", body: { status } },
     ),
 };

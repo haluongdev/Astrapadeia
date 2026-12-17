@@ -1,0 +1,120 @@
+.scholyx-math-dialog {
+  width: min(780px, 100%);
+  max-height: 92vh;
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  border-radius: 18px;
+  background: #090d20;
+  color: #e2e8f0;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+}
+
+.scholyx-math-field,
+.scholyx-math-latex,
+.scholyx-math-preview {
+  width: 100%;
+  min-height: 96px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 12px;
+  background: #0f172a;
+  color: #ffffff;
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+.scholyx-math-field {
+  display: block;
+  font-size: 1.15rem;
+  --caret-color: #34d399;
+  --selection-background-color: rgba(52, 211, 153, 0.28);
+  --selection-color: #ffffff;
+}
+
+.scholyx-math-field:focus-within {
+  outline: 2px solid rgba(52, 211, 153, 0.55);
+  outline-offset: 2px;
+}
+
+.scholyx-math-latex {
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+}
+
+.scholyx-math-preview {
+  min-height: 72px;
+  display: grid;
+  place-items: center;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.scholyx-math-tab,
+.scholyx-math-button,
+.scholyx-math-chip {
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.scholyx-math-chip {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
+.scholyx-math-tab:hover,
+.scholyx-math-button:hover,
+.scholyx-math-chip:hover {
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #ffffff;
+}
+
+.scholyx-math-tab.active,
+.scholyx-math-button.confirm {
+  border-color: #34d399;
+  background: #047857;
+  color: #ffffff;
+}
+
+.scholyx-math-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+html[data-theme="day"] .scholyx-math-dialog {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+html[data-theme="day"] .scholyx-math-field,
+html[data-theme="day"] .scholyx-math-latex,
+html[data-theme="day"] .scholyx-math-preview {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(100, 116, 139, 0.35);
+}
+
+html[data-theme="day"] .scholyx-math-tab,
+html[data-theme="day"] .scholyx-math-button,
+html[data-theme="day"] .scholyx-math-chip {
+  background: #e2e8f0;
+  color: #1e293b;
+  border-color: rgba(100, 116, 139, 0.35);
+}
+
+html[data-theme="day"] .scholyx-math-tab.active,
+html[data-theme="day"] .scholyx-math-button.confirm {
+  background: #047857;
+  color: #ffffff;
+  border-color: #047857;
+}

@@ -358,7 +358,9 @@ final class AIService
             }
 
             $ensuredSessionId = $repo->ensureConversationSession($accountId, $sessionId, $prompt, $questionId);
-            $recentHistory = $repo->getRecentSessionHistory($ensuredSessionId, 10);
+            // Prior assistant answers have no generation-bound provenance in legacy chat history.
+            $recentHistory = array_values(array_filter($repo->getRecentSessionHistory($ensuredSessionId, 10),
+                static fn (array $message): bool => $message['role'] === 'user'));
             $userMessageId = $repo->appendMessage($ensuredSessionId, 'hoc_sinh', $prompt, []);
             $repo->incrementDailyUsage($accountId);
 
@@ -384,7 +386,7 @@ final class AIService
                     'reply' => $safetyReply,
                     'sources' => [],
                     'mode' => 'safety_guardrail',
-                    'providerConfigured' => self::isGeminiConfigured() || self::isPythonAiConfigured(),
+                    'providerConfigured' => self::isGeminiConfigured() || self::checkPythonHealth(),
                     'quota' => $repo->getQuota($accountId),
                 ];
             }
@@ -406,7 +408,7 @@ final class AIService
                     'reply' => $scopeReply,
                     'sources' => [],
                     'mode' => 'scope_guardrail',
-                    'providerConfigured' => self::isGeminiConfigured() || self::isPythonAiConfigured(),
+                    'providerConfigured' => self::isGeminiConfigured() || self::checkPythonHealth(),
                     'quota' => $repo->getQuota($accountId),
                 ];
             }
@@ -744,51 +746,34 @@ final class AIService
      */
     public function indexRagDocument(string $docId): array
     {
-        $pdo = DatabaseConnection::getInstance();
-        $repo = new AIRepository($pdo);
-        $doc = $repo->findRagDocument($docId);
-        if (!$doc) {
-            throw new NotFoundException('Không tìm thấy tài liệu tri thức để lập chỉ mục');
+        $repo = new AIRepository(DatabaseConnection::getInstance());
+        $doc = $repo->findRagDocument($docId) ?? throw new NotFoundException('Không tìm thấy tài liệu');
+        if (in_array($doc['trang_thai'], ['revoked','archived'], true)) {
+            throw new BadRequestException('Tài liệu đã thu hồi hoặc lưu trữ');
         }
-
         if (self::isPythonAiConfigured()) {
-            $pyRes = self::callPythonAiService('/index/document', [
-                'ma_tai_lieu' => $docId,
-                'file_path' => $doc['duong_dan_tep'] ?: null,
-                'raw_text' => (string)($doc['noi_dung'] ?? ''),
-            ], 60);
-
-            if ($pyRes !== null && isset($pyRes['so_doan'])) {
-                $chunkCount = (int)$pyRes['so_doan'];
-                $repo->updateRagIndexStats($docId, $chunkCount);
-                return [
-                    'ma_tai_lieu' => $docId,
-                    'so_doan' => $chunkCount,
-                    'embedding_model' => (string)($pyRes['embedding_model'] ?? 'intfloat/multilingual-e5-base'),
-                    'engine' => 'python_vector_indexer',
-                ];
+            $result = self::callPythonAiService('/index/document', ['ma_tai_lieu' => $docId,
+                'file_path' => $doc['duong_dan_tep'] ?: null, 'raw_text' => (string)$doc['noi_dung']], 60);
+            if ($result !== null && isset($result['so_doan'], $result['version'])) {
+                return $result + ['engine'=>'python_vector_indexer'];
             }
+            // Do not report success or replace a vector index if the remote job failed or timed out.
+            throw new \Scholyx\Shared\Exceptions\AppError('Không xác nhận được job Python; kiểm tra trạng thái trước khi thử lại', 503, 'RAG_INDEX_UNCONFIRMED');
         }
-
-        $rawText = trim((string)($doc['noi_dung'] ?? ''));
-        if ($rawText === '') {
-            return [
-                'ma_tai_lieu' => $docId,
-                'so_doan' => 0,
-                'embedding_model' => 'none',
-                'engine' => 'php_fallback',
-            ];
-        }
-
-        $chunks = $this->chunkTextFallback($rawText, 600);
-        $chunkCount = $repo->replaceFallbackChunks($docId, $chunks);
-
-        return [
-            'ma_tai_lieu' => $docId,
-            'so_doan' => $chunkCount,
-            'embedding_model' => 'pg-tsvector-fallback',
-            'engine' => 'php_tsvector_fallback',
-        ];
+        // Native, transactional keyword-only indexing remains available when Python is not configured.
+        return UnitOfWork::withTransaction(function (PDO $pdo) use ($docId,$doc): array {
+            $stmt=$pdo->prepare('SELECT rag_version,trang_thai,noi_dung,rag_checksum,so_doan,rag_job_state FROM tai_lieu_tri_thuc WHERE ma_tai_lieu=? FOR UPDATE');
+            $stmt->execute([$docId]); $current=$stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$current || $current['rag_version']!==$doc['rag_version'] || in_array($current['trang_thai'],['revoked','archived'],true)) {
+                throw new \Scholyx\Shared\Exceptions\AppError('Tài liệu thay đổi trong quá trình lập chỉ mục',409,'RAG_VERSION_CONFLICT');
+            }
+            $raw=trim((string)$current['noi_dung']);
+            if ($raw==='' || strlen($raw)>2000000) throw new BadRequestException('Nội dung trống, vượt giới hạn hoặc cần Python để đọc file');
+            $checksum=hash('sha256',$raw);
+            $count=(new AIRepository($pdo))->replaceFallbackChunks($docId,$this->chunkTextFallback($raw,600),(int)$current['rag_version'],$checksum);
+            return ['ma_tai_lieu'=>$docId,'so_doan'=>$count,'version'=>$current['rag_version'],'checksum'=>$checksum,
+                'embedding_model'=>'pg-tsvector-fallback','engine'=>'php_tsvector_fallback'];
+        });
     }
 
     // -------------------------------------------------------------------------

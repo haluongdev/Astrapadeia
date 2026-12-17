@@ -1,15 +1,36 @@
 /**
  * Single HTTP client for the Astrapeidia backend.
  *
- * - One place for base URL, credentials, JSON handling and error normalisation.
- * - Every feature service (auth, cms, admin, ...) is built on top of this client;
+ * - One place for base URL, credentials, JSON/FormData handling and error normalisation.
+ * - Every feature service (auth, cms, lessonCms, admin, ...) is built on top of this client;
  *   components never call `fetch` directly.
  */
+const envBaseUrl =
+  typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string | undefined> }).env
+    ? (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL
+    : undefined;
+
 export const API_BASE_URL: string =
-  import.meta.env.VITE_API_BASE_URL ||
-  (typeof window !== 'undefined' && !['localhost', '127.0.0.1'].includes(window.location.hostname)
-    ? window.location.origin
+  envBaseUrl ||
+  (typeof window !== 'undefined'
+    ? window.location.hostname === '127.0.0.1'
+      ? 'http://127.0.0.1:4000'
+      : window.location.hostname === 'localhost'
+        ? 'http://localhost:4000'
+        : window.location.origin
     : 'http://localhost:4000');
+
+const DEFAULT_STATUS_MESSAGES: Record<number, string> = {
+  400: 'Dữ liệu gửi lên không hợp lệ.',
+  401: 'Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập.',
+  403: 'Bạn không có quyền thực hiện thao tác này.',
+  404: 'Không tìm thấy tài nguyên yêu cầu.',
+  408: 'Yêu cầu quá thời gian chờ. Vui lòng thử lại.',
+  409: 'Dữ liệu xung đột hoặc đang được sử dụng. Hãy tải lại trước khi thử lại.',
+  413: 'Tệp tải lên vượt quá giới hạn dung lượng cho phép của máy chủ.',
+  422: 'Dữ liệu gửi lên không hợp lệ. Vui lòng kiểm tra lại các trường thông tin.',
+  503: 'Dịch vụ lưu trữ hoặc máy chủ tạm thời không khả dụng. Vui lòng thử lại sau.',
+};
 
 export class ApiError extends Error {
   readonly status: number;
@@ -33,19 +54,57 @@ export function isUnauthorized(error: unknown): boolean {
   return isApiError(error) && error.status === 401;
 }
 
+export function isForbidden(error: unknown): boolean {
+  return isApiError(error) && error.status === 403;
+}
+
+export function isNotFound(error: unknown): boolean {
+  return isApiError(error) && error.status === 404;
+}
+
+export function isConflict(error: unknown): boolean {
+  return isApiError(error) && error.status === 409;
+}
+
+export function isValidationError(error: unknown): boolean {
+  return isApiError(error) && (error.status === 422 || (error.status === 400 && error.code === 'VALIDATION_ERROR'));
+}
+
+export function isServiceUnavailable(error: unknown): boolean {
+  return isApiError(error) && error.status === 503;
+}
+
+export function formatApiError(error: unknown, fallback = 'Không thể thực hiện thao tác.'): string {
+  if (isApiError(error)) {
+    if (error.details && typeof error.details === 'object') {
+      const detailText = Object.values(error.details as Record<string, unknown>)
+        .flat()
+        .map((v) => String(v))
+        .filter(Boolean)
+        .join(' ');
+      if (detailText) return `${error.message}: ${detailText}`;
+    }
+    return error.message || DEFAULT_STATUS_MESSAGES[error.status] || fallback;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
 type QueryValue = string | number | boolean | undefined | null;
 /** Accepts plain records and typed filter objects (no index signature required). */
 type Query = Record<string, QueryValue> | object;
 
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  /** JSON-serialised body. */
+  /** JSON-serialised payload or FormData for multipart/form-data upload. */
   body?: unknown;
   /** Query-string parameters; `undefined`/`null` entries are skipped. */
   query?: Query;
   headers?: Record<string, string>;
   cache?: RequestCache;
   signal?: AbortSignal;
+  /** Optional request timeout in milliseconds. */
+  timeoutMs?: number;
 }
 
 function buildUrl(path: string, query?: Query): string {
@@ -58,30 +117,93 @@ function buildUrl(path: string, query?: Query): string {
   return url.toString();
 }
 
-async function parseJsonSafe(response: Response): Promise<any> {
+function stripContentTypeHeader(headers: Record<string, string>): Record<string, string> {
+  const cleaned: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== 'content-type') {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned;
+}
+
+async function parseJsonSafe(response: Response): Promise<Record<string, unknown>> {
   try {
-    return await response.json();
+    const data = await response.json();
+    return data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
   } catch {
     return {};
   }
 }
 
-/** Performs a JSON request and returns the parsed payload, throwing ApiError on non-2xx. */
+/** Performs a JSON or multipart FormData request and returns parsed JSON, throwing ApiError on non-2xx. */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, query, headers = {}, cache, signal } = options;
+  const { method = 'GET', body, query, headers = {}, cache, signal, timeoutMs } = options;
 
-  const response = await fetch(buildUrl(path, query), {
-    method,
-    credentials: 'include',
-    cache,
-    signal,
-    headers: body === undefined ? headers : { 'Content-Type': 'application/json', ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+  const requestHeaders =
+    body === undefined
+      ? headers
+      : isFormData
+        ? stripContentTypeHeader(headers)
+        : { 'Content-Type': 'application/json', ...headers };
+
+  const requestBody: BodyInit | undefined =
+    body === undefined ? undefined : isFormData ? body : JSON.stringify(body);
+
+  let controller: AbortController | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  let effectiveSignal = signal;
+
+  if (typeof timeoutMs === 'number' && timeoutMs > 0) {
+    controller = new AbortController();
+    effectiveSignal = controller.signal;
+    if (signal) {
+      if (signal.aborted) {
+        controller.abort();
+      } else {
+        signal.addEventListener('abort', () => controller?.abort(), { once: true });
+      }
+    }
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller?.abort();
+    }, timeoutMs);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, query), {
+      method,
+      credentials: 'include',
+      cache,
+      signal: effectiveSignal,
+      headers: requestHeaders,
+      body: requestBody,
+    });
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError(DEFAULT_STATUS_MESSAGES[408], 408, 'REQUEST_TIMEOUT');
+    }
+    throw err;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 
   const payload = await parseJsonSafe(response);
   if (!response.ok) {
-    throw new ApiError(payload.message || payload.error || `HTTP ${response.status}`, response.status, payload.code, payload.details);
+    const rawMsg =
+      (typeof payload.message === 'string' && payload.message) ||
+      (typeof payload.error === 'string' && payload.error) ||
+      DEFAULT_STATUS_MESSAGES[response.status] ||
+      `HTTP ${response.status}`;
+    throw new ApiError(
+      rawMsg,
+      response.status,
+      typeof payload.code === 'string' ? payload.code : undefined,
+      payload.details,
+    );
   }
   return payload as T;
 }
@@ -89,7 +211,20 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 /** Downloads a binary/text resource (e.g. CSV export) as a Blob. */
 export async function requestBlob(path: string, options: Pick<RequestOptions, 'query' | 'signal'> = {}): Promise<Blob> {
   const response = await fetch(buildUrl(path, options.query), { credentials: 'include', signal: options.signal });
-  if (!response.ok) throw new ApiError(`HTTP ${response.status}`, response.status);
+  if (!response.ok) {
+    const payload = await parseJsonSafe(response);
+    const msg =
+      (typeof payload.message === 'string' && payload.message) ||
+      (typeof payload.error === 'string' && payload.error) ||
+      DEFAULT_STATUS_MESSAGES[response.status] ||
+      `HTTP ${response.status}`;
+    throw new ApiError(
+      msg,
+      response.status,
+      typeof payload.code === 'string' ? payload.code : undefined,
+      payload.details,
+    );
+  }
   return response.blob();
 }
 

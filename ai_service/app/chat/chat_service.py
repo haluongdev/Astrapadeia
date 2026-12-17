@@ -110,7 +110,7 @@ def handle_chat(
             "rewritten_query": question,
         }
 
-    q = rewrite_if_needed(question, history)
+    q = rewrite_if_needed(question, [h for h in history if h.get("role") == "user"])
     extra = f"\nNgữ cảnh bài đang học: {context_hint}\n" if context_hint else ""
     res = answer_question_detailed(
         q,
@@ -126,6 +126,9 @@ def handle_chat(
             "ma_tai_lieu": u["ma_tai_lieu"],
             "ten_tai_lieu": u.get("ten_tai_lieu", ""),
             "thu_tu_doan": u.get("thu_tu_doan"),
+            "chunk_id": u.get("id"),
+            "rag_version": u.get("rag_version"),
+            "checksum": u.get("checksum"),
             "diem": round(u["score"], 3),
             "trich_doan": u["text"][:240],
         }

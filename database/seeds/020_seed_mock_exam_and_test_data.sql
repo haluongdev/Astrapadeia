@@ -1,4 +1,15 @@
 -- ============================================================================
+-- SCHOLYX — CANONICAL DEMO & INTEGRATION TEST SEED (TÁCH KHỎI SQL NỀN)
+-- Chạy sau database/scholyx_database.sql (hoặc tự động qua scripts/bootstrap-database.php).
+-- Non-destructive & Idempotent: KHÔNG có lệnh DELETE; có thể chạy lại an toàn.
+-- ============================================================================
+\set ON_ERROR_STOP on
+
+BEGIN;
+
+SET search_path TO public, pg_catalog;
+
+-- ============================================================================
 -- 020_seed_mock_exam_and_test_data.sql — Dữ liệu thử nghiệm tích hợp toàn diện
 --
 -- Bao gồm:
@@ -20,9 +31,8 @@
 -- 4. Lịch sử bài làm, câu trả lời chi tiết, sổ câu sai, tiến độ chủ đề và hoạt động học tập
 --    nhất quán 100% với quy tắc chấm điểm BR-SCORE.
 --
--- Idempotent: Có thể chạy lại nhiều lần mà không gây trùng lặp hoặc lỗi khóa ngoại.
+-- Dữ liệu seed demo tách riêng, được scripts/bootstrap-database.php tự động nạp trên DB mới (local/dev/testing).
 -- ============================================================================
-BEGIN;
 
 -- ---------------------------------------------------------------------------
 -- 1. Khởi tạo 10 tài khoản thử nghiệm chuẩn RBAC (Argon2id hashes)
@@ -137,20 +147,6 @@ ON CONFLICT (email) DO UPDATE SET
   grade = EXCLUDED.grade;
 
 -- Phân quyền RBAC cho 10 tài khoản
-DELETE FROM account_roles
-WHERE account_id IN (
-  '10000000-0000-4000-8000-000000000001',
-  '10000000-0000-4000-8000-000000000002',
-  '10000000-0000-4000-8000-000000000003',
-  '10000000-0000-4000-8000-000000000004',
-  '10000000-0000-4000-8000-000000000005',
-  '10000000-0000-4000-8000-000000000006',
-  '10000000-0000-4000-8000-000000000007',
-  '10000000-0000-4000-8000-000000000008',
-  '10000000-0000-4000-8000-000000000009',
-  '10000000-0000-4000-8000-000000000010'
-);
-
 INSERT INTO account_roles (account_id, role_id) VALUES
   ('10000000-0000-4000-8000-000000000001', 'qtv'),
   ('10000000-0000-4000-8000-000000000002', 'qtnd'),
@@ -549,9 +545,6 @@ ON CONFLICT (ma_bai, ma_cau_hoi) WHERE ma_bai IS NOT NULL AND ma_bai_lam IS NULL
 --    - DE_TOAN_MINH_HOA_2026: chính xác 31 lượt thi hợp lệ (vượt mốc 30 lượt)
 --    Mỗi lượt đều có đầy đủ bản ghi `cau_tra_loi` khớp 100% với `tong_diem` theo BR-SCORE!
 -- ---------------------------------------------------------------------------
-DELETE FROM hoat_dong_hoc_tap WHERE ma_bai_lam LIKE 'BL_SEED_%' OR ma_bai_lam LIKE 'BL_EXAM_%';
-DELETE FROM so_cau_sai WHERE ma_bai_lam LIKE 'BL_SEED_%' OR ma_bai_lam LIKE 'BL_EXAM_%';
-DELETE FROM bai_lam WHERE ma_bai_lam LIKE 'BL_SEED_%' OR ma_bai_lam LIKE 'BL_EXAM_%';
 
 DO $$
 DECLARE
@@ -592,6 +585,7 @@ BEGIN
   FOR i IN 1..30 LOOP
     acc_id := student_ids[((i - 1) % 8) + 1];
     att_id := format('BL_SEED_LI2026_%s', lpad(i::text, 2, '0'));
+    CONTINUE WHEN EXISTS (SELECT 1 FROM bai_lam WHERE ma_bai_lam = att_id);
     dur_sec := 1200 + (i * 37) % 1500;
     started_ts := NOW() - (interval '20 days') + (i * interval '8 hours');
     submitted_ts := started_ts + (dur_sec * interval '1 second');
@@ -665,6 +659,7 @@ BEGIN
   FOR i IN 1..29 LOOP
     acc_id := student_ids[((i - 1) % 8) + 1];
     att_id := format('BL_SEED_HOA2026_%s', lpad(i::text, 2, '0'));
+    CONTINUE WHEN EXISTS (SELECT 1 FROM bai_lam WHERE ma_bai_lam = att_id);
     dur_sec := 1100 + (i * 41) % 1400;
     started_ts := NOW() - (interval '18 days') + (i * interval '7 hours');
     submitted_ts := started_ts + (dur_sec * interval '1 second');
@@ -737,6 +732,7 @@ BEGIN
   FOR i IN 1..31 LOOP
     acc_id := student_ids[((i - 1) % 8) + 1];
     att_id := format('BL_SEED_TOAN2026_%s', lpad(i::text, 2, '0'));
+    CONTINUE WHEN EXISTS (SELECT 1 FROM bai_lam WHERE ma_bai_lam = att_id);
     dur_sec := 1800 + (i * 53) % 1800;
     started_ts := NOW() - (interval '25 days') + (i * interval '6 hours');
     submitted_ts := started_ts + (dur_sec * interval '1 second');
@@ -811,5 +807,130 @@ ON CONFLICT (ma_tai_khoan, ma_cau_hoi) DO UPDATE SET
   ma_bai_lam = EXCLUDED.ma_bai_lam,
   so_lan_sai = EXCLUDED.so_lan_sai,
   da_khac_phuc = EXCLUDED.da_khac_phuc;
+
+-- PHẦN 5: MỞ RỘNG NGÂN HÀNG CÂU HỎI LUYỆN TẬP PHONG PHÚ CHO CÁC CHỦ ĐỀ / MỨC ĐỘ / DẠNG CÂU
+-- Đảm bảo khi học sinh chọn 5 - 10 câu hỏi theo chủ đề/mức độ/dạng câu thì
+-- ngân hàng có đủ câu hỏi đa dạng để random nhiều lượt khác nhau.
+-- ============================================================================
+INSERT INTO cau_hoi (
+  ma_cau_hoi, ma_ngan_hang, ma_chu_de, noi_dung, dinh_dang_cau, muc_do,
+  du_lieu_cau_hoi, dap_an_dung, loi_giai, da_duyet, sai_so_cho_phep, muc_truy_cap, trang_thai
+) VALUES
+  (
+    'CH_TOAN_KSHS_06', 'NH_TOAN_2026', 'TOAN_KSHS',
+    'Cho hàm số y = x³ - 3x + 2. Giá trị cực đại của hàm số đã cho bằng bao nhiêu?',
+    'nhieu_lua_chon', 'biet',
+    '{"phuong_an": ["0", "4", "2", "-1"]}'::jsonb,
+    '{"index": 1, "dap_an": "B"}'::jsonb,
+    'y'' = 3x² - 3 = 0 ⇔ x = ±1. Tại x = -1 hàm số đạt cực đại y(-1) = 4.',
+    true, NULL, 'free', 'published'
+  ),
+  (
+    'CH_TOAN_KSHS_07', 'NH_TOAN_2026', 'TOAN_KSHS',
+    'Đồ thị hàm số y = (2x - 1)/(x + 1) có đường tiệm cận ngang là đường thẳng nào sau đây?',
+    'nhieu_lua_chon', 'biet',
+    '{"phuong_an": ["y = 2", "y = -1", "x = -1", "x = 2"]}'::jsonb,
+    '{"index": 0, "dap_an": "A"}'::jsonb,
+    'lim(x→±∞) (2x - 1)/(x + 1) = 2 nên tiệm cận ngang là y = 2.',
+    true, NULL, 'free', 'published'
+  ),
+  (
+    'CH_TOAN_KSHS_08', 'NH_TOAN_2026', 'TOAN_KSHS',
+    'Đồ thị hàm số y = (x + 3)/(x - 2) có đường tiệm cận đứng là đường thẳng nào?',
+    'nhieu_lua_chon', 'biet',
+    '{"phuong_an": ["x = -3", "x = 2", "y = 1", "y = 2"]}'::jsonb,
+    '{"index": 1, "dap_an": "B"}'::jsonb,
+    'Mẫu số x - 2 = 0 ⇔ x = 2 và tử số khác 0 nên x = 2 là tiệm cận đứng.',
+    true, NULL, 'free', 'published'
+  ),
+  (
+    'CH_TOAN_KSHS_09', 'NH_TOAN_2026', 'TOAN_KSHS',
+    'Hàm số y = x⁴ - 2x² + 1 có bao nhiêu điểm cực trị?',
+    'nhieu_lua_chon', 'biet',
+    '{"phuong_an": ["1", "2", "3", "0"]}'::jsonb,
+    '{"index": 2, "dap_an": "C"}'::jsonb,
+    'y'' = 4x³ - 4x = 4x(x² - 1) có 3 nghiệm phân biệt x = 0, x = ±1 nên hàm số có 3 điểm cực trị.',
+    true, NULL, 'free', 'published'
+  ),
+  (
+    'CH_TOAN_KSHS_10', 'NH_TOAN_2026', 'TOAN_KSHS',
+    'Giá trị lớn nhất của hàm số f(x) = -x² + 4x - 1 trên đoạn [0; 3] bằng:',
+    'nhieu_lua_chon', 'biet',
+    '{"phuong_an": ["2", "3", "-1", "4"]}'::jsonb,
+    '{"index": 1, "dap_an": "B"}'::jsonb,
+    'Đỉnh parabol tại x = 2 ∈ [0; 3], f(2) = 3 là GTLN.',
+    true, NULL, 'free', 'published'
+  ),
+  (
+    'CH_TOAN_KSHS_11', 'NH_TOAN_2026', 'TOAN_KSHS',
+    'Cho hàm số y = (x² - 3x + 2)/(x - 1). Khẳng định nào sau đây đúng trên khoảng (1; +∞)?',
+    'nhieu_lua_chon', 'hieu',
+    '{"phuong_an": ["Hàm số luôn đồng biến", "Hàm số luôn nghịch biến", "Hàm số không đổi", "Hàm số có cực đại tại x = 2"]}'::jsonb,
+    '{"index": 0, "dap_an": "A"}'::jsonb,
+    'Với x ≠ 1, y = x - 2 có đạo hàm y'' = 1 > 0 nên đồng biến trên (1; +∞).',
+    true, NULL, 'free', 'published'
+  ),
+  (
+    'CH_TOAN_KSHS_12', 'NH_TOAN_2026', 'TOAN_KSHS',
+    'Cho hàm số bậc ba y = x³ - 3x² + 2. Xét tính đúng sai của các mệnh đề sau:',
+    'dung_sai', 'hieu',
+    '{"menh_de": [{"id": "a", "text": "Đạo hàm của hàm số là y'' = 3x² - 6x"}, {"id": "b", "text": "Hàm số đạt cực đại tại x = 0"}, {"id": "c", "text": "Hàm số đồng biến trên khoảng (0; 2)"}, {"id": "d", "text": "Đồ thị hàm số cắt trục tung tại điểm (0; 2)"}]}'::jsonb,
+    '{"menh_de": {"a": true, "b": true, "c": false, "d": true}}'::jsonb,
+    'Trên (0; 2) ta có y'' = 3x(x - 2) < 0 nên hàm số nghịch biến, mệnh đề c Sai; a, b, d Đúng.',
+    true, NULL, 'free', 'published'
+  ),
+  (
+    'CH_TOAN_KSHS_13', 'NH_TOAN_2026', 'TOAN_KSHS',
+    'Gọi M và m lần lượt là giá trị lớn nhất và giá trị nhỏ nhất của hàm số y = x³ - 3x + 1 trên đoạn [0; 2]. Tính tổng M + m.',
+    'tra_loi_ngan', 'van_dung',
+    '{"don_vi": ""}'::jsonb,
+    '{"gia_tri": "2"}'::jsonb,
+    'Trên [0; 2]: y(0) = 1, y(1) = -1, y(2) = 3 ⇒ M = 3, m = -1 ⇒ M + m = 2.',
+    true, 0, 'free', 'published'
+  ),
+  (
+    'CH_TOAN_NT_04', 'NH_TOAN_2026', 'TOAN_NT',
+    'Họ nguyên hàm của hàm số f(x) = 2x + cos(x) là:',
+    'nhieu_lua_chon', 'biet',
+    '{"phuong_an": ["x² + sin(x) + C", "x² - sin(x) + C", "2 + sin(x) + C", "2x² + sin(x) + C"]}'::jsonb,
+    '{"index": 0, "dap_an": "A"}'::jsonb,
+    '∫(2x + cos x)dx = x² + sin x + C.',
+    true, NULL, 'free', 'published'
+  ),
+  (
+    'CH_TOAN_NT_05', 'NH_TOAN_2026', 'TOAN_NT',
+    'Tính tích phân I = ∫(từ 0 đến 1) (3x² + 1)dx.',
+    'tra_loi_ngan', 'hieu',
+    '{"don_vi": ""}'::jsonb,
+    '{"gia_tri": "2"}'::jsonb,
+    'I = (x³ + x)|_0^1 = 1 + 1 = 2.',
+    true, 0, 'free', 'published'
+  ),
+  (
+    'CH_LI_DD_03', 'NH_LI_2026', 'LI_DD',
+    'Một chất điểm dao động điều hòa với phương trình x = 6cos(4πt) (cm). Biên độ dao động của chất điểm là bao nhiêu cm?',
+    'nhieu_lua_chon', 'biet',
+    '{"phuong_an": ["4 cm", "6 cm", "4π cm", "12 cm"]}'::jsonb,
+    '{"index": 1, "dap_an": "B"}'::jsonb,
+    'Biên độ A = 6 cm.',
+    true, NULL, 'free', 'published'
+  ),
+  (
+    'CH_LI_DD_04', 'NH_LI_2026', 'LI_DD',
+    'Con lắc lò xo có độ cứng k = 100 N/m, vật nặng khối lượng m = 0,25 kg dao động điều hòa. Tần số góc ω của dao động bằng bao nhiêu rad/s?',
+    'tra_loi_ngan', 'hieu',
+    '{"don_vi": "rad/s"}'::jsonb,
+    '{"gia_tri": "20"}'::jsonb,
+    'ω = √(k/m) = √(100 / 0,25) = √400 = 20 rad/s.',
+    true, 0, 'free', 'published'
+  )
+ON CONFLICT (ma_cau_hoi) DO UPDATE SET
+  noi_dung = EXCLUDED.noi_dung,
+  du_lieu_cau_hoi = EXCLUDED.du_lieu_cau_hoi,
+  dap_an_dung = EXCLUDED.dap_an_dung,
+  loi_giai = EXCLUDED.loi_giai,
+  da_duyet = true,
+  trang_thai = 'published';
+
 
 COMMIT;

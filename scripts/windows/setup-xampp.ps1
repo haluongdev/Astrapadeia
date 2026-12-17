@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # setup-xampp.ps1 — Hỗ trợ cấu hình Scholyx với XAMPP trên Windows
 # - Tạo backend\.env từ backend\.env.example nếu chưa có
 # - Kiểm tra php.ini của XAMPP (pdo_pgsql, pgsql, mbstring, openssl, curl, fileinfo)

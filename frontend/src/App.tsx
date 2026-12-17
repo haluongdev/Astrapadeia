@@ -27,6 +27,8 @@ import { ProgressModule } from './components/ProgressModule';
 import { AIAssistantModule } from './components/AIAssistantModule';
 import { ContentAdminModule } from './components/ContentAdminModule';
 import { SystemAdminModule } from './components/SystemAdminModule';
+import { QtndWorkspaceLayout } from './components/admin/QtndWorkspaceLayout';
+import { QtndDashboardPanel } from './components/admin/QtndDashboardPanel';
 
 // Modals
 import { VIPPaymentModal } from './components/VIPPaymentModal';
@@ -72,50 +74,34 @@ const MainAppContent: React.FC = () => {
   const screenMeta = getScreenMetadata(activeScreenId);
   const accessResult = canAccessScreen(currentUser, activeScreenId);
   const isRoleAuthorized = accessResult.allowed;
+  const isQtndRole = currentUser.role === 'qtnd';
 
-  return (
-    <div className="relative min-h-screen text-slate-100 flex flex-col justify-between cosmic-grid selection:bg-indigo-500/30 selection:text-indigo-200">
-      {/* 0. Lớp hình nền cố định đồng bộ Ngày & Đêm (luôn nằm dưới cùng, phía sau toàn bộ nội dung) */}
-      <div className="astr-theme-wallpaper" aria-hidden="true" />
+  const viewportContent = !isRoleAuthorized ? (
+    <AccessGuard
+      activeScreenId={activeScreenId}
+      screenMeta={screenMeta}
+      accessResult={accessResult}
+      navigateTo={navigateTo}
+      onOpenVIPModal={() => setShowVIPModal(true)}
+      onOpenGuestTrial={() => setShowTrialModal(true)}
+      onOpenNavigator={() => setSearchPaletteOpen(true)}
+    />
+  ) : (
+    <>
+      {/* Screen Routing Resolution (30 Screens per Figma & SRS) */}
 
-      {/* 1. Twinkling Astronomical Starfield and Shooting Stars Canvas */}
-      <StarfieldBackground />
-
-
-      {/* 3. Persistent Unified Header/Navbar */}
-      <Navbar
-        onOpenVIPModal={() => setShowVIPModal(true)}
-        onOpenProfileModal={() => setShowProfileModal(true)}
-        onOpenFeedbackModal={() => setShowFeedbackModal(true)}
-      />
-
-
-      {/* 5. Main Dynamic Viewport */}
-      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-12">
-        {/* RBAC Authorization Guard with 3 specific guidance modes */}
-        {!isRoleAuthorized ? (
-          <AccessGuard
-            activeScreenId={activeScreenId}
-            screenMeta={screenMeta}
-            accessResult={accessResult}
-            navigateTo={navigateTo}
-            onOpenVIPModal={() => setShowVIPModal(true)}
-            onOpenGuestTrial={() => setShowTrialModal(true)}
-            onOpenNavigator={() => setSearchPaletteOpen(true)}
-          />
+      {/* 01 · Trang chủ Astrapeidia / Dashboard QTND */}
+      {activeScreenId === 'home' &&
+        (isQtndRole ? (
+          <QtndDashboardPanel />
         ) : (
-          <>
-            {/* Screen Routing Resolution (30 Screens per Figma & SRS) */}
-
-            {/* 01 · Trang chủ Astrapeidia */}
-            {activeScreenId === 'home' && (
-              <StudentHome
-                onStartPractice={handleStartPracticeWithSubject}
-                onOpenExam={() => navigateTo('exam-catalog')}
-                onOpenGuestTrial={() => setShowTrialModal(true)}
-                onOpenVIPModal={() => setShowVIPModal(true)}
-              />
-            )}
+          <StudentHome
+            onStartPractice={handleStartPracticeWithSubject}
+            onOpenExam={() => navigateTo('exam-catalog')}
+            onOpenGuestTrial={() => setShowTrialModal(true)}
+            onOpenVIPModal={() => setShowVIPModal(true)}
+          />
+        ))}
 
         {/* 02 · Đăng nhập */}
         {activeScreenId === 'auth-login' && (
@@ -319,7 +305,7 @@ const MainAppContent: React.FC = () => {
 
         {/* 24 · Chấm tự luận & chấm lại (QTND) */}
         {activeScreenId === 'cms-grading' && (
-          <ContentAdminModule initialTab="questions" />
+          <ContentAdminModule initialTab="grading" />
         )}
 
         {/* 25 · Tài liệu tri thức RAG (QTND) */}
@@ -329,29 +315,7 @@ const MainAppContent: React.FC = () => {
 
         {/* 26 · Phản hồi & chất lượng nội dung (QTND) */}
         {activeScreenId === 'cms-feedback' && (
-          <div className="space-y-6">
-            <div className="p-6 rounded-xl cosmic-card border border-emerald-500/30 space-y-3">
-              <span className="text-xs uppercase font-bold text-emerald-400">
-                Quản lý Phản Hồi & Chất Lượng Nội Dung
-              </span>
-              <h2 className="text-2xl font-bold text-white font-space">
-                Phản Hồi & Đánh Giá Chất Lượng Câu Hỏi
-              </h2>
-              <p className="text-xs text-slate-300">
-                Theo dõi các báo lỗi câu hỏi từ học sinh, tỷ lệ đúng thực tế và phản hồi trực tiếp cho người học.
-              </p>
-              <div className="pt-2">
-                <button
-                  onClick={() => setShowFeedbackModal(true)}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-1.5"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span>Mở Form Góp Ý & Phản Hồi</span>
-                </button>
-              </div>
-            </div>
-            <ContentAdminModule initialTab="questions" />
-          </div>
+          <ContentAdminModule initialTab="feedback" />
         )}
 
         {/* 27 · Tổng quan & tài khoản (QTV) */}
@@ -387,8 +351,44 @@ const MainAppContent: React.FC = () => {
         ].includes(activeScreenId) && (
           <ScreenPlaceholder screenId={activeScreenId} onNavigate={navigateTo} />
         )}
-          </>
-        )}
+    </>
+  );
+
+  if (isQtndRole) {
+    return (
+      <>
+        <QtndWorkspaceLayout onOpenProfileModal={() => setShowProfileModal(true)}>
+          {viewportContent}
+        </QtndWorkspaceLayout>
+        <UserProfileModal isOpen={showProfileModal} onClose={() => setShowProfileModal(false)} />
+        <FeedbackModal isOpen={showFeedbackModal} onClose={() => setShowFeedbackModal(false)} />
+        <ScreenNavigatorModal
+          isOpen={isSearchPaletteOpen}
+          onClose={() => setSearchPaletteOpen(false)}
+          onSelectScreen={navigateTo}
+        />
+      </>
+    );
+  }
+
+  return (
+    <div className="relative min-h-screen text-slate-100 flex flex-col justify-between cosmic-grid selection:bg-indigo-500/30 selection:text-indigo-200">
+      {/* 0. Lớp hình nền cố định đồng bộ Ngày & Đêm (luôn nằm dưới cùng, phía sau toàn bộ nội dung) */}
+      <div className="astr-theme-wallpaper" aria-hidden="true" />
+
+      {/* 1. Twinkling Astronomical Starfield and Shooting Stars Canvas */}
+      <StarfieldBackground />
+
+      {/* 3. Persistent Unified Header/Navbar */}
+      <Navbar
+        onOpenVIPModal={() => setShowVIPModal(true)}
+        onOpenProfileModal={() => setShowProfileModal(true)}
+        onOpenFeedbackModal={() => setShowFeedbackModal(true)}
+      />
+
+      {/* 5. Main Dynamic Viewport */}
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-12">
+        {viewportContent}
       </main>
 
       {/* 6. Cosmic Footer */}
@@ -437,6 +437,11 @@ const MainAppContent: React.FC = () => {
         }}
       />
       <FeedbackModal isOpen={showFeedbackModal} onClose={() => setShowFeedbackModal(false)} />
+      <ScreenNavigatorModal
+        isOpen={isSearchPaletteOpen}
+        onClose={() => setSearchPaletteOpen(false)}
+        onSelectScreen={navigateTo}
+      />
     </div>
   );
 };

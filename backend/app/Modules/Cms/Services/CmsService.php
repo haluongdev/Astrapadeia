@@ -7,6 +7,7 @@ namespace Scholyx\Modules\Cms\Services;
 use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Modules\AI\Services\AIService;
+use Scholyx\Modules\Cms\Repositories\AssetRepository;
 use Scholyx\Modules\Cms\Repositories\CmsRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Database\DatabaseConnection;
@@ -29,12 +30,16 @@ final class CmsService
     public const MAX_DOCUMENT_BYTES = 200_000;
 
     /**
-     * @return array{items: array<int, array<string, mixed>>}
+     * @param array<string, mixed> $filters
+     * @return array<string, mixed>
      */
-    public function list(string $kind): array
+    public function list(string $kind, array $filters = [], ?string $id = null): array
     {
-        $items = (new CmsRepository(DatabaseConnection::getInstance()))->listByKind($kind);
-        return ['items' => $items];
+        $repo = new CmsRepository(DatabaseConnection::getInstance());
+        if ($kind === 'lessons') {
+            return $repo->lessons($filters, $id);
+        }
+        return ['items' => $repo->listByKind($kind)];
     }
 
     /**
@@ -43,6 +48,20 @@ final class CmsService
      */
     public function upsert(string $actorId, string $kind, string $id, array $document): array
     {
+        $expectedVersion = $kind === 'lessons' ? ($document['expectedVersion'] ?? null) : null;
+        if ($kind === 'lessons') {
+            unset($document['expectedVersion'], $document['version']);
+        }
+        if ($expectedVersion !== null && (!is_int($expectedVersion) || $expectedVersion < 0)) {
+            throw new BadRequestException('Phiên bản bài giảng không hợp lệ');
+        }
+
+        $hasLinks = $kind === 'lessons' && array_key_exists('assetLinks', $document);
+        $links = $hasLinks ? $document['assetLinks'] : null;
+        if ($hasLinks) {
+            unset($document['assetLinks']);
+        }
+
         $payloadJson = json_encode($document, JSON_UNESCAPED_UNICODE);
         if (
             !ScholyxFormat::matches($id, ScholyxFormat::CMS_ID)
@@ -55,13 +74,22 @@ final class CmsService
             throw new BadRequestException('CMS document invalid or too large');
         }
 
-        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $kind, $id, $document, $payloadJson): void {
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $kind, $id, $document, $payloadJson, $hasLinks, $links, $expectedVersion): void {
             $repo = new CmsRepository($pdo);
-            $repo->upsertDocument($kind, $id, $payloadJson, $actorId);
-            $repo->syncToDomainTables($kind, $id, $document, $actorId);
+            if ($kind === 'lessons') {
+                $repo->syncToDomainTables($kind, $id, $document, $actorId, !$hasLinks, $expectedVersion);
+                $repo->mergeLessonDocument($id, $payloadJson, $actorId);
+                if ($hasLinks) {
+                    AssetRepository::saveLinks('bai_giang', $id, ['items' => $links], bumpLessonVersion: false);
+                }
+            } else {
+                $repo->upsertDocument($kind, $id, $payloadJson, $actorId);
+                $repo->syncToDomainTables($kind, $id, $document, $actorId);
+            }
             (new AuditLogRepository($pdo))->record($actorId, 'CMS_UPSERT', "{$kind}:{$id}", ['kind' => $kind]);
         });
 
+        // Preserve Astrapadeia's automatic RAG vector indexing for approved knowledge docs.
         if ($kind === 'rag' && (($document['status'] ?? null) === 'approved' || ($document['da_duyet'] ?? null) === true)) {
             try {
                 (new AIService())->indexRagDocument($id);

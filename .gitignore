@@ -45,7 +45,13 @@ backend/storage/logs/*
 backend/storage/framework/cache/*
 backend/storage/framework/sessions/*
 backend/storage/framework/views/*
+backend/storage/framework/testing/*
+backend/storage/framework/testing/
 backend/storage/app/public/*
+backend/storage/app/private/uploads/*
+!backend/storage/app/private/uploads/.gitkeep
+backend/storage/uploads/*
+!backend/storage/uploads/.gitkeep
 !backend/storage/app/curriculum/
 !backend/storage/app/curriculum/*.json
 ai_service/.venv/

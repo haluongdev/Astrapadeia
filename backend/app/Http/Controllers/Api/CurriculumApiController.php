@@ -23,7 +23,7 @@ final class CurriculumApiController
     public function getLessonKeyPoints(Request $req): JsonResponse
     {
         $lessonId = (string)ScholyxRequestInput::route($req, 'lessonId', '');
-        return ScholyxJsonResponse::make($this->service->getLessonKeyPoints($lessonId));
+        return ScholyxJsonResponse::noStore($this->service->getLessonKeyPoints($lessonId, ScholyxRequestInput::account($req)['id'] ?? null, $req->query('legacyOnly') === '1'));
     }
 
     public function saveLessonKeyPoints(Request $req): JsonResponse

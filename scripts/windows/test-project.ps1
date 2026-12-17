@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # test-project.ps1 — Kiểm thử toàn diện dự án Scholyx (Laravel 13 Backend + React 19 Frontend)
 # Kiểm tra:
 #   1. PHP Syntax Lint (php -l) trên toàn bộ file PHP của Laravel 13
@@ -11,6 +11,19 @@ $ErrorActionPreference = "Stop"
 $RootDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $BackendDir = Join-Path $RootDir "backend"
 $FrontendDir = Join-Path $RootDir "frontend"
+. (Join-Path $PSScriptRoot "resolve-php.ps1")
+
+$phpRes = Resolve-ScholyxPhp -BackendDir $BackendDir
+if (-not $phpRes.Path) {
+    Write-Host "[FAIL] Khong tim thay PHP >= $($phpRes.MinVersion)." -ForegroundColor Red
+    if ($phpRes.Incompatible.Count -gt 0) {
+        Write-Host "       Da bo qua PHP qua cu: $(Format-ScholyxPhpCandidates $phpRes.Incompatible)" -ForegroundColor Yellow
+    }
+    exit 1
+}
+$PhpExe = $phpRes.Path
+Use-ScholyxPhpInPath -PhpExe $PhpExe
+$PhpExtArgs = @(Get-ScholyxPhpExtArgs -PhpExe $PhpExe)
 
 Write-Host "==============================================================" -ForegroundColor Cyan
 Write-Host "   SCHOLYX - CHẠY KIỂM THỬ TOÀN DIỆN (LARAVEL 13 & REACT 19)" -ForegroundColor Cyan
@@ -31,7 +44,7 @@ $phpScanPaths = @(
 $phpFiles = Get-ChildItem -Path $phpScanPaths -Filter "*.php" -Recurse | Where-Object { $_.FullName -notmatch "\\bootstrap\\cache\\" }
 $lintCount = 0
 foreach ($file in $phpFiles) {
-    $output = & php -l $file.FullName 2>&1
+    $output = & $PhpExe -l $file.FullName 2>&1
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[FAIL] Lỗi cú pháp tại $($file.FullName): $output" -ForegroundColor Red
         exit 1
@@ -43,7 +56,17 @@ Write-Host "[PASS] Đã kiểm tra $lintCount file PHP — 0 lỗi cú pháp." -
 # 2. Composer Validate
 Write-Host "`n[2/5] Kiểm tra composer.json..." -ForegroundColor Cyan
 Push-Location $BackendDir
-& composer validate --strict
+$composerCmd = Get-Command composer -ErrorAction SilentlyContinue
+$composerPhar = Join-Path $RootDir "composer.phar"
+if ($composerCmd) {
+    & composer validate --strict
+} elseif (Test-Path -LiteralPath $composerPhar) {
+    & $PhpExe @PhpExtArgs $composerPhar validate --strict
+} else {
+    Pop-Location
+    Write-Host "[FAIL] Không tìm thấy composer hoặc composer.phar!" -ForegroundColor Red
+    exit 1
+}
 if ($LASTEXITCODE -ne 0) {
     Pop-Location
     Write-Host "[FAIL] composer.json không hợp lệ!" -ForegroundColor Red
@@ -53,13 +76,13 @@ Write-Host "[PASS] composer.json hợp lệ." -ForegroundColor Green
 
 # 3. Laravel Artisan Boot
 Write-Host "`n[3/5] Kiểm tra Laravel 13 Artisan Boot & Health..." -ForegroundColor Cyan
-& php artisan --version
+& $PhpExe @PhpExtArgs artisan --version
 if ($LASTEXITCODE -ne 0) {
     Pop-Location
     Write-Host "[FAIL] Laravel Artisan boot thất bại!" -ForegroundColor Red
     exit 1
 }
-& php artisan scholyx:health
+& $PhpExe @PhpExtArgs artisan scholyx:health
 
 # 4. PHPUnit
 $phpunitBin = Join-Path $BackendDir "vendor\bin\phpunit.bat"
@@ -68,7 +91,7 @@ if (-not (Test-Path $phpunitBin)) {
 }
 if (Test-Path $phpunitBin) {
     Write-Host "`n[4/5] Chạy bộ kiểm thử PHPUnit trên Laravel 13..." -ForegroundColor Cyan
-    & php (Join-Path $BackendDir "vendor\bin\phpunit") --configuration phpunit.xml --testdox
+    & $PhpExe @PhpExtArgs (Join-Path $BackendDir "vendor\bin\phpunit") --configuration phpunit.xml --testdox
     if ($LASTEXITCODE -ne 0) {
         Pop-Location
         Write-Host "[FAIL] PHPUnit thất bại!" -ForegroundColor Red

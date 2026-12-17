@@ -142,6 +142,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 }) => {
   const {
     currentUser,
+    questions,
     examSubmissions,
     submitExamOrPractice,
     refreshLearningState,
@@ -243,7 +244,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
   const loadExamsCatalog = useCallback(async () => {
     setCatalogLoading(true);
     setExamError(null);
-    const localMapped: ApiExamSummary[] = PAST_NATIONAL_EXAMS.map((ex) => {
+    const localMapped: ApiExam[] = PAST_NATIONAL_EXAMS.map((ex) => {
       const codeMap: Record<string, string> = {
         toan: 'TOAN',
         ly: 'VAT_LI',
@@ -255,6 +256,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
         van: 'NGU_VAN',
       };
       const maMon = codeMap[ex.subjectId] || ex.subjectId.toUpperCase();
+      const totalQ = ex.parts.reduce((sum, part) => sum + part.questionIds.length, 0);
       return {
         ma_de: ex.id,
         ma_mon: maMon,
@@ -267,20 +269,22 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             : ex.subjectId === 'su' ? 'Lịch Sử'
             : ex.subjectId === 'dia' ? 'Địa Lí'
             : 'Ngữ Văn',
+        tieu_de: ex.title,
         ten_de: ex.title,
         loai_de: 'thi_thu',
+        nam: ex.year || 2025,
         nam_hoc: ex.year || 2025,
         thoi_gian_phut: ex.durationMinutes || 50,
-        tong_so_cau: Math.max(22, ex.questionIds?.length || 28),
+        tong_so_cau: Math.max(22, totalQ || 28),
         diem_toi_da: ex.maxScore || 10,
         muc_do_tong: 'chuan_thpt',
         muc_truy_cap: 'free',
         mo_ta: ex.description || 'Đề thi Tốt nghiệp THPT chương trình mới cấu trúc 3 phần chuẩn Bộ GD&ĐT.',
-      } as unknown as ApiExamSummary;
+      } as unknown as ApiExam;
     }).filter((item) => {
       if (selectedSubject !== 'all' && item.ma_mon !== selectedSubject) return false;
-      if (selectedYear !== 'all' && String(item.nam_hoc) !== String(selectedYear)) return false;
-      if (searchQuery.trim() && !item.ten_de.toLowerCase().includes(searchQuery.trim().toLowerCase())) return false;
+      if (selectedYear !== 'all' && String(item.nam_hoc ?? item.nam ?? '') !== String(selectedYear)) return false;
+      if (searchQuery.trim() && !(item.ten_de ?? item.tieu_de ?? '').toLowerCase().includes(searchQuery.trim().toLowerCase())) return false;
       return true;
     });
 
@@ -688,7 +692,8 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 
   // Start or resume an exam session on Backend PostgreSQL
   const handleStartExam = async () => {
-    if (!selectedExamDetail) return;
+    const examDetail = selectedExamDetail;
+    if (!examDetail) return;
     setExamError(null);
 
     if (currentUser.id === 'guest') {
@@ -759,7 +764,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     return;
 
     try {
-      const res = await learningApi.startOrRecoverExam(selectedExamDetail.ma_de);
+      const res = await learningApi.startOrRecoverExam(examDetail!.ma_de);
       const mappedQuestions = (res.questions ?? []).map(mapApiQuestionToUiQuestion);
       const restoredAnswers: Record<string, UserExamAnswer> = {};
       if (res.savedAnswers) {
@@ -813,7 +818,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
         onOpenVIPModal();
       } else {
         // Fallback tức thì (< 100ms) lắp ghép đề chuẩn từ kho đề QTND khi backend DB chưa sẵn sàng
-        const rawCode = String(selectedExamDetail.ma_mon || 'TOAN').toUpperCase();
+        const rawCode = String(examDetail!.ma_mon || 'TOAN').toUpperCase();
         const uiSubId =
           rawCode === 'VAT_LI' ? 'ly'
             : rawCode === 'HOA_HOC' ? 'hoa'
@@ -823,11 +828,11 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
             : rawCode === 'TIENG_ANH' ? 'anh'
             : rawCode === 'NGU_VAN' ? 'van'
             : 'toan';
-        const assembled = assemblePractice7030FromQTND(uiSubId, Math.max(12, selectedExamDetail.tong_so_cau || 20), questions);
+        const assembled = assemblePractice7030FromQTND(uiSubId, Math.max(12, examDetail!.tong_so_cau || 20), questions);
         if (assembled.items.length > 0) {
           const localAttemptId = `local-exam-${Date.now()}`;
           setActiveAttemptId(localAttemptId);
-          setActiveExam(selectedExamDetail);
+          setActiveExam(examDetail);
           setActiveSections([]);
           setExamQuestions(assembled.items);
           setUserAnswers({});
@@ -842,10 +847,10 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           setServerResult(null);
           setSaveStatus('saved');
           setLastSavedAt(new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-          const mins = selectedExamDetail.thoi_gian_phut || 50;
+          const mins = examDetail!.thoi_gian_phut || 50;
           calibrateServerClock(new Date(Date.now() + mins * 60000).toISOString(), new Date().toISOString(), mins * 60);
           setExamNotice('Đã khởi tạo đề thi chuẩn từ kho đề QTND (< 1s).');
-          navigateTo('exam-room', { examId: selectedExamDetail.ma_de, attemptId: localAttemptId });
+          navigateTo('exam-room', { examId: examDetail!.ma_de, attemptId: localAttemptId });
         } else {
           setExamError(msg);
         }
@@ -950,7 +955,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 
         setServerResult(localResult);
         setIsExamRunning(false);
-        setShowSubmitConfirm(false);
+        setShowSubmitConfirmModal(false);
         submitExamOrPractice({
           id: activeAttemptId,
           examId: activeExam?.ma_de || 'EXAM_LOCAL',

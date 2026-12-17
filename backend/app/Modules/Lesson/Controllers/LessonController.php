@@ -8,6 +8,7 @@ use App\Http\Support\ScholyxJsonResponse;
 use App\Http\Support\ScholyxRequestInput;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Scholyx\Modules\Auth\Repositories\AccountRepository;
 use Scholyx\Modules\Lesson\Services\LessonService;
 
 final class LessonController
@@ -31,8 +32,10 @@ final class LessonController
     public function detail(Request $req): JsonResponse
     {
         $account = ScholyxRequestInput::account($req);
-        $result = $this->service->getLessonDetail(ScholyxRequestInput::route($req, 'lessonId'), $account['id'] ?? null);
-        return ScholyxJsonResponse::make($result);
+        $id = $account['id'] ?? null;
+        $includeAssets = $id !== null && $id !== '' && app(AccountRepository::class)->hasPermission($id, 'content.published.view');
+        $result = $this->service->getLessonDetail(ScholyxRequestInput::route($req, 'lessonId'), $id, $includeAssets, $req->query('includeKeyPoints') === '1');
+        return ScholyxJsonResponse::noStore($result);
     }
 
     public function myProgress(Request $req): JsonResponse

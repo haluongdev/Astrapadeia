@@ -4,7 +4,7 @@
 
 export type UserRole = 'guest' | 'student' | 'qtnd' | 'qtv';
 export type VIPTier = 'free' | 'vip';
-export type CognitiveLevel = 'nhan_biet' | 'thong_hieu' | 'van_dung';
+export type CognitiveLevel = 'nhan_biet' | 'thong_hieu' | 'van_dung' | 'van_dung_cao';
 export type QuestionType = 'choice' | 'true_false' | 'short_answer';
 export type ContentAccessTier = 'public' | 'free' | 'vip';
 export type ContentStatus = 'draft' | 'published' | 'archived';
@@ -171,6 +171,7 @@ export interface Question {
   type: QuestionType;
   level: CognitiveLevel;
   content: string; // Đề bài
+  imageUrl?: string; // Hình ảnh minh họa kèm đề bài (nếu có)
   options?: string[]; // Cho choice (A, B, C, D)
   correctOptionIndex?: number; // 0, 1, 2, 3
   propositions?: TrueFalseProposition[]; // Cho true_false (4 ý a, b, c, d)

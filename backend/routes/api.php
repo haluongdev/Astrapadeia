@@ -11,6 +11,8 @@ use App\Http\Controllers\Api\AuthApiController;
 use App\Http\Controllers\Api\AuthOtpMailController;
 use App\Http\Controllers\Api\BillingApiController;
 use App\Http\Controllers\Api\CmsApiController;
+use App\Http\Controllers\Api\LessonRevisionApiController;
+use App\Http\Controllers\Api\CmsAssetApiController;
 use App\Http\Controllers\Api\CourseApiController;
 use App\Http\Controllers\Api\CurriculumApiController;
 use App\Http\Controllers\Api\ExamApiController;
@@ -149,6 +151,52 @@ Route::post('/payments/webhooks/{provider}', [PaymentWebhookApiController::class
 
 // 7. CMS Content Management (`/api/cms/*`)
 Route::prefix('cms')->middleware('auth:scholyx')->group(static function (): void {
+    Route::prefix('qtnd')->middleware('scholyx.permission:cms.questions')->group(static function (): void {
+        $api = \App\Http\Controllers\Api\QtndDomainApiController::class;
+        Route::get('/banks/{id?}', [$api, 'banks']);
+        Route::post('/banks', [$api, 'saveBank']);
+        Route::put('/banks/{id}', [$api, 'saveBank']);
+        Route::post('/questions/import/preview', [$api, 'previewImport']);
+        Route::post('/questions/import', [$api, 'import']);
+        Route::get('/questions/{id?}', [$api, 'questions']);
+        Route::post('/questions', [$api, 'saveQuestion']);
+        Route::put('/questions/{id}', [$api, 'saveQuestion']);
+        Route::get('/matrices/{id?}', [$api, 'matrices']);
+        Route::post('/matrices', [$api, 'saveMatrix']);
+        Route::put('/matrices/{id}', [$api, 'saveMatrix']);
+        Route::post('/matrices/{id}/generate', [$api, 'generate']);
+    });
+    Route::middleware('scholyx.permission:cms.lessons')->group(static function (): void {
+        Route::get('/lesson-catalog', [CmsApiController::class, 'catalog']);
+        Route::get('/lessons/{id}', [CmsApiController::class, 'lesson']);
+        Route::prefix('/lessons/{id}/revisions')->group(static function (): void {
+            Route::get('/draft', [LessonRevisionApiController::class, 'read']);
+            Route::post('/draft', [LessonRevisionApiController::class, 'create']);
+            Route::put('/draft', [LessonRevisionApiController::class, 'save']);
+            Route::delete('/draft', [LessonRevisionApiController::class, 'cancel']);
+            Route::get('/history', [LessonRevisionApiController::class, 'history']);
+            Route::get('/history/{revisionId}', [LessonRevisionApiController::class, 'show'])->whereUuid('revisionId');
+            Route::post('/restore', [LessonRevisionApiController::class, 'restore']);
+            Route::post('/publish', [LessonRevisionApiController::class, 'publish']);
+        });
+        Route::get('/assets', [CmsAssetApiController::class, 'index']);
+        Route::post('/assets', [CmsAssetApiController::class, 'store']);
+        Route::post('/assets/presign-upload', [CmsAssetApiController::class, 'presignUpload']);
+        Route::post('/assets/complete-upload', [CmsAssetApiController::class, 'completePresignedUpload']);
+        Route::prefix('assets/{assetId}')
+            ->where(['assetId' => '[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}'])
+            ->group(static function (): void {
+                Route::get('/', [CmsAssetApiController::class, 'show']);
+                Route::patch('/', [CmsAssetApiController::class, 'update']);
+                Route::delete('/', [CmsAssetApiController::class, 'remove']);
+                Route::post('/file', [CmsAssetApiController::class, 'replace']);
+                Route::get('/file', [CmsAssetApiController::class, 'adminFile']);
+            });
+        Route::get('/{scope}/{parentId}/assets', [CmsAssetApiController::class, 'listLinks'])
+            ->whereIn('scope', ['lessons', 'topics']);
+        Route::put('/{scope}/{parentId}/assets', [CmsAssetApiController::class, 'saveLinks'])
+            ->whereIn('scope', ['lessons', 'topics']);
+    });
     Route::get('/{kind}', [CmsApiController::class, 'list']);
     Route::put('/{kind}/{id}', [CmsApiController::class, 'upsert']);
     Route::delete('/{kind}/{id}', [CmsApiController::class, 'remove']);
@@ -213,6 +261,9 @@ Route::prefix('lessons')->group(static function (): void {
     Route::get('/continue', [LessonApiController::class, 'continueLearning'])
         ->middleware('auth:scholyx');
     Route::get('/{lessonId}', [LessonApiController::class, 'detail']);
+    Route::get('/{lessonId}/assets/{assetId}/file', [CmsAssetApiController::class, 'lessonFile'])
+        ->whereUuid('assetId')
+        ->middleware(['auth:scholyx', 'scholyx.permission:content.published.view']);
     Route::post('/{lessonId}/progress', [LessonApiController::class, 'saveProgress'])
         ->middleware(['auth:scholyx', 'scholyx.permission:content.published.view']);
     Route::patch('/{lessonId}/progress', [LessonApiController::class, 'saveProgress'])

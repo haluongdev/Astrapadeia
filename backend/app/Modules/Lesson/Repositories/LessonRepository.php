@@ -32,34 +32,13 @@ final class LessonRepository
         if (isset($row['phien_ban'])) {
             $row['phien_ban'] = (int)$row['phien_ban'];
         }
-        $attachments = DatabaseConnection::decodeJson($row['tep_dinh_kem'] ?? '[]', []);
-        $row['tep_dinh_kem'] = $attachments;
         $row['video_url'] = $row['video_url'] ?? null;
         $row['video_watch_url'] = $row['video_watch_url'] ?? null;
         $row['playlist_url'] = $row['playlist_url'] ?? null;
         $row['video_channel'] = $row['video_channel'] ?? null;
         $row['video_title'] = $row['video_title'] ?? null;
         $row['source_document'] = $row['source_document'] ?? null;
-        $row['key_formulas'] = $row['key_formulas'] ?? [];
-
-        if (is_array($attachments)) {
-            foreach ($attachments as $att) {
-                if (!is_array($att)) {
-                    continue;
-                }
-                $type = (string)($att['type'] ?? '');
-                if ($type === 'video' || isset($att['embedUrl']) || isset($att['videoUrl'])) {
-                    $row['video_url'] = $row['video_url'] ?: ($att['embedUrl'] ?? $att['videoUrl'] ?? null);
-                    $row['video_watch_url'] = $row['video_watch_url'] ?: ($att['watchUrl'] ?? $att['url'] ?? null);
-                    $row['playlist_url'] = $row['playlist_url'] ?: ($att['playlistUrl'] ?? null);
-                    $row['video_channel'] = $row['video_channel'] ?: ($att['channel'] ?? null);
-                    $row['video_title'] = $row['video_title'] ?: ($att['title'] ?? null);
-                    $row['source_document'] = $row['source_document'] ?: ($att['sourceDoc'] ?? null);
-                } elseif ($type === 'formulas' && !empty($att['items']) && is_array($att['items'])) {
-                    $row['key_formulas'] = array_values(array_filter(array_map('strval', $att['items'])));
-                }
-            }
-        }
+        $row['key_formulas'] = is_array($row['key_formulas'] ?? null) ? array_values($row['key_formulas']) : [];
         if (isset($row['created_at'])) {
             $row['created_at'] = DatabaseConnection::toIso8601((string)$row['created_at']) ?? (string)$row['created_at'];
         }
@@ -116,7 +95,7 @@ final class LessonRepository
             "SELECT
                b.ma_bai_giang, b.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
                b.tieu_de, b.noi_dung, b.trang_thai, b.muc_truy_cap,
-               b.tep_dinh_kem, b.thoi_luong_phut, b.thu_tu, b.phien_ban,
+               b.mo_ta, b.thoi_luong_phut, b.thu_tu, b.phien_ban,
                b.created_at, b.updated_at
              FROM bai_giang b
              JOIN chu_de c ON c.ma_chu_de = b.ma_chu_de
@@ -170,7 +149,7 @@ final class LessonRepository
             'SELECT
                b.ma_bai_giang, b.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
                b.tieu_de, b.noi_dung, b.trang_thai, b.muc_truy_cap,
-               b.tep_dinh_kem, b.thoi_luong_phut, b.thu_tu, b.phien_ban,
+               b.mo_ta, b.thoi_luong_phut, b.thu_tu, b.phien_ban,
                b.created_at, b.updated_at
              FROM bai_giang b
              JOIN chu_de c ON c.ma_chu_de = b.ma_chu_de
@@ -209,7 +188,7 @@ final class LessonRepository
                td.lan_hoc_cuoi, td.la_yeu_thich, td.ghi_chu, td.tien_do_doc, td.so_lan_hoc,
                b.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
                b.tieu_de, b.noi_dung, b.trang_thai, b.muc_truy_cap,
-               b.tep_dinh_kem, b.thoi_luong_phut, b.thu_tu, b.phien_ban,
+               b.mo_ta, b.thoi_luong_phut, b.thu_tu, b.phien_ban,
                b.created_at, b.updated_at
              FROM tien_do_bai_giang td
              JOIN bai_giang b ON b.ma_bai_giang = td.ma_bai_giang
@@ -235,7 +214,7 @@ final class LessonRepository
      */
     public function upsertProgress(string $accountId, string $lessonId, array $patch): array
     {
-        $maTienDo = sprintf('TD_%s_%s', $lessonId, substr($accountId, 0, 8));
+        $maTienDo = sprintf('TD_%s_%s', $lessonId, str_replace('-', '', $accountId));
         $completed = $patch['completed'] ?? (($patch['progressPercent'] ?? null) === 100 ? true : null);
         $progressPercent = $patch['progressPercent'] ?? (($patch['completed'] ?? false) === true ? 100 : null);
         $favorite = $patch['favorite'] ?? null;

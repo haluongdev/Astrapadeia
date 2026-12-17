@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\Cms\Repositories;
 
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use PDO;
 use Scholyx\Shared\Database\DatabaseConnection;
+use Scholyx\Shared\Database\UnitOfWork;
+use Scholyx\Shared\Exceptions\AppError;
+use Scholyx\Shared\Exceptions\BadRequestException;
 
 /**
  * CmsRepository — Persistence for `cms_documents` and synchronization with domain tables
@@ -15,6 +20,89 @@ final class CmsRepository
 {
     public function __construct(private readonly PDO $pdo)
     {
+    }
+
+    /**
+     * @param array<string, mixed> $filters
+     * @return array{hasMore: bool, items: array<int, array{id: string, payload: array<string, mixed>, updated_at: mixed}>}
+     */
+    public function lessons(array $filters, ?string $id = null): array
+    {
+        $query = DB::connection('pgsql')
+            ->table('bai_giang as b')
+            ->join('chu_de as c', 'c.ma_chu_de', '=', 'b.ma_chu_de')
+            ->leftJoin('cms_documents as d', static function ($join): void {
+                $join->on('d.content_id', '=', 'b.ma_bai_giang')->where('d.kind', 'lessons');
+            })
+            ->select(
+                'b.ma_bai_giang',
+                'b.ma_chu_de',
+                'b.tieu_de',
+                'b.noi_dung',
+                'b.trang_thai',
+                'b.muc_truy_cap',
+                'b.mo_ta',
+                'b.thoi_luong_phut',
+                'b.thu_tu',
+                'b.phien_ban',
+                'b.created_by',
+                'b.updated_by',
+                'b.created_at',
+                'b.updated_at',
+                'c.ma_mon',
+                'c.khoi_lop',
+                'c.ten_chu_de',
+                'd.payload'
+            );
+
+        if ($id !== null) {
+            $query->where('b.ma_bai_giang', $id);
+        }
+        foreach (['subjectId' => 'c.ma_mon', 'topicId' => 'b.ma_chu_de', 'status' => 'b.trang_thai'] as $filter => $field) {
+            if (is_string($filters[$filter] ?? null) && $filters[$filter] !== '') {
+                $query->where($field, $filters[$filter]);
+            }
+        }
+        if (is_string($filters['search'] ?? null) && $filters['search'] !== '') {
+            $query->where('b.tieu_de', 'ilike', '%' . addcslashes(mb_substr($filters['search'], 0, 120), '\\%_') . '%');
+        }
+
+        $page = is_scalar($filters['page'] ?? null) ? max(1, min(100000, (int) $filters['page'])) : 1;
+        $rows = $query->orderByDesc('b.updated_at')->orderBy('b.ma_bai_giang')->simplePaginate(40, ['*'], 'page', $page);
+
+        return [
+            'hasMore' => $rows->hasMorePages(),
+            'items' => array_map(static function ($row): array {
+                $legacy = DatabaseConnection::decodeJson($row->payload, []);
+                if (!is_array($legacy)) {
+                    $legacy = [];
+                }
+                $payload = [
+                    'id' => $row->ma_bai_giang,
+                    'title' => $row->tieu_de,
+                    'content' => $row->noi_dung,
+                    'chapterId' => $row->ma_chu_de,
+                    'subjectId' => $row->ma_mon,
+                    'topic' => $row->ten_chu_de,
+                    'grade' => $row->khoi_lop,
+                    'status' => $row->trang_thai,
+                    'accessTier' => $row->muc_truy_cap,
+                    'description' => $row->mo_ta ?? ($legacy['description'] ?? null),
+                    'durationMinutes' => $row->thoi_luong_phut,
+                    'displayOrder' => $row->thu_tu,
+                    'createdBy' => $row->created_by,
+                    'version' => (int) $row->phien_ban,
+                    'updatedBy' => $row->updated_by,
+                    'createdAt' => $row->created_at,
+                ] + $legacy;
+
+                return [
+                    'id' => $row->ma_bai_giang,
+                    'payload' => $payload,
+                    'updated_at' => $row->updated_at,
+                ];
+            }, $rows->items()),
+        ];
     }
 
     /**
@@ -62,16 +150,38 @@ final class CmsRepository
         ]);
     }
 
+    /** Retain unknown legacy keys when the compatibility client sends only changed fields. */
+    public function mergeLessonDocument(string $id, string $payloadJson, string $actorId): void
+    {
+        $stmt = $this->pdo->prepare(
+            "INSERT INTO public.cms_documents(kind, content_id, payload, updated_by)
+             VALUES ('lessons', :id, CAST(:payload AS jsonb), :actor)
+             ON CONFLICT (kind, content_id) DO UPDATE SET
+               payload = public.cms_documents.payload || EXCLUDED.payload,
+               updated_by = EXCLUDED.updated_by,
+               updated_at = NOW()"
+        );
+        $stmt->execute([':id' => $id, ':payload' => $payloadJson, ':actor' => $actorId]);
+    }
+
     public function deleteDocument(string $kind, string $id): int
     {
+        if ($kind === 'lessons') {
+            return DB::connection('pgsql')
+                ->table('bai_giang')
+                ->where('ma_bai_giang', $id)
+                ->update([
+                    'trang_thai' => 'archived',
+                    'updated_at' => now(),
+                    'phien_ban' => DB::raw('phien_ban + 1'),
+                ]);
+        }
+
         $stmt = $this->pdo->prepare('DELETE FROM public.cms_documents WHERE kind = :kind AND content_id = :id');
         $stmt->execute([':kind' => $kind, ':id' => $id]);
         $deleted = $stmt->rowCount();
 
-        if ($kind === 'lessons') {
-            $arch = $this->pdo->prepare("UPDATE bai_giang SET trang_thai = 'archived' WHERE ma_bai_giang = :id");
-            $arch->execute([':id' => $id]);
-        } elseif ($kind === 'questions') {
+        if ($kind === 'questions') {
             $arch = $this->pdo->prepare("UPDATE cau_hoi SET trang_thai = 'archived' WHERE ma_cau_hoi = :id");
             $arch->execute([':id' => $id]);
         } elseif ($kind === 'exams') {
@@ -88,65 +198,89 @@ final class CmsRepository
     /**
      * @param array<string, mixed> $doc
      */
-    public function syncToDomainTables(string $kind, string $id, array $doc, string $actorId): void
+    public function syncToDomainTables(string $kind, string $id, array $doc, string $actorId, bool $legacyLesson = false, ?int $expectedVersion = null): void
     {
         if ($kind === 'lessons') {
-            $rawTopic = isset($doc['chapterId'])
-                ? (string)$doc['chapterId']
-                : (isset($doc['ma_chu_de']) ? (string)$doc['ma_chu_de'] : null);
-            $maChuDe = $this->resolveTopicId($rawTopic);
-            $tieuDe = trim((string)($doc['title'] ?? $doc['tieu_de'] ?? $id));
-            $noiDung = (string)($doc['content'] ?? $doc['noi_dung'] ?? '');
-            $status = (string)($doc['status'] ?? '');
-            $trangThai = in_array($status, ['draft', 'published', 'archived'], true) ? $status : 'published';
-            $tier = (string)($doc['accessTier'] ?? '');
-            $mucTruyCap = in_array($tier, ['public', 'free', 'vip'], true) ? $tier : 'free';
-            $attachments = [];
-            if (!empty($doc['videoUrl']) || !empty($doc['videoWatchUrl']) || !empty($doc['playlistUrl'])) {
-                $attachments[] = array_filter([
-                    'type' => 'video',
-                    'title' => $doc['videoTitle'] ?? $tieuDe,
-                    'embedUrl' => $doc['videoUrl'] ?? null,
-                    'url' => $doc['videoWatchUrl'] ?? $doc['videoUrl'] ?? null,
-                    'playlistUrl' => $doc['playlistUrl'] ?? null,
-                    'channel' => $doc['videoChannel'] ?? null,
-                    'sourceDoc' => $doc['sourceDocument'] ?? null,
-                ], static fn($v): bool => $v !== null && $v !== '');
+            UnitOfWork::acquireAdvisoryLock($this->pdo, 20261208, UnitOfWork::hashStringToInt($id));
+            $existing = DB::connection('pgsql')->table('bai_giang')->where('ma_bai_giang', $id)->lockForUpdate()->first();
+            $version = (int) ($existing->phien_ban ?? 0);
+            if (
+                ($expectedVersion !== null && $expectedVersion !== $version)
+                || ($existing && !$legacyLesson && $expectedVersion === null)
+            ) {
+                throw new AppError('Bài giảng đã thay đổi hoặc thiếu phiên bản. Hãy tải lại trước khi lưu.', 409, 'LESSON_VERSION_CONFLICT');
             }
-            if (!empty($doc['keyFormulas']) && is_array($doc['keyFormulas'])) {
-                $attachments[] = [
-                    'type' => 'formulas',
-                    'items' => array_values(array_map('strval', $doc['keyFormulas'])),
-                ];
-            }
-            $tepDinhKemJson = $attachments !== []
-                ? json_encode($attachments, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-                : null;
 
+            $input = [
+                'topic' => $doc['chapterId'] ?? $doc['ma_chu_de'] ?? $existing->ma_chu_de ?? null,
+                'title' => trim((string) ($doc['title'] ?? $doc['tieu_de'] ?? $existing->tieu_de ?? $id)),
+                'content' => (string) ($doc['content'] ?? $doc['noi_dung'] ?? $existing->noi_dung ?? ''),
+                'status' => (string) ($doc['status'] ?? $existing->trang_thai ?? 'draft'),
+                'tier' => (string) ($doc['accessTier'] ?? $existing->muc_truy_cap ?? 'free'),
+                'description' => array_key_exists('description', $doc) ? $doc['description'] : ($existing->mo_ta ?? null),
+                'duration' => array_key_exists('durationMinutes', $doc) ? $doc['durationMinutes'] : ($existing->thoi_luong_phut ?? null),
+                'ordering' => $doc['displayOrder'] ?? $existing->thu_tu ?? 0,
+            ];
+
+            if ($input['topic'] === null && $legacyLesson && !array_key_exists('chapterId', $doc) && !array_key_exists('ma_chu_de', $doc)) {
+                $input['topic'] = $this->resolveTopicId(null);
+            }
+
+            $validator = Validator::make($input, [
+                'topic' => 'required|string|max:120',
+                'title' => 'required|string|max:250',
+                'content' => 'string',
+                'status' => 'required|in:draft,published,archived',
+                'tier' => 'required|in:public,free,vip',
+                'description' => 'nullable|string|max:4000',
+                'duration' => 'nullable|integer|min:0|max:100000',
+                'ordering' => 'integer|min:0|max:1000000',
+            ]);
+            if ($validator->fails()) {
+                throw new BadRequestException('Thông tin bài giảng không hợp lệ', 'VALIDATION_ERROR', $validator->errors()->toArray());
+            }
+
+            $topic = DB::connection('pgsql')->table('chu_de')->where('ma_chu_de', $input['topic'])->sharedLock()->first();
+            if (!$topic || (isset($doc['subjectId']) && strcasecmp((string) $doc['subjectId'], (string) $topic->ma_mon) !== 0)) {
+                throw new BadRequestException('Chủ đề không tồn tại hoặc không thuộc môn đã chọn');
+            }
+
+            // Lesson assets are managed exclusively via `cms_assets` + `bai_giang_tai_nguyen`.
+            // `bai_giang` persists only lesson metadata and content.
             $stmt = $this->pdo->prepare(
-                'INSERT INTO bai_giang (ma_bai_giang, ma_chu_de, tieu_de, noi_dung, trang_thai, muc_truy_cap, tep_dinh_kem, created_by)
-                 VALUES (:id, :topic, :title, :content, :status, :tier, COALESCE(CAST(:attachments AS jsonb), \'[]\'::jsonb), :actor)
+                'INSERT INTO bai_giang (
+                   ma_bai_giang, ma_chu_de, tieu_de, noi_dung, trang_thai, muc_truy_cap,
+                   mo_ta, thoi_luong_phut, thu_tu, created_by, updated_by
+                 )
+                 VALUES (
+                   :id, :topic, :title, :content, :status, :tier,
+                   :description, :duration, :ordering, :creator, :updater
+                 )
                  ON CONFLICT (ma_bai_giang) DO UPDATE SET
                    ma_chu_de = EXCLUDED.ma_chu_de,
                    tieu_de = EXCLUDED.tieu_de,
                    noi_dung = EXCLUDED.noi_dung,
                    trang_thai = EXCLUDED.trang_thai,
                    muc_truy_cap = EXCLUDED.muc_truy_cap,
-                   tep_dinh_kem = CASE
-                     WHEN CAST(:attachments AS jsonb) IS NOT NULL THEN EXCLUDED.tep_dinh_kem
-                     ELSE bai_giang.tep_dinh_kem
-                   END,
-                   updated_at = NOW()'
+                   mo_ta = EXCLUDED.mo_ta,
+                   thoi_luong_phut = EXCLUDED.thoi_luong_phut,
+                   thu_tu = EXCLUDED.thu_tu,
+                   updated_by = EXCLUDED.updated_by,
+                   updated_at = NOW(),
+                   phien_ban = bai_giang.phien_ban + 1'
             );
             $stmt->execute([
                 ':id' => $id,
-                ':topic' => $maChuDe,
-                ':title' => $tieuDe,
-                ':content' => $noiDung,
-                ':status' => $trangThai,
-                ':tier' => $mucTruyCap,
-                ':attachments' => $tepDinhKemJson,
-                ':actor' => $actorId,
+                ':topic' => $input['topic'],
+                ':title' => $input['title'],
+                ':content' => $input['content'],
+                ':status' => $input['status'],
+                ':tier' => $input['tier'],
+                ':description' => $input['description'],
+                ':duration' => $input['duration'],
+                ':ordering' => $input['ordering'],
+                ':creator' => $actorId,
+                ':updater' => $actorId,
             ]);
             return;
         }

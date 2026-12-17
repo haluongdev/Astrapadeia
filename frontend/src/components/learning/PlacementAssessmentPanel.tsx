@@ -101,6 +101,9 @@ function buildFallbackQuestionsForSubject(subjectId: string, subjectName: string
       options: t.options,
       correctOptionIndex: t.ans,
       explanation: t.exp,
+      accessTier: 'free',
+      status: 'published',
+      points: 1,
     });
   }
   return out;

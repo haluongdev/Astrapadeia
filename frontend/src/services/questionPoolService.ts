@@ -59,7 +59,9 @@ function buildStructuredLessonQuestions(lesson: Lesson, needed: number, startInd
         content: `[${cleanTitle}] Vận dụng kiến thức mục **${kpTitle}**${formula ? ` (công thức ${formula})` : ''}, cho biết có bao nhiêu bước trọng tâm bắt buộc khi giải dạng bài số ${seq} của bài học này? (Nhập số nguyên 1, 2, 3 hoặc 4)`,
         shortAnswerKey: '3',
         explanation: `Theo kiến thức trọng tâm "${kpTitle}" của bài ${cleanTitle}: gồm 3 bước chuẩn — (1) Xác định điều kiện/giả thiết, (2) Áp dụng công thức ${formula || 'trọng tâm'}, (3) Đối chiếu điều kiện và kết luận.`,
+        accessTier: 'free',
         status: 'published',
+        points: 0.5,
       });
     } else {
       const levelPrompt =
@@ -96,7 +98,9 @@ function buildStructuredLessonQuestions(lesson: Lesson, needed: number, startInd
         explanation: kp?.content
           ? `${kp.content}${formula ? `\n\nCông thức chuẩn: ${formula}` : ''}`
           : `Đáp án A đúng vì tuân thủ chặt chẽ lý thuyết và công thức trọng tâm của bài ${cleanTitle}.`,
+        accessTier: 'free',
         status: 'published',
+        points: 0.25,
       });
     }
   }

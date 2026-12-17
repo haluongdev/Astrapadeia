@@ -1,6 +1,6 @@
-import { authApi } from '../services/authApi';
-import { notificationsApi } from '../services/adminApi';
-import React, { useEffect, useState } from 'react';
+import { authApi } from "../services/authApi";
+import { notificationsApi } from "../services/adminApi";
+import React, { useEffect, useState } from "react";
 import {
   Sparkles,
   BookOpen,
@@ -32,12 +32,16 @@ import {
   Clock,
   LayoutDashboard,
   Users,
-  Sliders
-} from 'lucide-react';
-import { useApp } from '../context/AppContext';
-import { UserRole, ScreenId } from '../types';
-import { getScreenMetadata, SCREEN_REGISTRY, canAccessScreen } from '../routes/screenRegistry';
-import { ThemeToggle } from './common/ThemeToggle';
+  Sliders,
+} from "lucide-react";
+import { useApp } from "../context/AppContext";
+import { UserRole, ScreenId } from "../types";
+import {
+  getScreenMetadata,
+  SCREEN_REGISTRY,
+  canAccessScreen,
+} from "../routes/screenRegistry";
+import { ThemeToggle } from "./common/ThemeToggle";
 
 interface NavbarProps {
   onOpenVIPModal: () => void;
@@ -48,7 +52,7 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   onOpenVIPModal,
   onOpenProfileModal,
-  onOpenFeedbackModal
+  onOpenFeedbackModal,
 }) => {
   const {
     currentUser,
@@ -56,14 +60,14 @@ export const Navbar: React.FC<NavbarProps> = ({
     navigateTo,
     switchRole,
     mistakeItems,
-    setSearchPaletteOpen
+    setSearchPaletteOpen,
   } = useApp();
 
   // Đăng xuất tức thì < 50ms: xóa phiên ngay, reset toàn bộ state người dùng, không chờ backend
   const handleRealLogout = () => {
     setShowUserMenu(false);
     setShowMobileMenu(false);
-    switchRole('guest');
+    switchRole("guest");
   };
 
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -73,234 +77,350 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [showMobileMenu, setShowMobileMenu] = useState(false);
 
   const vietjackSubjects = [
-    { id: 'toan', label: 'Toán Học', desc: 'Đạo hàm, Nguyên hàm, Oxyz, Xác suất' },
-    { id: 'ly', label: 'Vật Lí', desc: 'Vật lí nhiệt, Khí lí tưởng, Từ trường, Hạt nhân' },
-    { id: 'hoa', label: 'Hóa Học', desc: 'Ester-Lipid, Carbohydrate, Amine, Pin điện' },
-    { id: 'anh', label: 'Tiếng Anh', desc: 'Ngữ pháp, Từ vựng, Đọc hiểu & Luyện nói AI' },
-    { id: 'sinh', label: 'Sinh Học', desc: 'Di truyền phân tử, Quy luật, Tiến hóa' },
-    { id: 'su', label: 'Lịch Sử', desc: 'Thế giới, ASEAN, Cách mạng VN, Đổi mới' },
-    { id: 'dia', label: 'Địa Lí', desc: 'Địa lí tự nhiên, Dân cư, Kinh tế & Vùng' }
+    {
+      id: "toan",
+      label: "Toán Học",
+      desc: "Đạo hàm, Nguyên hàm, Oxyz, Xác suất",
+    },
+    {
+      id: "ly",
+      label: "Vật Lí",
+      desc: "Vật lí nhiệt, Khí lí tưởng, Từ trường, Hạt nhân",
+    },
+    {
+      id: "hoa",
+      label: "Hóa Học",
+      desc: "Ester-Lipid, Carbohydrate, Amine, Pin điện",
+    },
+    {
+      id: "anh",
+      label: "Tiếng Anh",
+      desc: "Ngữ pháp, Từ vựng, Đọc hiểu & Luyện nói AI",
+    },
+    {
+      id: "sinh",
+      label: "Sinh Học",
+      desc: "Di truyền phân tử, Quy luật, Tiến hóa",
+    },
+    {
+      id: "su",
+      label: "Lịch Sử",
+      desc: "Thế giới, ASEAN, Cách mạng VN, Đổi mới",
+    },
+    {
+      id: "dia",
+      label: "Địa Lí",
+      desc: "Địa lí tự nhiên, Dân cư, Kinh tế & Vùng",
+    },
   ];
 
-  const practiceMenuItems = [
-    { label: 'Tạo Bộ Đề Luyện Tập', desc: 'Tỷ lệ 70% bài giảng + 30% mở rộng đa mức độ', screen: 'practice-setup' as ScreenId },
-    { label: 'Sổ Câu Sai Tự Động', desc: 'Ôn lại toàn bộ câu đã làm sai theo từng môn', screen: 'practice-result' as ScreenId },
-    { label: 'Ôn Tập & Công Thức Cốt Lõi', desc: 'Tổng hợp lý thuyết trọng tâm các môn THPT', screen: 'review-progress' as ScreenId, params: { tab: 'review' } }
+  const practiceMenuItems: Array<{
+    label: string;
+    desc: string;
+    screen: ScreenId;
+    params?: Record<string, any>;
+  }> = [
+    {
+      label: "Tạo Bộ Đề Luyện Tập",
+      desc: "Tỷ lệ 70% bài giảng + 30% mở rộng đa mức độ",
+      screen: "practice-setup" as ScreenId,
+    },
+    {
+      label: "Sổ Câu Sai Tự Động",
+      desc: "Ôn lại toàn bộ câu đã làm sai theo từng môn",
+      screen: "practice-result" as ScreenId,
+    },
+    {
+      label: "Ôn Tập & Công Thức Cốt Lõi",
+      desc: "Tổng hợp lý thuyết trọng tâm các môn THPT",
+      screen: "review-progress" as ScreenId,
+      params: { tab: "review" },
+    },
   ];
 
-  const examMenuItems = [
-    { label: 'Kho Đề Thi Thử THPT', desc: 'Đề chuẩn cấu trúc 3 phần & đề các năm gần đây', screen: 'exam-catalog' as ScreenId },
-    { label: 'Tiến Độ & Phân Tích Điểm', desc: 'Theo dõi kết quả thi thử và mục tiêu điểm số', screen: 'review-progress' as ScreenId, params: { tab: 'progress' } }
+  const examMenuItems: Array<{
+    label: string;
+    desc: string;
+    screen: ScreenId;
+    params?: Record<string, any>;
+  }> = [
+    {
+      label: "Kho Đề Thi Thử THPT",
+      desc: "Đề chuẩn cấu trúc 3 phần & đề các năm gần đây",
+      screen: "exam-catalog" as ScreenId,
+    },
+    {
+      label: "Tiến Độ & Phân Tích Điểm",
+      desc: "Theo dõi kết quả thi thử và mục tiêu điểm số",
+      screen: "review-progress" as ScreenId,
+      params: { tab: "progress" },
+    },
   ];
 
   const progressMenuItems = [
-    { label: 'Tiến Độ Học Tập', desc: 'Radar điểm yếu, chuỗi ngày học & lộ trình cá nhân', screen: 'review-progress' as ScreenId, params: { tab: 'progress' } },
-    { label: 'Kiểm Tra Đầu Vào Lộ Trình', desc: 'Làm bài 10 câu theo môn để AI tạo & cập nhật lộ trình học', screen: 'review-progress' as ScreenId, params: { tab: 'progress', openPlacement: true } },
-    { label: 'Ôn Tập Tổng Hợp', desc: 'Sổ tay công thức cốt lõi & mốc thời gian thi THPT', screen: 'review-progress' as ScreenId, params: { tab: 'review' } },
-    { label: 'Lộ Trình Tuần VIP', desc: 'Kế hoạch học tập thích ứng theo mục tiêu điểm số', screen: 'vip-roadmap' as ScreenId }
+    {
+      label: "Tiến Độ Học Tập",
+      desc: "Radar điểm yếu, chuỗi ngày học & lộ trình cá nhân",
+      screen: "review-progress" as ScreenId,
+      params: { tab: "progress" },
+    },
+    {
+      label: "Kiểm Tra Đầu Vào Lộ Trình",
+      desc: "Làm bài 10 câu theo môn để AI tạo & cập nhật lộ trình học",
+      screen: "review-progress" as ScreenId,
+      params: { tab: "progress", openPlacement: true },
+    },
+    {
+      label: "Ôn Tập Tổng Hợp",
+      desc: "Sổ tay công thức cốt lõi & mốc thời gian thi THPT",
+      screen: "review-progress" as ScreenId,
+      params: { tab: "review" },
+    },
+    {
+      label: "Lộ Trình Tuần VIP",
+      desc: "Kế hoạch học tập thích ứng theo mục tiêu điểm số",
+      screen: "vip-roadmap" as ScreenId,
+    },
   ];
 
-  const unresolvedMistakesCount = mistakeItems.filter(m => !m.resolved).length;
+  const unresolvedMistakesCount = mistakeItems.filter(
+    (m) => !m.resolved,
+  ).length;
 
   // Dynamic role-based navigation items (Yêu cầu 6, 7, 8)
   const getRoleBasedNavItems = (): {
-    primary: Array<{ id: ScreenId; label: string; icon: React.ElementType; isAura?: boolean; params?: Record<string, any> }>;
-    more: Array<{ id: ScreenId; label: string; icon: React.ElementType; badge?: string; desc: string; params?: Record<string, any> }>;
+    primary: Array<{
+      id: ScreenId;
+      label: string;
+      icon: React.ElementType;
+      isAura?: boolean;
+      params?: Record<string, any>;
+    }>;
+    more: Array<{
+      id: ScreenId;
+      label: string;
+      icon: React.ElementType;
+      badge?: string;
+      desc: string;
+      params?: Record<string, any>;
+    }>;
   } => {
     // 1. Quản trị viên (QTV)
-    if (currentUser.role === 'qtv') {
+    if (currentUser.role === "qtv") {
       return {
         primary: [
-          { id: 'home', label: 'Trang Chủ', icon: Compass },
-          { id: 'admin-overview', label: 'Tài Khoản', icon: Users },
-          { id: 'admin-roles', label: 'Phân Quyền RBAC', icon: ShieldCheck },
-          { id: 'admin-config-audit', label: 'Audit Log & Cấu Hình', icon: Sliders },
-          { id: 'admin-overview', label: 'Gói PRE & Giao dịch', icon: Crown, params: { tab: 'revenue' } }
+          { id: "home", label: "Trang Chủ", icon: Compass },
+          { id: "admin-overview", label: "Tài Khoản", icon: Users },
+          { id: "admin-roles", label: "Phân Quyền RBAC", icon: ShieldCheck },
+          {
+            id: "admin-config-audit",
+            label: "Audit Log & Cấu Hình",
+            icon: Sliders,
+          },
+          {
+            id: "admin-overview",
+            label: "Gói PRE & Giao dịch",
+            icon: Crown,
+            params: { tab: "revenue" },
+          },
         ],
         more: [
           {
-            id: 'cms-lessons',
-            label: 'Giám Sát Bài Giảng',
+            id: "cms-lessons",
+            label: "Giám Sát Bài Giảng",
             icon: BookOpen,
-            desc: 'Theo dõi tiến độ xuất bản của đội ngũ QTND'
+            desc: "Theo dõi tiến độ xuất bản của đội ngũ QTND",
           },
           {
-            id: 'overview-free',
-            label: 'Thống Kê Học Sinh',
+            id: "overview-free",
+            label: "Thống Kê Học Sinh",
             icon: LayoutDashboard,
-            desc: 'Theo dõi lưu lượng và hạn mức hệ thống'
-          }
-        ]
+            desc: "Theo dõi lưu lượng và hạn mức hệ thống",
+          },
+        ],
       };
     }
 
     // 2. Quản trị nội dung (QTND - Giáo viên)
-    if (currentUser.role === 'qtnd') {
+    if (currentUser.role === "qtnd") {
       return {
         primary: [
-          { id: 'home', label: 'Trang Chủ', icon: Compass },
-          { id: 'cms-lessons', label: 'Soạn Bài Học', icon: BookOpen },
-          { id: 'cms-questions', label: 'Ngân Hàng Câu Hỏi', icon: PenTool },
-          { id: 'cms-matrix', label: 'Ma Trận & AI', icon: Sparkles },
-          { id: 'cms-grading', label: 'Chấm Lại Bài Thi', icon: Award },
-          { id: 'cms-rag', label: 'Kho Tri Thức RAG', icon: Settings }
+          { id: "home", label: "Trang Chủ", icon: Compass },
+          { id: "cms-lessons", label: "Soạn Bài Học", icon: BookOpen },
+          { id: "cms-questions", label: "Ngân Hàng Câu Hỏi", icon: PenTool },
+          { id: "cms-matrix", label: "Ma Trận & AI", icon: Sparkles },
+          { id: "cms-grading", label: "Chấm Lại Bài Thi", icon: Award },
+          { id: "cms-rag", label: "Kho Tri Thức RAG", icon: Settings },
         ],
         more: [
           {
-            id: 'cms-feedback',
-            label: 'Phản Hồi & Báo Lỗi',
+            id: "cms-feedback",
+            label: "Phản Hồi & Báo Lỗi",
             icon: AlertOctagon,
-            desc: 'Xử lý báo lỗi câu hỏi từ học sinh'
+            desc: "Xử lý báo lỗi câu hỏi từ học sinh",
           },
           {
-            id: 'lessons',
-            label: 'Xem Trước Bài Học',
-            icon: BookOpen,
-            desc: 'Kiểm tra hiển thị giao diện học sinh'
+            id: "profile-settings",
+            label: "Cài Đặt & Quyền Riêng Tư",
+            icon: Settings,
+            desc: "Quản lý hồ sơ biên tập viên & xuất dữ liệu cá nhân",
           },
           {
-            id: 'exam-catalog',
-            label: 'Xem Trước Đề Thi',
-            icon: Award,
-            desc: 'Kiểm tra hiển thị đề thi tốt nghiệp'
-          }
-        ]
+            id: "system-flow",
+            label: "Bản Đồ Luồng Hệ Thống",
+            icon: Network,
+            desc: "Sơ đồ kiến trúc và phân quyền toàn hệ thống",
+          },
+        ],
       };
     }
 
     // 3. Khách tham quan (Guest)
-    if (currentUser.role === 'guest') {
+    if (currentUser.role === "guest") {
       return {
         primary: [
-          { id: 'home', label: 'Trang Chủ', icon: Compass },
-          { id: 'lessons', label: 'Khóa Ôn Luyện', icon: BookOpen },
-          { id: 'practice-setup', label: 'Luyện Tập', icon: PenTool },
-          { id: 'exam-catalog', label: 'Thi Thử', icon: Award },
-          { id: 'vip-pricing', label: 'Bảng Giá VIP', icon: Crown },
-          { id: 'auth-login', label: 'Đăng Nhập', icon: User }
+          { id: "home", label: "Trang Chủ", icon: Compass },
+          { id: "lessons", label: "Khóa Ôn Luyện", icon: BookOpen },
+          { id: "practice-setup", label: "Luyện Tập", icon: PenTool },
+          { id: "exam-catalog", label: "Thi Thử", icon: Award },
+          { id: "vip-pricing", label: "Bảng Giá VIP", icon: Crown },
+          { id: "auth-login", label: "Đăng Nhập", icon: User },
         ],
         more: [
           {
-            id: 'auth-register',
-            label: 'Đăng Ký Tài Khoản Mới',
+            id: "auth-register",
+            label: "Đăng Ký Tài Khoản Mới",
             icon: Sparkles,
-            badge: 'FREE',
-            desc: 'Đăng ký tài khoản nhận ngay 30 câu/ngày'
+            badge: "FREE",
+            desc: "Đăng ký tài khoản nhận ngay 30 câu/ngày",
           },
           {
-            id: 'auth-forgot',
-            label: 'Khôi Phục Mật Khẩu',
+            id: "auth-forgot",
+            label: "Khôi Phục Mật Khẩu",
             icon: Settings,
-            desc: 'Đặt lại mật khẩu an toàn qua email/OTP'
+            desc: "Đặt lại mật khẩu an toàn qua email/OTP",
           },
           {
-            id: 'overview-free',
-            label: 'Giới Thiệu Gói Free',
+            id: "overview-free",
+            label: "Giới Thiệu Gói Free",
             icon: LayoutDashboard,
-            desc: 'Xem quyền lợi và radar điểm yếu mẫu'
-          }
-        ]
+            desc: "Xem quyền lợi và radar điểm yếu mẫu",
+          },
+        ],
       };
     }
 
     // 4. Học sinh (Student - Free & VIP)
     return {
       primary: [
-        { id: 'home', label: 'Trang Chủ', icon: Compass },
-        { id: 'lessons', label: 'Khóa Ôn Luyện', icon: BookOpen },
-        { id: 'practice-setup', label: 'Luyện Tập', icon: PenTool },
-        { id: 'exam-catalog', label: 'Thi Thử', icon: Award },
-        { id: 'ai', label: 'Trợ Lý AI', icon: Bot, isAura: true },
-        { id: 'review-progress', label: 'Tiến Độ Học Tập', icon: BarChart3, params: { tab: 'progress' } }
+        { id: "home", label: "Trang Chủ", icon: Compass },
+        { id: "lessons", label: "Khóa Ôn Luyện", icon: BookOpen },
+        { id: "practice-setup", label: "Luyện Tập", icon: PenTool },
+        { id: "exam-catalog", label: "Thi Thử", icon: Award },
+        { id: "ai", label: "Trợ Lý AI", icon: Bot, isAura: true },
+        {
+          id: "review-progress",
+          label: "Tiến Độ Học Tập",
+          icon: BarChart3,
+          params: { tab: "progress" },
+        },
       ],
       more: [
         {
-          id: 'practice-result',
-          label: 'Sổ Câu Sai Tự Động',
+          id: "practice-result",
+          label: "Sổ Câu Sai Tự Động",
           icon: AlertOctagon,
-          badge: unresolvedMistakesCount > 0 ? `${unresolvedMistakesCount}` : undefined,
-          desc: 'Tập hợp câu trả lời sai để rèn luyện củng cố'
+          badge:
+            unresolvedMistakesCount > 0
+              ? `${unresolvedMistakesCount}`
+              : undefined,
+          desc: "Tập hợp câu trả lời sai để rèn luyện củng cố",
         },
         {
-          id: 'review-progress',
-          label: 'Ôn Tập Tổng Hợp',
+          id: "review-progress",
+          label: "Ôn Tập Tổng Hợp",
           icon: Layers,
-          params: { tab: 'review' },
-          desc: 'Sổ tay công thức cốt lõi và mốc thời gian thi 2026'
+          params: { tab: "review" },
+          desc: "Sổ tay công thức cốt lõi và mốc thời gian thi 2026",
         },
         {
-          id: 'vip-roadmap',
-          label: 'Lộ Trình Tuần VIP',
+          id: "vip-roadmap",
+          label: "Lộ Trình Tuần VIP",
           icon: Calendar,
-          badge: 'VIP',
-          desc: 'Kế hoạch học tập thích ứng cá nhân hóa'
+          badge: "VIP",
+          desc: "Kế hoạch học tập thích ứng cá nhân hóa",
         },
         {
-          id: 'overview-free',
-          label: 'Tổng Quan Gói FREE',
+          id: "overview-free",
+          label: "Tổng Quan Gói FREE",
           icon: LayoutDashboard,
-          desc: 'Theo dõi hạn mức 30 câu/ngày và radar điểm yếu'
+          desc: "Theo dõi hạn mức 30 câu/ngày và radar điểm yếu",
         },
         {
-          id: 'vip-pricing',
-          label: 'Gói VIP & Thanh Toán',
+          id: "vip-pricing",
+          label: "Gói VIP & Thanh Toán",
           icon: Crown,
-          badge: 'HOT',
-          desc: 'Bảng giá và thanh toán VietQR tự động'
-        }
-      ]
+          badge: "HOT",
+          desc: "Bảng giá và thanh toán VietQR tự động",
+        },
+      ],
     };
   };
 
-  const { primary: primaryNavItems, more: moreNavItems } = getRoleBasedNavItems();
+  const { primary: primaryNavItems, more: moreNavItems } =
+    getRoleBasedNavItems();
 
   const defaultNotifications = [
     {
-      id: 'notif-1',
-      title: 'Bộ GD&ĐT công bố định dạng đề thi 2026',
-      desc: 'Cấu trúc 3 phần chuẩn QĐ 764 đã được tích hợp đầy đủ vào hệ thống Astrapeidia.',
-      time: '10 phút trước',
+      id: "notif-1",
+      title: "Bộ GD&ĐT công bố định dạng đề thi 2026",
+      desc: "Cấu trúc 3 phần chuẩn QĐ 764 đã được tích hợp đầy đủ vào hệ thống Astrapeidia.",
+      time: "10 phút trước",
       unread: true,
-      actionScreen: 'exam-catalog' as ScreenId
+      actionScreen: "exam-catalog" as ScreenId,
     },
     {
-      id: 'notif-2',
-      title: 'Nhắc nhở lộ trình học tập cá nhân hóa',
-      desc: 'Kiểm tra tiến độ và các nhiệm vụ trọng tâm hôm nay để duy trì chuỗi học tập!',
-      time: '2 giờ trước',
+      id: "notif-2",
+      title: "Nhắc nhở lộ trình học tập cá nhân hóa",
+      desc: "Kiểm tra tiến độ và các nhiệm vụ trọng tâm hôm nay để duy trì chuỗi học tập!",
+      time: "2 giờ trước",
       unread: true,
-      actionScreen: 'progress' as ScreenId
+      actionScreen: "progress" as ScreenId,
     },
     {
-      id: 'notif-3',
-      title: 'Trợ lý AI Cosmos cập nhật kho tri thức RAG',
-      desc: 'Đã bổ sung bộ công thức Giải tích, Vật lí và Hóa học chương trình THPT.',
-      time: 'Hôm qua',
+      id: "notif-3",
+      title: "Trợ lý AI Cosmos cập nhật kho tri thức RAG",
+      desc: "Đã bổ sung bộ công thức Giải tích, Vật lí và Hóa học chương trình THPT.",
+      time: "Hôm qua",
       unread: false,
-      actionScreen: 'ai' as ScreenId
-    }
+      actionScreen: "ai" as ScreenId,
+    },
   ];
 
   const [notifications, setNotifications] = useState(defaultNotifications);
 
   useEffect(() => {
-    if (currentUser.id === 'guest') {
+    if (currentUser.id === "guest") {
       setNotifications(defaultNotifications);
       return;
     }
     notificationsApi
       .list()
-      .then(res => {
+      .then((res) => {
         if (res && Array.isArray(res.items) && res.items.length > 0) {
           setNotifications(
-            res.items.map(n => ({
+            res.items.map((n) => ({
               id: String(n.id),
               title: n.title,
               desc: n.desc,
-              time: n.createdAt ? new Date(n.createdAt).toLocaleDateString('vi-VN') : 'Mới',
+              time: n.createdAt
+                ? new Date(n.createdAt).toLocaleDateString("vi-VN")
+                : "Mới",
               unread: Boolean(n.unread),
-              actionScreen: (getScreenMetadata(n.actionScreen as ScreenId) ? n.actionScreen : 'home') as ScreenId,
-            }))
+              actionScreen: (getScreenMetadata(n.actionScreen as ScreenId)
+                ? n.actionScreen
+                : "home") as ScreenId,
+            })),
           );
         } else {
           setNotifications(defaultNotifications);
@@ -309,7 +429,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       .catch(() => {});
   }, [currentUser.id]);
 
-  const unreadNotificationsCount = notifications.filter(n => n.unread).length;
+  const unreadNotificationsCount = notifications.filter((n) => n.unread).length;
 
   return (
     <header className="sticky top-0 z-30 mx-2 sm:mx-4 xl:mx-auto max-w-7xl rounded-b-2xl rounded-t-none border-x border-b border-cyan-400/30 cosmic-glass backdrop-blur-xl shadow-xl">
@@ -318,7 +438,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center gap-2 sm:gap-3 lg:pr-7 lg:mr-6 lg:border-r lg:border-cyan-300/20 shrink-0">
           {/* Brand Logo - Click quay về Trang chủ */}
           <button
-            onClick={() => navigateTo('home')}
+            onClick={() => navigateTo("home")}
             className="flex items-center gap-2.5 text-left group transition shrink-0"
             title="Quay về Trang chủ Astrapeidia"
           >
@@ -342,54 +462,64 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Center Section: Desktop Navigation Links (Nền trùng khối cha, không viền, menu thả mượt) */}
         <nav className="hidden lg:flex items-center gap-1">
-          {primaryNavItems.map(item => {
+          {primaryNavItems.map((item) => {
             const Icon = item.icon;
             const isActive =
               activeScreenId === item.id ||
-              (item.id === 'lessons' && activeScreenId === 'lesson-detail') ||
-              (item.id === 'practice-setup' && activeScreenId === 'practice-room') ||
-              (item.id === 'exam-catalog' && (activeScreenId === 'exam-room' || activeScreenId === 'exam-result'));
+              (item.id === "lessons" && activeScreenId === "lesson-detail") ||
+              (item.id === "practice-setup" &&
+                activeScreenId === "practice-room") ||
+              (item.id === "exam-catalog" &&
+                (activeScreenId === "exam-room" ||
+                  activeScreenId === "exam-result"));
 
-            const isStudentOrGuest = currentUser.role === 'student' || currentUser.role === 'guest';
+            const isStudentOrGuest =
+              currentUser.role === "student" || currentUser.role === "guest";
 
             // Menu thả chọn môn học cho mục Khóa Ôn Luyện
-            if (item.id === 'lessons' && isStudentOrGuest) {
+            if (item.id === "lessons" && isStudentOrGuest) {
               return (
                 <div
                   key={item.id}
                   className="relative"
-                  onMouseEnter={() => setOpenDropdownId('lessons')}
+                  onMouseEnter={() => setOpenDropdownId("lessons")}
                   onMouseLeave={() => setOpenDropdownId(null)}
                 >
                   <button
                     type="button"
-                    data-active={isActive ? 'true' : 'false'}
-                    onClick={() => navigateTo('lessons')}
+                    data-active={isActive ? "true" : "false"}
+                    onClick={() => navigateTo("lessons")}
                     className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{item.label}</span>
-                    <ChevronDown className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === 'lessons' ? 'rotate-180' : ''}`} />
+                    <ChevronDown
+                      className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === "lessons" ? "rotate-180" : ""}`}
+                    />
                   </button>
 
-                  {openDropdownId === 'lessons' && (
+                  {openDropdownId === "lessons" && (
                     <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
                       <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
                         <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
                           Chọn Môn Học THPT
                         </div>
-                        {vietjackSubjects.map(sub => (
+                        {vietjackSubjects.map((sub) => (
                           <button
                             key={sub.id}
                             type="button"
                             onClick={() => {
-                              navigateTo('lessons', { subjectId: sub.id });
+                              navigateTo("lessons", { subjectId: sub.id });
                               setOpenDropdownId(null);
                             }}
                             className="astr-subject-dropdown-item w-full text-left px-3 py-2 rounded-xl border border-transparent transition flex flex-col"
                           >
-                            <span className="text-xs font-bold text-white">{sub.label}</span>
-                            <span className="text-[11px] text-slate-400 truncate">{sub.desc}</span>
+                            <span className="text-xs font-bold text-white">
+                              {sub.label}
+                            </span>
+                            <span className="text-[11px] text-slate-400 truncate">
+                              {sub.desc}
+                            </span>
                           </button>
                         ))}
                       </div>
@@ -400,32 +530,34 @@ export const Navbar: React.FC<NavbarProps> = ({
             }
 
             // Menu thả cho mục Luyện Tập
-            if (item.id === 'practice-setup' && isStudentOrGuest) {
+            if (item.id === "practice-setup" && isStudentOrGuest) {
               return (
                 <div
                   key={item.id}
                   className="relative"
-                  onMouseEnter={() => setOpenDropdownId('practice')}
+                  onMouseEnter={() => setOpenDropdownId("practice")}
                   onMouseLeave={() => setOpenDropdownId(null)}
                 >
                   <button
                     type="button"
-                    data-active={isActive ? 'true' : 'false'}
-                    onClick={() => navigateTo('practice-setup')}
+                    data-active={isActive ? "true" : "false"}
+                    onClick={() => navigateTo("practice-setup")}
                     className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{item.label}</span>
-                    <ChevronDown className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === 'practice' ? 'rotate-180' : ''}`} />
+                    <ChevronDown
+                      className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === "practice" ? "rotate-180" : ""}`}
+                    />
                   </button>
 
-                  {openDropdownId === 'practice' && (
+                  {openDropdownId === "practice" && (
                     <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
                       <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
                         <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
                           Luyện Tập & Củng Cố
                         </div>
-                        {practiceMenuItems.map(entry => (
+                        {practiceMenuItems.map((entry) => (
                           <button
                             key={entry.label}
                             type="button"
@@ -438,8 +570,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                             }}
                             className="astr-subject-dropdown-item w-full text-left px-3 py-2 rounded-xl border border-transparent transition flex flex-col"
                           >
-                            <span className="text-xs font-bold text-white">{entry.label}</span>
-                            <span className="text-[11px] text-slate-400 truncate">{entry.desc}</span>
+                            <span className="text-xs font-bold text-white">
+                              {entry.label}
+                            </span>
+                            <span className="text-[11px] text-slate-400 truncate">
+                              {entry.desc}
+                            </span>
                           </button>
                         ))}
                       </div>
@@ -450,32 +586,34 @@ export const Navbar: React.FC<NavbarProps> = ({
             }
 
             // Menu thả cho mục Thi Thử
-            if (item.id === 'exam-catalog' && isStudentOrGuest) {
+            if (item.id === "exam-catalog" && isStudentOrGuest) {
               return (
                 <div
                   key={item.id}
                   className="relative"
-                  onMouseEnter={() => setOpenDropdownId('exam')}
+                  onMouseEnter={() => setOpenDropdownId("exam")}
                   onMouseLeave={() => setOpenDropdownId(null)}
                 >
                   <button
                     type="button"
-                    data-active={isActive ? 'true' : 'false'}
-                    onClick={() => navigateTo('exam-catalog')}
+                    data-active={isActive ? "true" : "false"}
+                    onClick={() => navigateTo("exam-catalog")}
                     className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{item.label}</span>
-                    <ChevronDown className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === 'exam' ? 'rotate-180' : ''}`} />
+                    <ChevronDown
+                      className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === "exam" ? "rotate-180" : ""}`}
+                    />
                   </button>
 
-                  {openDropdownId === 'exam' && (
+                  {openDropdownId === "exam" && (
                     <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
                       <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
                         <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
                           Phòng Thi Thử THPT
                         </div>
-                        {examMenuItems.map(entry => (
+                        {examMenuItems.map((entry) => (
                           <button
                             key={entry.label}
                             type="button"
@@ -488,8 +626,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                             }}
                             className="astr-subject-dropdown-item w-full text-left px-3 py-2 rounded-xl border border-transparent transition flex flex-col"
                           >
-                            <span className="text-xs font-bold text-white">{entry.label}</span>
-                            <span className="text-[11px] text-slate-400 truncate">{entry.desc}</span>
+                            <span className="text-xs font-bold text-white">
+                              {entry.label}
+                            </span>
+                            <span className="text-[11px] text-slate-400 truncate">
+                              {entry.desc}
+                            </span>
                           </button>
                         ))}
                       </div>
@@ -500,32 +642,40 @@ export const Navbar: React.FC<NavbarProps> = ({
             }
 
             // Menu thả cho mục Tiến Độ Học Tập (gồm luôn Ôn Tập Tổng Hợp & Lộ Trình Tuần VIP)
-            if (item.id === 'review-progress' && isStudentOrGuest) {
+            if (item.id === "review-progress" && isStudentOrGuest) {
               return (
                 <div
                   key={item.id}
                   className="relative"
-                  onMouseEnter={() => setOpenDropdownId('progress')}
+                  onMouseEnter={() => setOpenDropdownId("progress")}
                   onMouseLeave={() => setOpenDropdownId(null)}
                 >
                   <button
                     type="button"
-                    data-active={isActive || activeScreenId === 'vip-roadmap' ? 'true' : 'false'}
-                    onClick={() => navigateTo('review-progress', { tab: 'progress' })}
+                    data-active={
+                      isActive || activeScreenId === "vip-roadmap"
+                        ? "true"
+                        : "false"
+                    }
+                    onClick={() =>
+                      navigateTo("review-progress", { tab: "progress" })
+                    }
                     className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{item.label}</span>
-                    <ChevronDown className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === 'progress' ? 'rotate-180' : ''}`} />
+                    <ChevronDown
+                      className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === "progress" ? "rotate-180" : ""}`}
+                    />
                   </button>
 
-                  {openDropdownId === 'progress' && (
+                  {openDropdownId === "progress" && (
                     <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
                       <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
                         <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
                           Tiến Độ & Ôn Tập Tổng Hợp
                         </div>
-                        {progressMenuItems.map(entry => (
+                        {progressMenuItems.map((entry) => (
                           <button
                             key={entry.label}
                             type="button"
@@ -538,8 +688,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                             }}
                             className="astr-subject-dropdown-item w-full text-left px-3 py-2 rounded-xl border border-transparent transition flex flex-col"
                           >
-                            <span className="text-xs font-bold text-white">{entry.label}</span>
-                            <span className="text-[11px] text-slate-400 truncate">{entry.desc}</span>
+                            <span className="text-xs font-bold text-white">
+                              {entry.label}
+                            </span>
+                            <span className="text-[11px] text-slate-400 truncate">
+                              {entry.desc}
+                            </span>
                           </button>
                         ))}
                       </div>
@@ -551,9 +705,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             return (
               <button
-                key={item.id + (item.params?.tab || '')}
+                key={item.id + (item.params?.tab || "")}
                 type="button"
-                data-active={isActive ? 'true' : 'false'}
+                data-active={isActive ? "true" : "false"}
                 onClick={() => navigateTo(item.id, item.params)}
                 className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
               >
@@ -581,7 +735,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <MoreHorizontal className="w-4 h-4" />
               <span>Khám Phá</span>
-              <ChevronDown className={`w-3 h-3 opacity-80 transition-transform ${showMoreMenu ? 'rotate-180' : ''}`} />
+              <ChevronDown
+                className={`w-3 h-3 opacity-80 transition-transform ${showMoreMenu ? "rotate-180" : ""}`}
+              />
             </button>
 
             {showMoreMenu && (
@@ -592,11 +748,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
 
                   <div className="space-y-1">
-                    {moreNavItems.map(item => {
+                    {moreNavItems.map((item) => {
                       const Icon = item.icon;
                       return (
                         <button
-                          key={item.id + (item.params?.tab || '')}
+                          key={item.id + (item.params?.tab || "")}
                           onClick={() => {
                             navigateTo(item.id, item.params);
                             setShowMoreMenu(false);
@@ -617,7 +773,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                                 </span>
                               )}
                             </div>
-                            <p className="text-[10px] text-slate-400 truncate mt-0.5">{item.desc}</p>
+                            <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                              {item.desc}
+                            </p>
                           </div>
                         </button>
                       );
@@ -669,8 +827,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {unreadNotificationsCount > 0 && (
                       <button
                         onClick={() => {
-                          setNotifications(prev => prev.map(x => ({ ...x, unread: false })));
-                          if (currentUser.id !== 'guest') {
+                          setNotifications((prev) =>
+                            prev.map((x) => ({ ...x, unread: false })),
+                          );
+                          if (currentUser.id !== "guest") {
                             notificationsApi.markAllRead().catch(() => {});
                           }
                         }}
@@ -683,12 +843,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
 
                 <div className="space-y-2 max-h-72 overflow-y-auto">
-                  {notifications.map(n => (
+                  {notifications.map((n) => (
                     <div
                       key={n.id}
                       onClick={() => {
-                        setNotifications(prev => prev.map(x => x.id === n.id ? { ...x, unread: false } : x));
-                        if (currentUser.id !== 'guest' && /^\d+$/.test(n.id)) {
+                        setNotifications((prev) =>
+                          prev.map((x) =>
+                            x.id === n.id ? { ...x, unread: false } : x,
+                          ),
+                        );
+                        if (currentUser.id !== "guest" && /^\d+$/.test(n.id)) {
                           notificationsApi.markRead(n.id).catch(() => {});
                         }
                         navigateTo(n.actionScreen);
@@ -696,17 +860,23 @@ export const Navbar: React.FC<NavbarProps> = ({
                       }}
                       className={`p-2.5 rounded-xl cursor-pointer transition border ${
                         n.unread
-                          ? 'bg-indigo-950/40 border-indigo-500/30 hover:border-cyan-400'
-                          : 'bg-white/5 border-transparent hover:border-white/10'
+                          ? "bg-indigo-950/40 border-indigo-500/30 hover:border-cyan-400"
+                          : "bg-white/5 border-transparent hover:border-white/10"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1 mb-1">
-                        <span className={`font-bold text-[11px] ${n.unread ? 'text-cyan-200' : 'text-slate-300'}`}>
+                        <span
+                          className={`font-bold text-[11px] ${n.unread ? "text-cyan-200" : "text-slate-300"}`}
+                        >
                           {n.title}
                         </span>
-                        <span className="text-[9px] text-slate-500 font-mono shrink-0">{n.time}</span>
+                        <span className="text-[9px] text-slate-500 font-mono shrink-0">
+                          {n.time}
+                        </span>
                       </div>
-                      <p className="text-[10px] text-slate-400 line-clamp-2">{n.desc}</p>
+                      <p className="text-[10px] text-slate-400 line-clamp-2">
+                        {n.desc}
+                      </p>
                     </div>
                   ))}
                 </div>
@@ -743,8 +913,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             {showUserMenu && (
               <div className="absolute right-0 mt-2 w-56 rounded-2xl cosmic-card p-2 border border-white/10 shadow-2xl z-50 text-xs animate-fadeIn">
                 <div className="p-2 border-b border-white/10 mb-1">
-                  <div className="font-bold text-white truncate">{currentUser.name}</div>
-                  <div className="text-[10px] text-slate-400 truncate">{currentUser.email}</div>
+                  <div className="font-bold text-white truncate">
+                    {currentUser.name}
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {currentUser.email}
+                  </div>
                   <div className="mt-1 flex items-center gap-1 text-[10px] text-cyan-300">
                     <span className="capitalize">{currentUser.role}</span>
                     <span>•</span>
@@ -752,10 +926,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 </div>
 
-
-                {currentUser.role === 'student' && (
+                {(currentUser.role === "student" || currentUser.role === "qtnd") && (
                   <button
-                    onClick={() => { setShowUserMenu(false); onOpenProfileModal(); }}
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      onOpenProfileModal();
+                    }}
                     className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
                   >
                     <User className="w-3.5 h-3.5 text-cyan-400" />
@@ -763,21 +939,23 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </button>
                 )}
 
-                <button
-                  onClick={() => {
-                    setShowUserMenu(false);
-                    navigateTo('onboarding');
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
-                >
-                  <GraduationCap className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>Mục tiêu học tập</span>
-                </button>
+                {currentUser.role === "student" && (
+                  <button
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      navigateTo("onboarding");
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
+                  >
+                    <GraduationCap className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Mục tiêu học tập</span>
+                  </button>
+                )}
 
                 <button
                   onClick={() => {
                     setShowUserMenu(false);
-                    navigateTo('profile-settings');
+                    navigateTo("profile-settings");
                   }}
                   className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
                 >
@@ -787,11 +965,24 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 <div className="border-t border-white/10 my-1 pt-1">
                   <button
-                    onClick={currentUser.role === 'guest' ? () => { setShowUserMenu(false); navigateTo('auth-login'); } : handleRealLogout}
+                    onClick={
+                      currentUser.role === "guest"
+                        ? () => {
+                            setShowUserMenu(false);
+                            navigateTo("auth-login");
+                          }
+                        : handleRealLogout
+                    }
                     className="w-full text-left px-2.5 py-1.5 rounded-lg text-rose-300 hover:bg-rose-500/10 transition flex items-center gap-2 font-medium"
                   >
-                    {currentUser.role === 'guest' ? <User className="w-3.5 h-3.5 text-cyan-400" /> : <LogOut className="w-3.5 h-3.5 text-rose-400" />}
-                    <span>{currentUser.role === 'guest' ? 'Đăng nhập' : 'Đăng xuất'}</span>
+                    {currentUser.role === "guest" ? (
+                      <User className="w-3.5 h-3.5 text-cyan-400" />
+                    ) : (
+                      <LogOut className="w-3.5 h-3.5 text-rose-400" />
+                    )}
+                    <span>
+                      {currentUser.role === "guest" ? "Đăng nhập" : "Đăng xuất"}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -800,10 +991,16 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Mobile hamburger menu button */}
           <button
+            aria-label="Menu chính"
+            aria-expanded={showMobileMenu}
             onClick={() => setShowMobileMenu(!showMobileMenu)}
             className="p-1.5 rounded-xl text-slate-400 hover:text-white lg:hidden"
           >
-            {showMobileMenu ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            {showMobileMenu ? (
+              <X className="w-6 h-6" />
+            ) : (
+              <Menu className="w-6 h-6" />
+            )}
           </button>
         </div>
       </div>
@@ -811,19 +1008,21 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Mobile Drawer Menu */}
       {showMobileMenu && (
         <div className="lg:hidden px-4 pt-2 pb-4 space-y-1 bg-[#090d1f] border-b border-indigo-900/40 animate-fadeIn">
-
-          {primaryNavItems.map(item => {
+          {primaryNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeScreenId === item.id;
             return (
               <button
-                key={item.id + (item.params?.tab || '')}
+                key={item.id + (item.params?.tab || "")}
+                data-active={isActive ? "true" : "false"}
                 onClick={() => {
                   navigateTo(item.id, item.params);
                   setShowMobileMenu(false);
                 }}
                 className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium ${
-                  isActive ? 'bg-indigo-600/30 text-cyan-300 font-bold' : 'text-slate-300 hover:bg-white/5'
+                  isActive
+                    ? "bg-indigo-600/30 text-cyan-300 font-bold"
+                    : "text-slate-300 hover:bg-white/5"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
@@ -835,12 +1034,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           })}
 
           <div className="pt-2 border-t border-white/5 mt-2 space-y-1">
-            <div className="text-[10px] uppercase font-bold text-slate-500 px-3 py-1">Khám phá thêm</div>
-            {moreNavItems.map(item => {
+            <div className="text-[10px] uppercase font-bold text-slate-500 px-3 py-1">
+              Khám phá thêm
+            </div>
+            {moreNavItems.map((item) => {
               const Icon = item.icon;
               return (
                 <button
-                  key={item.id + (item.params?.tab || '')}
+                  key={item.id + (item.params?.tab || "")}
                   onClick={() => {
                     navigateTo(item.id, item.params);
                     setShowMobileMenu(false);

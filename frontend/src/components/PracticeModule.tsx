@@ -731,7 +731,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
         submitExamOrPractice(sub);
         setSubmissionResult(sub);
         setIsSubmitted(true);
-        setShowSubmitModal(false);
+        setShowSubmitConfirmModal(false);
         return;
       }
 

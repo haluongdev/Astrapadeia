@@ -72,6 +72,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     setExamDate(currentUser.examDate || '2027-06-25');
     setAllowAIPersonalization(Boolean(currentUser.allowAIPersonalization));
     setReminderConfig(loadStudyReminders(currentUser.id));
+    if (currentUser.role === 'qtnd') setActiveTab('profile');
     setFeedbackNotice(null);
 
     // Đồng bộ ngầm từ backend nếu có PostgreSQL (không báo lỗi khi offline)
@@ -251,15 +252,16 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
             <div className="flex items-center gap-2">
               <h3 className="text-lg font-bold text-white font-space">{name}</h3>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase bg-indigo-500/20 text-cyan-300">
-                Lớp {grade}
+                {currentUser.role === 'qtnd' ? 'QTND · Biên tập viên' : `Lớp ${grade}`}
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">{currentUser.email}</p>
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-[#090d20] border border-white/10 text-xs">
+        {/* Navigation Tabs (Student has 3 tabs; QTND only shows clean Profile tab) */}
+        {currentUser.role !== 'qtnd' && (
+          <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-[#090d20] border border-white/10 text-xs">
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
@@ -290,7 +292,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
             <Bell className="w-3.5 h-3.5" />
             <span>Thông báo giờ rảnh</span>
           </button>
-        </div>
+          </div>
+        )}
 
         {feedbackNotice && (
           <div
@@ -321,12 +324,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                 />
               </div>
               <div>
-                <label className="text-slate-300 font-semibold block mb-1">Lớp cụ thể (ví dụ 12A1):</label>
+                <label className="text-slate-300 font-semibold block mb-1">
+                  {currentUser.role === 'qtnd' ? 'Tổ chuyên môn / Bộ môn:' : 'Lớp cụ thể (ví dụ 12A1):'}
+                </label>
                 <input
                   type="text"
                   maxLength={40}
                   value={className}
                   onChange={e => setClassName(e.target.value)}
+                  placeholder={currentUser.role === 'qtnd' ? 'Ví dụ: Tổ Toán - Tin THPT' : undefined}
                   className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-white focus:border-cyan-400 focus:outline-none"
                 />
               </div>
@@ -334,7 +340,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-slate-300 font-semibold block mb-1">Trường THPT:</label>
+                <label className="text-slate-300 font-semibold block mb-1">
+                  {currentUser.role === 'qtnd' ? 'Đơn vị công tác / Trường:' : 'Trường THPT:'}
+                </label>
                 <input
                   type="text"
                   value={school}
@@ -355,25 +363,27 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
               </div>
             </div>
 
-            <div>
-              <label className="text-slate-300 font-semibold block mb-1">Khối lớp đang học:</label>
-              <div className="flex gap-2">
-                {([10, 11, 12] as const).map(g => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setGrade(g)}
-                    className={`flex-1 py-2 rounded-xl font-bold border transition ${
-                      grade === g
-                        ? 'bg-indigo-600 text-white border-cyan-400'
-                        : 'bg-[#090d20] border-white/10 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Lớp {g}
-                  </button>
-                ))}
+            {currentUser.role !== 'qtnd' && (
+              <div>
+                <label className="text-slate-300 font-semibold block mb-1">Khối lớp đang học:</label>
+                <div className="flex gap-2">
+                  {([10, 11, 12] as const).map(g => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setGrade(g)}
+                      className={`flex-1 py-2 rounded-xl font-bold border transition ${
+                        grade === g
+                          ? 'bg-indigo-600 text-white border-cyan-400'
+                          : 'bg-[#090d20] border-white/10 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Lớp {g}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             <div>
               <label className="text-slate-300 font-semibold block mb-1">Ảnh đại diện (PNG, JPEG, WebP; tối đa 200 KB):</label>

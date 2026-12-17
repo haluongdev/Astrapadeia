@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 from ..core.embedding import embed_texts
 from ..core.llm import generate_answer, generate_multimodal_answer
-from .vector_store import keyword_search, search_similar_chunks
+from .vector_store import current_chunks, keyword_search, search_similar_chunks
 
 IDK_MESSAGE = "Mình chưa tìm thấy nội dung này trong kho tài liệu nội bộ đã duyệt."
 SIMILARITY_THRESHOLD = float(os.getenv("SIMILARITY_THRESHOLD", "0.32"))
@@ -245,14 +245,17 @@ def answer_question_detailed(
     allow_external: bool = True,
     **filters,
 ) -> Dict:
-    ck = _cache_key(question, filters, is_exam_mode)
+    ck = _cache_key(question, {**filters, "allow_external": allow_external, "top_k": top_k}, is_exam_mode)
     if not extra_instruction:
         cached = _cache_get(ck)
         if cached:
-            return cached
+            used_cached = cached.get("used_chunks") or []
+            if used_cached and len(current_chunks(used_cached)) == len(used_cached):
+                return cached
+            _RAG_CACHE.pop(ck, None)
 
     hits = retrieve(question, top_k, **filters)
-    context, used = build_context(hits)
+    context, used = build_context(current_chunks(hits))
 
     exam_guard = (
         "\n- CHẾ ĐỘ PHÒNG THI: Học sinh đang làm bài kiểm tra. TUYỆT ĐỐI KHÔNG đưa đáp án cuối cùng; chỉ gợi ý phương pháp và hướng tư duy."
@@ -272,7 +275,7 @@ def answer_question_detailed(
         except Exception:
             ans = ""
 
-        if ans and not (IDK_MESSAGE.lower()[:28] in ans.lower() and len(ans) < len(IDK_MESSAGE) + 45):
+        if ans and len(current_chunks(used)) == len(used) and not (IDK_MESSAGE.lower()[:28] in ans.lower() and len(ans) < len(IDK_MESSAGE) + 45):
             conf = round(sum(h["score"] for h in used) / max(1, len(used)), 3)
             result = {
                 "answer": ans,
@@ -291,8 +294,6 @@ def answer_question_detailed(
     if allow_external:
         ext = answer_external_fallback(question, extra_instruction=extra_instruction, is_exam_mode=is_exam_mode)
         ext["used_chunks"] = []
-        if not extra_instruction:
-            _cache_set(ck, ext)
         return ext
 
     return {

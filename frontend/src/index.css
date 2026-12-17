@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@import "katex/dist/katex.min.css";
+@import "mathlive/fonts.css";
+@import "mathlive/static.css";
+@import "./components/math-editor/math-editor.css";
 
 /* Vietnamese-safe global text stack. Segoe UI/Noto Sans provide Vietnamese
    glyph coverage when Be Vietnam Pro or Inter is not available locally. */
@@ -151,6 +155,9 @@ body {
 .scholyx-rich-content table{display:block;overflow-x:auto;border-collapse:collapse;max-width:100%}
 .scholyx-rich-content th,.scholyx-rich-content td{border:1px solid #334155;padding:.5rem .75rem}
 .scholyx-rich-content .katex-display{overflow-x:auto;overflow-y:hidden;max-width:100%;padding:.45rem 0}
+.scholyx-rich-content .katex{max-width:100%}
+.scholyx-rich-inline{display:inline}
+.scholyx-rich-inline .katex-display{display:inline-block;margin:0;padding:0;vertical-align:middle}
 .scholyx-rich-content code{overflow-wrap:anywhere}
 
 /* ==========================================================================
@@ -1327,4 +1334,310 @@ html[data-theme="day"] .astr-3d-stage .astr-cube-face {
 @keyframes astrGlobeSlide {
   from { transform: translateX(0); }
   to   { transform: translateX(16px); }
+}
+
+
+/* ==========================================================================
+   QTND WORKSPACE SCOPED DESIGN SYSTEM (`.qtnd-shell`, `.qtnd-workspace`)
+   Đồng bộ nền Ngày & Đêm vũ trụ (day-cosmos-bg.jpg / night-cosmos-bg.jpg)
+   và thẻ kính glassmorphism giống giao diện trang học sinh.
+   ========================================================================== */
+.qtnd-shell {
+  background-color: transparent !important;
+  background-image: none !important;
+  color: #e2e8f0;
+  min-height: 100vh;
+}
+
+html[data-theme="day"] .qtnd-shell {
+  background-color: transparent !important;
+  background-image: none !important;
+  color: #0f172a !important;
+}
+
+.qtnd-sidebar {
+  background: linear-gradient(180deg, rgba(10, 17, 42, 0.78) 0%, rgba(6, 11, 28, 0.84) 100%);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border-right: 1px solid rgba(148, 197, 255, 0.24);
+  box-shadow: 6px 0 28px -8px rgba(0, 0, 0, 0.55);
+}
+
+html[data-theme="day"] .qtnd-sidebar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(242, 248, 255, 0.82) 100%) !important;
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  border-right: 1px solid rgba(148, 178, 218, 0.42) !important;
+  box-shadow: 6px 0 24px -10px rgba(15, 38, 86, 0.14);
+}
+
+html[data-theme="day"] .qtnd-sidebar > div {
+  border-color: rgba(148, 178, 218, 0.32) !important;
+}
+
+html[data-theme="day"] .qtnd-sidebar .qtnd-sidebar-toggle:hover {
+  background-color: rgba(59, 130, 246, 0.12) !important;
+  color: #0c2d57 !important;
+}
+
+.qtnd-mobile-drawer {
+  background: linear-gradient(180deg, rgba(10, 17, 42, 0.92) 0%, rgba(6, 11, 28, 0.94) 100%) !important;
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  border-bottom: 1px solid rgba(148, 197, 255, 0.24) !important;
+}
+
+html[data-theme="day"] .qtnd-mobile-drawer {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(242, 248, 255, 0.9) 100%) !important;
+  border-bottom: 1px solid rgba(148, 178, 218, 0.42) !important;
+}
+
+.qtnd-topbar {
+  background: linear-gradient(105deg, rgba(7, 19, 48, 0.92) 0%, rgba(11, 34, 84, 0.9) 45%, rgba(14, 58, 120, 0.88) 82%, rgba(10, 77, 140, 0.88) 100%) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.32) !important;
+  box-shadow:
+    0 10px 28px -10px rgba(7, 19, 48, 0.55),
+    inset 0 -1px 0 rgba(56, 189, 248, 0.22) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="day"] .qtnd-topbar {
+  background: linear-gradient(105deg, rgba(191, 219, 254, 0.92) 0%, rgba(147, 197, 253, 0.9) 52%, rgba(186, 230, 253, 0.92) 100%) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid rgba(59, 130, 246, 0.32) !important;
+  box-shadow:
+    0 8px 24px -8px rgba(30, 64, 175, 0.18),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.65) !important;
+  color: #0c2d57 !important;
+}
+
+html[data-theme="day"] .qtnd-topbar nav[aria-label="Breadcrumb"] span:last-child {
+  color: #0c2d57 !important;
+}
+
+html[data-theme="day"] .qtnd-topbar nav[aria-label="Breadcrumb"] span:first-child,
+html[data-theme="day"] .qtnd-topbar nav[aria-label="Breadcrumb"] svg {
+  color: #1e3a5f !important;
+}
+
+html[data-theme="day"] .qtnd-topbar .qtnd-topbar-btn {
+  color: #0c2d57 !important;
+}
+
+html[data-theme="day"] .qtnd-topbar .qtnd-topbar-btn:hover {
+  background-color: rgba(12, 45, 87, 0.11) !important;
+  color: #071b36 !important;
+}
+
+.qtnd-topbar .qtnd-topbar-user {
+  background: rgba(15, 23, 42, 0.35);
+  border-color: rgba(148, 197, 255, 0.28);
+}
+
+html[data-theme="day"] .qtnd-topbar .qtnd-topbar-user {
+  background: rgba(255, 255, 255, 0.52) !important;
+  border-color: rgba(12, 45, 87, 0.22) !important;
+}
+
+html[data-theme="day"] .qtnd-topbar .qtnd-topbar-user:hover {
+  background: rgba(255, 255, 255, 0.78) !important;
+  border-color: rgba(12, 45, 87, 0.38) !important;
+}
+
+.qtnd-topbar .qtnd-popover {
+  background: linear-gradient(145deg, rgba(12, 20, 44, 0.96), rgba(8, 13, 30, 0.96)) !important;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-color: rgba(148, 197, 255, 0.28) !important;
+}
+
+html[data-theme="day"] .qtnd-topbar .qtnd-popover {
+  background: rgba(255, 255, 255, 0.97) !important;
+  border-color: rgba(148, 178, 218, 0.45) !important;
+  box-shadow: 0 18px 40px -10px rgba(15, 38, 86, 0.24) !important;
+}
+
+html[data-theme="day"] .qtnd-topbar .qtnd-popover button:hover {
+  background-color: rgba(59, 130, 246, 0.1) !important;
+}
+
+/* Cosmic glassmorphism cards inside QTND workspace matching student page */
+.qtnd-workspace .cosmic-card,
+.qtnd-workspace .qtnd-card {
+  background: linear-gradient(145deg, rgba(16, 25, 56, 0.72), rgba(8, 13, 32, 0.66)) !important;
+  backdrop-filter: blur(26px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(180%) !important;
+  border: 1px solid rgba(148, 197, 255, 0.28) !important;
+  border-radius: 1.125rem !important;
+  box-shadow:
+    0 18px 42px -12px rgba(0, 0, 0, 0.78),
+    inset 0 1px 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 0 rgba(56, 189, 248, 0.12) !important;
+}
+
+.qtnd-workspace .cosmic-card:hover,
+.qtnd-workspace .qtnd-card:hover {
+  border-color: rgba(148, 197, 255, 0.42) !important;
+}
+
+html[data-theme="day"] .qtnd-workspace .cosmic-card,
+html[data-theme="day"] .qtnd-workspace .qtnd-card {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(248, 251, 255, 0.88)) !important;
+  backdrop-filter: blur(24px) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(175%) !important;
+  border: 1px solid #ffffff !important;
+  box-shadow:
+    0 14px 34px -10px rgba(15, 38, 86, 0.16),
+    inset 0 1px 0 0 #ffffff,
+    0 0 0 1px rgba(148, 178, 218, 0.28) !important;
+}
+
+html[data-theme="day"] .qtnd-workspace .cosmic-card:hover,
+html[data-theme="day"] .qtnd-workspace .qtnd-card:hover {
+  border-color: rgba(99, 102, 241, 0.38) !important;
+}
+
+.qtnd-workspace .qtnd-subsurface {
+  background-color: rgba(8, 14, 34, 0.56);
+  border: 1px solid rgba(148, 197, 255, 0.18);
+  border-radius: 0.75rem;
+}
+
+html[data-theme="day"] .qtnd-workspace .qtnd-subsurface {
+  background-color: rgba(241, 246, 255, 0.84) !important;
+  border-color: rgba(148, 178, 218, 0.36) !important;
+}
+
+/* SaaS Inputs & Controls */
+.qtnd-workspace .qtnd-input {
+  background-color: rgba(6, 10, 26, 0.72);
+  border: 1px solid rgba(148, 197, 255, 0.26);
+  border-radius: 0.625rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.35rem;
+  color: #f1f5f9;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.qtnd-workspace .qtnd-input:focus {
+  outline: none;
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+html[data-theme="day"] .qtnd-workspace .qtnd-input {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-color: rgba(148, 178, 218, 0.55) !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="day"] .qtnd-workspace .qtnd-input:focus {
+  border-color: #059669 !important;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14) !important;
+}
+
+/* SaaS Tables */
+.qtnd-workspace .qtnd-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.qtnd-workspace .qtnd-table thead th {
+  background-color: rgba(12, 20, 46, 0.65);
+  color: #94a3b8;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid rgba(148, 197, 255, 0.18);
+  text-align: left;
+}
+
+html[data-theme="day"] .qtnd-workspace .qtnd-table thead th {
+  background-color: rgba(238, 245, 255, 0.86) !important;
+  color: #334155 !important;
+  border-bottom-color: rgba(148, 178, 218, 0.34) !important;
+}
+
+.qtnd-workspace .qtnd-table tbody td {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid rgba(148, 197, 255, 0.12);
+  vertical-align: middle;
+}
+
+html[data-theme="day"] .qtnd-workspace .qtnd-table tbody td {
+  border-bottom-color: rgba(148, 178, 218, 0.22) !important;
+}
+
+.qtnd-workspace .qtnd-table tbody tr:hover {
+  background-color: rgba(148, 197, 255, 0.08);
+}
+
+html[data-theme="day"] .qtnd-workspace .qtnd-table tbody tr:hover {
+  background-color: rgba(226, 238, 255, 0.55) !important;
+}
+
+.qtnd-workspace .qtnd-table.qtnd-table-compact thead th {
+  padding: 0.5rem 0.875rem;
+}
+
+.qtnd-workspace .qtnd-table.qtnd-table-compact tbody td {
+  padding: 0.45rem 0.875rem;
+}
+
+/* Sidebar Navigation Buttons */
+.qtnd-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.625rem;
+  font-size: 0.845rem;
+  font-weight: 500;
+  color: #cbd5e1;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.qtnd-nav-item:hover {
+  background-color: rgba(148, 197, 255, 0.14);
+  color: #ffffff;
+}
+
+.qtnd-nav-item[data-active="true"] {
+  background-color: rgba(16, 185, 129, 0.18) !important;
+  border-color: rgba(16, 185, 129, 0.42) !important;
+  color: #34d399 !important;
+  font-weight: 600;
+}
+
+html[data-theme="day"] .qtnd-nav-item {
+  color: #334155 !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="day"] .qtnd-nav-item:hover {
+  background-color: rgba(59, 130, 246, 0.1) !important;
+  color: #0c2d57 !important;
+}
+
+html[data-theme="day"] .qtnd-nav-item[data-active="true"] {
+  background-color: rgba(236, 253, 245, 0.95) !important;
+  border-color: rgba(16, 185, 129, 0.42) !important;
+  color: #047857 !important;
+}
+
+html[data-theme="day"] .qtnd-nav-item[data-active="true"] svg {
+  color: #059669 !important;
 }

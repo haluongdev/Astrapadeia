@@ -1,5 +1,5 @@
 ﻿# ==============================================================================
-# one-click-run.ps1 — Cai dat & Khoi chay tron bo Astrapeidia (1 lenh duy nhat)
+# one-click-run.ps1 - Cai dat & Khoi chay tron bo Astrapeidia (1 lenh duy nhat)
 #   - Python AI Service (:8001)
 #   - Laravel 13 Backend (:4000)
 #   - React 19 Frontend  (:3000)
@@ -12,6 +12,7 @@ $AiDir = Join-Path $RootDir "ai_service"
 $ComposerPhar = Join-Path $RootDir "composer.phar"
 $LogDir = Join-Path $BackendDir "storage\logs"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+. (Join-Path $PSScriptRoot "resolve-php.ps1")
 
 function Find-Exe($names, $patterns) {
     foreach ($n in $names) {
@@ -26,16 +27,26 @@ function Find-Exe($names, $patterns) {
 }
 
 Write-Host "==============================================================" -ForegroundColor Cyan
-Write-Host "   ASTRAPEIDIA — KHOI CHAY HE THONG (AI + LARAVEL + REACT)" -ForegroundColor Cyan
+Write-Host "   ASTRAPEIDIA - KHOI CHAY HE THONG (AI + LARAVEL + REACT)" -ForegroundColor Cyan
 Write-Host "==============================================================" -ForegroundColor Cyan
 
-$PhpExe = Find-Exe @("php") @("$env:LOCALAPPDATA\Microsoft\WinGet\Packages\PHP*\php.exe", "$env:USERPROFILE\.config\herd\bin\php.exe", "D:\laragon\bin\php\*\php.exe", "C:\laragon\bin\php\*\php.exe", "C:\xampp\php\php.exe", "C:\php\php.exe")
+$PhpResolution = Resolve-ScholyxPhp -BackendDir $BackendDir
+$PhpExe = $PhpResolution.Path
 $PyExe  = Find-Exe @("python", "python3") @("D:\laragon\bin\python\*\python.exe", "C:\laragon\bin\python\*\python.exe", "$env:LOCALAPPDATA\Programs\Python\*\python.exe", "C:\Python*\python.exe")
 $PsqlExe = Find-Exe @("psql") @("C:\Program Files\PostgreSQL\*\bin\psql.exe", "D:\PostgreSQL\*\bin\psql.exe", "D:\laragon\bin\postgresql\*\bin\psql.exe", "C:\laragon\bin\postgresql\*\bin\psql.exe")
 $NpmCmd = Find-Exe @("npm.cmd", "npm") @("C:\Program Files\nodejs\npm.cmd", "D:\laragon\bin\nodejs\*\npm.cmd")
 
-if (-not $PhpExe) { Write-Host "[WARN] Khong tim thay php.exe (>=8.3). Chi co the chay Frontend." -ForegroundColor Yellow }
-else { Write-Host "[OK] PHP: $PhpExe" -ForegroundColor Green }
+if (-not $PhpExe) {
+    Write-Host "[ERR] Khong tim thay php.exe tuong thich (yeu cau PHP >= $($PhpResolution.MinVersion))." -ForegroundColor Red
+    if ($PhpResolution.Incompatible.Count -gt 0) {
+        Write-Host "      Da bo qua cac ban PHP qua cu: $(Format-ScholyxPhpCandidates $PhpResolution.Incompatible)" -ForegroundColor Yellow
+    }
+    Write-Host "      Hay cai dat PHP >= $($PhpResolution.MinVersion) hoac dat bien moi truong SCHOLYX_PHP tro toi php.exe." -ForegroundColor Yellow
+    exit 1
+} else {
+    Use-ScholyxPhpInPath -PhpExe $PhpExe
+    Write-Host "[OK] PHP: $PhpExe (v$($PhpResolution.Version), yeu cau >= $($PhpResolution.MinVersion))" -ForegroundColor Green
+}
 
 if (-not $PyExe) { Write-Host "[WARN] Khong tim thay python.exe. Backend se goi Gemini/OpenAI API truc tiep." -ForegroundColor Yellow }
 else { Write-Host "[OK] Python: $PyExe" -ForegroundColor Green }
@@ -59,23 +70,33 @@ if (-not (Test-Path $aiEnv) -and (Test-Path $aiEnvEx)) {
 }
 
 function Set-EnvVar($file, $key, $val) {
-    if (-not (Test-Path $file)) { return }
-    $lines = Get-Content $file
+    if (-not (Test-Path -LiteralPath $file)) { return }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $lines = [System.IO.File]::ReadAllLines($file, $utf8NoBom)
     $found = $false
-    $newLines = foreach ($line in $lines) {
+    $newLines = New-Object System.Collections.Generic.List[string]
+    foreach ($line in $lines) {
         if ($line -match "^$([regex]::Escape($key))=") {
             $found = $true
-            "$key=$val"
-        } else { $line }
+            $newLines.Add("$key=$val")
+        } else {
+            $newLines.Add($line)
+        }
     }
-    if (-not $found) { $newLines += "$key=$val" }
-    Set-Content -Path $file -Value $newLines -Encoding UTF8
+    if (-not $found) { $newLines.Add("$key=$val") }
+    [System.IO.File]::WriteAllLines($file, $newLines.ToArray(), $utf8NoBom)
 }
 
 function Get-EnvVar($file, $key) {
-    if (-not (Test-Path $file)) { return "" }
-    $m = Select-String -Path $file -Pattern "^$([regex]::Escape($key))=(.*)$" | Select-Object -First 1
-    if ($m) { return $m.Matches[0].Groups[1].Value.Trim() }
+    if (-not (Test-Path -LiteralPath $file)) { return "" }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $lines = [System.IO.File]::ReadAllLines($file, $utf8NoBom)
+    $pattern = "^$([regex]::Escape($key))=(.*)$"
+    foreach ($line in $lines) {
+        if ($line -match $pattern) {
+            return $Matches[1].Trim()
+        }
+    }
     return ""
 }
 
@@ -87,76 +108,53 @@ if (-not $curInternal -or $curInternal -match "change-this|doi-thanh") {
     Set-EnvVar $aiEnv "AI_INTERNAL_KEY" $randKey
 }
 
-# Hoi GEMINI_API_KEY neu chua co trong backend\.env
-$curGemini = Get-EnvVar $beEnv "GEMINI_API_KEY"
-$curOpenAi = Get-EnvVar $beEnv "OPENAI_API_KEY"
-if (-not $curGemini -and -not $curOpenAi) {
-    Write-Host "`n[AI] Chua thay GEMINI_API_KEY / OPENAI_API_KEY trong backend\.env." -ForegroundColor Yellow
-    $inputKey = Read-Host "Dan GEMINI_API_KEY cua ban tai day (hoac nhan Enter de bo qua va nhap sau trong QTV Web)"
-    if ($inputKey -and $inputKey.Trim() -ne "") {
-        Set-EnvVar $beEnv "GEMINI_API_KEY" $inputKey.Trim()
-        Set-EnvVar $aiEnv "GEMINI_API_KEY" $inputKey.Trim()
-        Write-Host "[OK] Da luu GEMINI_API_KEY vao backend\.env va ai_service\.env." -ForegroundColor Green
-    }
-} elseif ($curGemini) {
-    Set-EnvVar $aiEnv "GEMINI_API_KEY" $curGemini
-}
-if ($curOpenAi) {
-    Set-EnvVar $aiEnv "OPENAI_API_KEY" $curOpenAi
-}
-
-# Dong bo DATABASE_URL & STORAGE_ROOT cho Python AI Service
-$curDbUrl = Get-EnvVar $beEnv "DATABASE_URL"
-if ($curDbUrl) {
-    Set-EnvVar $aiEnv "DATABASE_URL" $curDbUrl
-} else {
-    $dbHost = Get-EnvVar $beEnv "DB_HOST"; if (-not $dbHost) { $dbHost = "127.0.0.1" }
-    $dbPort = Get-EnvVar $beEnv "DB_PORT"; if (-not $dbPort) { $dbPort = "5432" }
-    $dbNameSync = Get-EnvVar $beEnv "DB_DATABASE"; if (-not $dbNameSync) { $dbNameSync = "scholyx" }
-    $dbUserSync = Get-EnvVar $beEnv "DB_USERNAME"; if (-not $dbUserSync) { $dbUserSync = "postgres" }
-    $dbPassSync = Get-EnvVar $beEnv "DB_PASSWORD"
-    $authPart = if ($dbPassSync) { "$dbUserSync`:$([uri]::EscapeDataString($dbPassSync))" } else { $dbUserSync }
-    Set-EnvVar $aiEnv "DATABASE_URL" "postgresql://$authPart@${dbHost}:${dbPort}/$dbNameSync"
-}
-Set-EnvVar $aiEnv "STORAGE_ROOT" (Join-Path $BackendDir "storage\app")
-Set-EnvVar $aiEnv "EMBED_PROVIDER" "gemini"
-
 # 2. Tao thu muc cache/storage can thiet & cai dat dependencies (chi chay lan dau khi thieu)
 foreach ($d in @("bootstrap\cache", "storage\app\public", "storage\framework\cache\data", "storage\framework\sessions", "storage\framework\views", "storage\logs")) {
     New-Item -ItemType Directory -Force -Path (Join-Path $BackendDir $d) | Out-Null
 }
-$PhpExtDir = if ($PhpExe) { Join-Path (Split-Path -Parent $PhpExe) "ext" } else { "" }
-$PhpExtArgs = @()
-if ($PhpExtDir -and (Test-Path $PhpExtDir)) { $PhpExtArgs += @("-d", "extension_dir=$PhpExtDir") }
-$PhpExtArgs += @("-d", "extension=curl", "-d", "extension=fileinfo", "-d", "extension=mbstring", "-d", "extension=openssl", "-d", "extension=pdo_pgsql", "-d", "extension=pgsql", "-d", "extension=zip")
+$PhpExtArgs = @(Get-ScholyxPhpExtArgs -PhpExe $PhpExe)
 if ($PhpExe -and -not (Test-Path (Join-Path $BackendDir "vendor\autoload.php"))) {
     Write-Host "`n[1/4] Dang cai dat Backend dependencies (composer install)..." -ForegroundColor Cyan
     Push-Location $BackendDir
     if (Test-Path $ComposerPhar) {
         & $PhpExe @PhpExtArgs $ComposerPhar install --no-interaction --prefer-dist
-        if ($LASTEXITCODE -ne 0) {
-            & $PhpExe @PhpExtArgs $ComposerPhar update --no-interaction --prefer-dist
-        }
     } else {
         & composer install --no-interaction --prefer-dist
     }
+    $installExit = $LASTEXITCODE
     Pop-Location
+    if ($installExit -ne 0) { Write-Error "Composer install failed (exit $installExit)."; exit 1 }
 }
 
-if ($PhpExe -and (Test-Path $beEnv)) {
+if ($PhpExe -and (Test-Path -LiteralPath $beEnv)) {
     $appKey = Get-EnvVar $beEnv "APP_KEY"
     if (-not $appKey) {
+        # Ensure an APP_KEY= entry exists in backend/.env so Laravel's key:generate can replace it.
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        $beEnvLines = [System.IO.File]::ReadAllLines($beEnv, $utf8NoBom)
+        if (-not ($beEnvLines | Where-Object { $_ -match '^APP_KEY=' })) {
+            Set-EnvVar $beEnv "APP_KEY" ""
+        }
         Push-Location $BackendDir
         & $PhpExe @PhpExtArgs artisan key:generate --force
+        $keyExit = $LASTEXITCODE
         Pop-Location
+        $appKeyAfter = Get-EnvVar $beEnv "APP_KEY"
+        if ($keyExit -ne 0 -or -not $appKeyAfter) {
+            Write-Error "APP_KEY generation failed (exit $keyExit)."
+            exit 1
+        }
+        Write-Host "[OK] Da tao APP_KEY trong backend\.env." -ForegroundColor Green
     }
 }
 
 if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
     Write-Host "`n[2/4] Dang cai dat Frontend dependencies (npm install)..." -ForegroundColor Cyan
     Push-Location $FrontendDir
-    & $NpmCmd install --no-audit --no-fund
+    & $NpmCmd ci --no-audit --no-fund
+    $npmExit = $LASTEXITCODE
     Pop-Location
+    if ($npmExit -ne 0) { Write-Error "npm ci failed (exit $npmExit)."; exit 1 }
 }
 
 $AiPython = $PyExe
@@ -166,43 +164,43 @@ if ($PyExe) {
         Write-Host "`n[3/4] Dang tao moi truong Python nhe cho AI Service (requirements-lite.txt)..." -ForegroundColor Cyan
         & $PyExe -m venv (Join-Path $AiDir ".venv")
         if (Test-Path $venvPy) {
-            & $venvPy -m pip install --upgrade pip -q
             & $venvPy -m pip install -r (Join-Path $AiDir "requirements-lite.txt")
         }
     }
     if (Test-Path $venvPy) { $AiPython = $venvPy }
 }
 
-# 3. Kiem tra PostgreSQL (:5432) & tu dong khoi tao DB neu rong
-$pgConn = Get-NetTCPConnection -LocalPort 5432 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($curDbUrl) {
-    Write-Host "`n[OK] Dang su dung DATABASE_URL cau hinh san trong backend\.env." -ForegroundColor Green
-} elseif ($null -eq $pgConn) {
-    Write-Host "`n[WARN] PostgreSQL chua chay tren cong 5432. Hay bat dich vu PostgreSQL (hoac dien DATABASE_URL Cloud trong backend\.env)." -ForegroundColor Yellow
-} else {
-    Write-Host "`n[OK] PostgreSQL dang chay tren cong 5432." -ForegroundColor Green
-    if ($PsqlExe) {
-        $dbName = Get-EnvVar $beEnv "DB_DATABASE"; if (-not $dbName) { $dbName = "scholyx" }
-        $dbUser = Get-EnvVar $beEnv "DB_USERNAME"; if (-not $dbUser) { $dbUser = "postgres" }
-        $dbPass = Get-EnvVar $beEnv "DB_PASSWORD"
-        if ($dbPass) { $env:PGPASSWORD = $dbPass }
-        $dbExists = & $PsqlExe -h 127.0.0.1 -U $dbUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$dbName';" 2>$null
-        if ($LASTEXITCODE -eq 0 -and (-not $dbExists -or $dbExists.Trim() -ne "1")) {
-            Write-Host "[DB] Dang tao database PostgreSQL '$dbName'..." -ForegroundColor Cyan
-            & $PsqlExe -h 127.0.0.1 -U $dbUser -d postgres -c "CREATE DATABASE $dbName;" 2>$null | Out-Null
-        }
-        $hasTbl = & $PsqlExe -h 127.0.0.1 -U $dbUser -d $dbName -tAc "SELECT to_regclass('public.accounts');" 2>$null
-        if ($LASTEXITCODE -eq 0 -and (-not $hasTbl -or $hasTbl.Trim() -eq "")) {
-            Write-Host "[DB] Dang khoi tao schema PostgreSQL ($dbName)..." -ForegroundColor Cyan
-            & $PsqlExe -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $dbUser -d $dbName -f (Join-Path $RootDir "database\scholyx_database.sql")
-            & $PsqlExe -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $dbUser -d $dbName -f (Join-Path $RootDir "database\migrations\023_ai_service_integration.sql")
-            & $PsqlExe -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $dbUser -d $dbName -f (Join-Path $RootDir "database\migrations\024_grade12_tai_lieu_content.sql")
-        } elseif ($LASTEXITCODE -eq 0) {
-            & $PsqlExe -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $dbUser -d $dbName -f (Join-Path $RootDir "database\migrations\023_ai_service_integration.sql") 2>$null | Out-Null
-            & $PsqlExe -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U $dbUser -d $dbName -f (Join-Path $RootDir "database\migrations\024_grade12_tai_lieu_content.sql") 2>$null | Out-Null
-        }
-        Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
+# Required gate before any DB-dependent service. PDO uses Laravel's effective configuration.
+try {
+    if (-not $PhpExe -or -not $PsqlExe -or -not (Test-Path -LiteralPath $beEnv) -or -not (Test-Path -LiteralPath (Join-Path $BackendDir 'vendor/autoload.php'))) {
+        throw 'Required: PHP compatible with Composer lock, Composer dependencies, psql and backend/.env.'
     }
+    $pgReady = Join-Path (Split-Path -Parent $PsqlExe) 'pg_isready.exe'
+    if (-not (Test-Path -LiteralPath $pgReady)) { throw 'Missing pg_isready.exe next to psql.' }
+    & $PsqlExe --version
+    if ($LASTEXITCODE -ne 0) { throw "psql cannot execute." }
+    $env:SCHOLYX_PG_ISREADY = $pgReady
+    if (-not $env:SCHOLYX_LOCAL_DB_APPROVED) {
+        $cfgDbHost = Get-EnvVar $beEnv "DB_HOST"
+        if (-not $cfgDbHost) { $cfgDbHost = "127.0.0.1" }
+        $cfgDbName = Get-EnvVar $beEnv "DB_DATABASE"
+        if (-not $cfgDbName) { $cfgDbName = "scholyx" }
+        if (($cfgDbHost -eq "127.0.0.1" -or $cfgDbHost -eq "::1") -and ($cfgDbName -notmatch "prod|live|staging")) {
+            $env:SCHOLYX_LOCAL_DB_APPROVED = $cfgDbName
+        }
+    }
+    $logPath = Join-Path $LogDir 'database-bootstrap.log'
+    & $PhpExe @PhpExtArgs (Join-Path $RootDir 'scripts/bootstrap-database.php') 2>&1 | Tee-Object -FilePath $logPath -Append
+    $dbExit = $LASTEXITCODE
+    if ($dbExit -ne 0) { throw "Bootstrap failed (exit $dbExit). See $logPath." }
+    # Python DB URL is not reconstructed from raw dotenv. Its local configuration must be supplied separately.
+    if ($AiPython) {
+        & $PhpExe @PhpExtArgs (Join-Path $RootDir 'scripts/bootstrap-database.php') --python-check
+        if ($LASTEXITCODE -ne 0) { throw 'Python configured with an unverified database.' }
+    }
+} catch {
+    Write-Host "[DB FAIL] $_ Services were not started." -ForegroundColor Red
+    exit 1
 }
 
 # 4. Khoi chay 3 dich vu
@@ -227,9 +225,7 @@ if ($PhpExe -and (Test-Path (Join-Path $BackendDir "vendor\autoload.php"))) {
     if ($null -eq $bePort) {
         $serverScript = Join-Path $BackendDir "vendor\laravel\framework\src\Illuminate\Foundation\resources\server.php"
         $caCert = Join-Path $AiDir ".venv\Lib\site-packages\certifi\cacert.pem"
-        $phpSrvArgs = @()
-        if ($PhpExtDir -and (Test-Path $PhpExtDir)) { $phpSrvArgs += "-d `"extension_dir=$PhpExtDir`"" }
-        $phpSrvArgs += @("-d extension=curl", "-d extension=fileinfo", "-d extension=mbstring", "-d extension=openssl", "-d extension=pdo_pgsql", "-d extension=pgsql", "-d extension=zip")
+        $phpSrvArgs = @(Get-ScholyxPhpExtArgs -PhpExe $PhpExe -ForProcessArgumentString)
         if (Test-Path $caCert) { $phpSrvArgs += @("-d `"curl.cainfo=$caCert`"", "-d `"openssl.cafile=$caCert`"") }
         $phpSrvArgs += @("-S 0.0.0.0:4000", "`"$serverScript`"")
         $pBe = Start-Process -FilePath $PhpExe -ArgumentList ($phpSrvArgs -join " ") -WorkingDirectory (Join-Path $BackendDir "public") -PassThru -WindowStyle Minimized

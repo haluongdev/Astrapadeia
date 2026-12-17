@@ -56,10 +56,10 @@ export const authApi = {
   activate: (email: string, code: string) =>
     request<{ status: 'active' }>('/api/auth/activate', { method: 'POST', body: { email, code } }),
 
-  login: (identifier: string, password: string) =>
-    request<{ user: ApiUser }>('/api/auth/login', { method: 'POST', body: { identifier, password } }),
+  login: (identifier: string, password: string, timeoutMs?: number) =>
+    request<{ user: ApiUser }>('/api/auth/login', { method: 'POST', body: { identifier, password }, timeoutMs }),
 
-  me: () => request<{ user: ApiUser }>('/api/auth/me'),
+  me: (timeoutMs?: number) => request<{ user: ApiUser }>('/api/auth/me', { timeoutMs }),
 
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST', body: {} }),
 

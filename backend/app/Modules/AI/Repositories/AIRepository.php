@@ -371,7 +371,7 @@ final class AIRepository
         $stmt = $this->pdo->query(
             'SELECT ma_tai_lieu, ten_tai_lieu, noi_dung, ma_chu_de, ma_mon, khoi_lop,
                     nguon, giay_phep, loai_tep, duong_dan_tep, trang_thai, da_duyet,
-                    so_doan, lan_lap_chi_muc_cuoi, created_at, updated_at
+                    so_doan, lan_lap_chi_muc_cuoi, created_at, updated_at, rag_version, rag_job_state, rag_job_at, rag_checksum
              FROM tai_lieu_tri_thuc
              ORDER BY updated_at DESC, ma_tai_lieu ASC'
         );
@@ -393,7 +393,7 @@ final class AIRepository
         $stmt = $this->pdo->prepare(
             'SELECT ma_tai_lieu, ten_tai_lieu, noi_dung, ma_chu_de, ma_mon, khoi_lop,
                     nguon, giay_phep, loai_tep, duong_dan_tep, trang_thai, da_duyet,
-                    so_doan, lan_lap_chi_muc_cuoi
+                    so_doan, lan_lap_chi_muc_cuoi, rag_version, rag_job_state, rag_job_at, rag_checksum
              FROM tai_lieu_tri_thuc
              WHERE ma_tai_lieu = :id
              LIMIT 1'
@@ -420,7 +420,7 @@ final class AIRepository
              VALUES (
                :id, :title, :content, :topic, :subj, :grade,
                :src, :lic, :ftype, :fpath, :status, :approved,
-               CASE WHEN :approved THEN :actor ELSE NULL END,
+               CASE WHEN :approved THEN CAST(:actor AS uuid) ELSE NULL END,
                CASE WHEN :approved THEN NOW() ELSE NULL END,
                :actor, NOW()
              )
@@ -436,7 +436,7 @@ final class AIRepository
                duong_dan_tep = COALESCE(EXCLUDED.duong_dan_tep, tai_lieu_tri_thuc.duong_dan_tep),
                trang_thai = EXCLUDED.trang_thai,
                da_duyet = EXCLUDED.da_duyet,
-               nguoi_duyet = CASE WHEN EXCLUDED.da_duyet THEN :actor ELSE tai_lieu_tri_thuc.nguoi_duyet END,
+               nguoi_duyet = CASE WHEN EXCLUDED.da_duyet THEN CAST(:actor AS uuid) ELSE tai_lieu_tri_thuc.nguoi_duyet END,
                duyet_luc = CASE WHEN EXCLUDED.da_duyet THEN COALESCE(tai_lieu_tri_thuc.duyet_luc, NOW()) ELSE tai_lieu_tri_thuc.duyet_luc END,
                thu_hoi_luc = CASE WHEN EXCLUDED.trang_thai = 'revoked' THEN NOW() ELSE NULL END,
                updated_at = NOW()
@@ -471,7 +471,7 @@ final class AIRepository
             "UPDATE tai_lieu_tri_thuc
              SET trang_thai = :status,
                  da_duyet = :approved,
-                 nguoi_duyet = CASE WHEN :approved THEN :actor ELSE nguoi_duyet END,
+                 nguoi_duyet = CASE WHEN :approved THEN CAST(:actor AS uuid) ELSE nguoi_duyet END,
                  duyet_luc = CASE WHEN :approved THEN NOW() ELSE duyet_luc END,
                  thu_hoi_luc = CASE WHEN :status = 'revoked' THEN NOW() ELSE NULL END,
                  updated_at = NOW()
@@ -504,15 +504,15 @@ final class AIRepository
      *
      * @param string[] $chunks
      */
-    public function replaceFallbackChunks(string $docId, array $chunks): int
+    public function replaceFallbackChunks(string $docId, array $chunks, int $version, string $checksum): int
     {
         $this->pdo->prepare('DELETE FROM tai_lieu_tri_thuc_doan WHERE ma_tai_lieu = :id')
             ->execute([':id' => $docId]);
 
         $ins = $this->pdo->prepare(
             "INSERT INTO tai_lieu_tri_thuc_doan
-               (ma_tai_lieu, thu_tu_doan, noi_dung_doan, so_ky_tu, embedding_model, ts_vector)
-             VALUES (:id, :idx, :txt, :len, 'pg-tsvector-fallback', to_tsvector('simple', :txt))"
+               (ma_tai_lieu, thu_tu_doan, noi_dung_doan, so_ky_tu, embedding_model, ts_vector, rag_version)
+             VALUES (:id, :idx, :txt, :len, 'pg-tsvector-fallback', to_tsvector('simple', :txt), :version)"
         );
 
         $count = 0;
@@ -525,12 +525,13 @@ final class AIRepository
                 ':id' => $docId,
                 ':idx' => $i,
                 ':txt' => $clean,
-                ':len' => mb_strlen($clean, 'UTF-8'),
+                ':len' => mb_strlen($clean, 'UTF-8'), ':version' => $version,
             ]);
             $count++;
         }
 
-        $this->updateRagIndexStats($docId, $count);
+        $this->pdo->prepare("UPDATE tai_lieu_tri_thuc SET so_doan=?, lan_lap_chi_muc_cuoi=now(), rag_checksum=?,
+            rag_job_id=NULL, rag_job_state='ready', rag_job_at=now() WHERE ma_tai_lieu=?")->execute([$count,$checksum,$docId]);
         return $count;
     }
 

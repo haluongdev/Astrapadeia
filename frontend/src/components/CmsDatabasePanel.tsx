@@ -1,5 +1,8 @@
 import React from 'react';
 import { cmsApi, CmsKind } from '../services/cmsApi';
+import { RichLessonContent } from './common/RichLessonContent';
+import { MathEditorDialog } from './math-editor/MathEditorDialog';
+import { useMathEditor } from './math-editor/useMathEditor';
 
 type Item={id:string;payload:Record<string,unknown>;updated_at:string};
 const kinds:Record<CmsKind,string>={lessons:'Bài học',questions:'Câu hỏi',exams:'Đề thi',rag:'Tài liệu RAG'};
@@ -13,6 +16,8 @@ export const CmsDatabasePanel:React.FC<{initialTab?:string}>=({initialTab})=>{
   const [status,setStatus]=React.useState('');
   const [notice,setNotice]=React.useState('');
   const [busy,setBusy]=React.useState(false);
+  const bodyRef=React.useRef<HTMLTextAreaElement>(null);
+  const mathEditor=useMathEditor();
   React.useEffect(()=>setKind(resolve(initialTab)),[initialTab]);
   const refresh=React.useCallback(async()=>{
     setBusy(true);
@@ -55,8 +60,13 @@ export const CmsDatabasePanel:React.FC<{initialTab?:string}>=({initialTab})=>{
         <option value="">Trạng thái: nháp</option><option value="draft">Nháp</option><option value="review">Chờ duyệt</option><option value="published">Xuất bản</option>
       </select>
     </div>
-    <textarea value={body} onChange={e=>setBody(e.target.value)} rows={3} placeholder="Nội dung hoặc mô tả" className="mt-2 w-full rounded p-2 bg-slate-900 border border-slate-700"/>
-    <div className="flex flex-wrap gap-2">
+    <div className="mt-2 flex items-center justify-between gap-2">
+      <span className="text-xs text-slate-400">Nội dung hoặc mô tả (hỗ trợ Markdown &amp; LaTeX)</span>
+      <button type="button" onClick={()=>mathEditor.openForTextarea(bodyRef.current, setBody)} className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-xs font-bold text-emerald-200 cursor-pointer">∑ Công thức</button>
+    </div>
+    <textarea ref={bodyRef} value={body} onChange={e=>setBody(e.target.value)} rows={3} placeholder="Nội dung hoặc mô tả" className="mt-1.5 w-full rounded p-2 bg-slate-900 border border-slate-700"/>
+    {body.trim()&&<div className="mt-2 rounded border border-white/10 bg-slate-950/50 p-2.5 text-xs"><div className="text-[10px] text-slate-400 mb-1">Xem trước KaTeX:</div><RichLessonContent content={body}/></div>}
+    <div className="mt-2 flex flex-wrap gap-2">
       <button type="button" onClick={()=>void save()} disabled={busy} className="px-3 py-2 rounded bg-emerald-700 disabled:opacity-50">{id?'Cập nhật PostgreSQL':'Tạo mới PostgreSQL'}</button>
       <button type="button" onClick={()=>{setId('');setTitle('');setBody('');setStatus('');}} className="px-3 py-2 rounded border border-slate-600">Tạo mục khác</button>
     </div>
@@ -70,5 +80,6 @@ export const CmsDatabasePanel:React.FC<{initialTab?:string}>=({initialTab})=>{
         </div>
       </li>)}
     </ul>
+    <MathEditorDialog {...mathEditor.dialogProps}/>
   </section>;
 };

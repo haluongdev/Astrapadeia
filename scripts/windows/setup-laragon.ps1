@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # setup-laragon.ps1 — Hỗ trợ cấu hình Scholyx với Laragon trên Windows
 # - Tạo backend\.env từ backend\.env.example nếu chưa có
 # - Kiểm tra PHP & PostgreSQL trên Laragon

@@ -1,0 +1,118 @@
+# ==================================================
+# ASTRAPADEIA / SCHOLYX - ANTIGRAVITY IGNORE
+# ==================================================
+
+# 1. DEPENDENCIES & LOCKFILES
+**/node_modules/
+**/vendor/
+**/.yarn/
+**/.pnpm-store/
+**/package-lock.json
+**/composer.lock
+**/yarn.lock
+**/pnpm-lock.yaml
+
+# 2. BUILD OUTPUT
+**/dist/
+**/build/
+**/.vite/
+**/public/build/
+**/.next/
+**/.nuxt/
+**/out/
+**/.turbo/
+
+# 3. GIT & IDE INTERNAL
+**/.git/
+**/.idea/
+**/.vscode/
+
+# 4. OLD NESTED PROJECT
+# [G1]: Tạm comment dòng dưới khi chạy G1 nếu muốn Agent tự đối chiếu 2 cây; bật lại từ G2 trở đi.
+# Astrapadeia/
+
+# 5. LARAVEL CACHE & RUNTIME & UPLOADED STORAGE
+**/storage/logs/
+**/storage/framework/cache/
+**/storage/framework/sessions/
+**/storage/framework/views/
+**/storage/framework/testing/
+**/storage/app/
+**/bootstrap/cache/
+**/.phpunit.result.cache
+
+# 6. PYTHON AI SERVICE
+**/.venv/
+**/venv/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.ipynb_checkpoints/
+
+# 7. TEST & COVERAGE OUTPUT
+**/coverage/
+**/htmlcov/
+**/playwright-report/
+**/test-results/
+**/.coverage
+**/coverage.xml
+**/.nyc_output/
+
+# 8. CACHE & TEMPORARY FILES
+**/.cache/
+**/tmp/
+**/temp/
+*.tmp
+*.temp
+*.pid
+*.bak
+*.old
+*.swp
+*.swo
+*.tsbuildinfo
+**/.eslintcache/
+
+# 9. LOGS & ARCHIVES
+*.log
+**/logs/
+*.zip
+*.rar
+*.7z
+*.tar
+*.gz
+
+# 10. MEDIA / BINARY ASSETS
+*.mp4
+*.mov
+*.webm
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.ico
+*.woff
+*.woff2
+
+# 11. SYSTEM FILES
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 12. LOCAL ENVIRONMENT & SECRETS
+**/.env
+**/.env.*
+!**/.env.example
+
+# 13. EXECUTABLES & OLD DOCS / MISC
+**/composer.phar
+docs/
+**/docs/
+BAN-GIAO.md
+DUNG-DU-AN.bat
+scripts/package-release.sh
+scripts/windows/stop-project.ps1
+release-manifest.json

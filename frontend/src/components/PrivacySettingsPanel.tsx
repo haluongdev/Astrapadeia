@@ -68,13 +68,39 @@ export const PrivacySettingsPanel: React.FC = () => {
     finally { setBusy(false); }
   };
 
+  const isQtnd = currentUser.role === 'qtnd';
+
   return (
-    <section className="max-w-3xl mx-auto p-5 sm:p-8 cosmic-card rounded-xl border border-indigo-500/30 space-y-6 text-white">
+    <section className={`max-w-3xl mx-auto p-5 sm:p-8 cosmic-card rounded-xl border ${isQtnd ? 'border-slate-800' : 'border-indigo-500/30'} space-y-6 text-white`}>
       <header className="space-y-2 text-center">
-        <p className="text-xs font-bold text-cyan-400 uppercase">Cài đặt & Quyền riêng tư</p>
+        <p className={`text-xs font-bold uppercase ${isQtnd ? 'text-emerald-400' : 'text-cyan-400'}`}>
+          {isQtnd ? 'Tài khoản Biên tập viên (QTND)' : 'Cài đặt & Quyền riêng tư'}
+        </p>
         <h2 className="text-2xl sm:text-3xl font-bold">Cài Đặt & Quyền Riêng Tư</h2>
-        <p className="text-sm text-slate-300">Quản lý lựa chọn về dữ liệu cá nhân. Hồ sơ và mục tiêu học tập có mục riêng trong menu tài khoản.</p>
+        <p className="text-sm text-slate-300">
+          {isQtnd
+            ? 'Quản lý thông tin tài khoản biên tập viên, tùy chọn quyền riêng tư và trích xuất dữ liệu cá nhân.'
+            : 'Quản lý lựa chọn về dữ liệu cá nhân. Hồ sơ và mục tiêu học tập có mục riêng trong menu tài khoản.'}
+        </p>
       </header>
+      {isQtnd && (
+        <div className="rounded-xl border border-slate-800 bg-black/20 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <img
+              src={currentUser.avatar}
+              alt={currentUser.name}
+              className="w-12 h-12 rounded-xl object-cover ring-1 ring-emerald-500/40"
+            />
+            <div>
+              <div className="font-bold text-white">{currentUser.name}</div>
+              <div className="text-xs text-slate-400">{currentUser.email}</div>
+              <div className="text-xs text-emerald-400 font-semibold mt-0.5">
+                Vai trò: Quản trị nội dung (QTND)
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
         <h3 className="font-semibold">Bật / tắt Trợ lý AI Cosmos (mô phỏng)</h3>
         <p className="text-sm text-slate-300">Tắt sẽ chặn gửi câu hỏi mới đến Cosmos mô phỏng. Các tích hợp AI khác cần được kiểm tra riêng trước khi triển khai thật.</p>

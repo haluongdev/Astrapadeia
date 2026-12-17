@@ -8,13 +8,13 @@
  * 3. Khớp từ nguyên vẹn (whole-word), lọc theo subjectId, gửi ngữ cảnh sạch lên Gemini API thật.
  */
 import { LESSON_KEY_POINTS } from '../data/curriculum/lessonKeyPoints';
-import type { Chapter, Lesson, Question } from '../types';
+import type { Chapter, ExternalSourceCitation, Lesson, Question } from '../types';
 
 export interface FastAiResponse {
   reply: string;
   sources: string[];
-  externalSources: Array<{ title: string; url: string; domain?: string; isOfficial?: boolean }>;
-  sourceTier: 'internal_rag' | 'official_edu' | 'general_external';
+  externalSources: ExternalSourceCitation[];
+  sourceTier: 'internal_rag' | 'official_edu' | 'external_general';
   accuracyWarning?: string | null;
 }
 
@@ -303,24 +303,24 @@ export function findStrictRagMatches(
   };
 }
 
-const OFFICIAL_EDU_SOURCES = (query: string) => [
+const OFFICIAL_EDU_SOURCES = (query: string): ExternalSourceCitation[] => [
   {
     title: 'Cổng học liệu Bộ Giáo dục & Đào tạo (NXB Giáo dục Việt Nam)',
     url: 'https://hanhtrangso.nxbgd.vn/',
     domain: 'hanhtrangso.nxbgd.vn',
-    isOfficial: true,
+    sourceTier: 'official_edu',
   },
   {
     title: 'Cổng thông tin Bộ Giáo dục & Đào tạo',
     url: 'https://moet.gov.vn/',
     domain: 'moet.gov.vn',
-    isOfficial: true,
+    sourceTier: 'official_edu',
   },
   {
     title: 'Học viện Giáo dục mở Khan Academy Tiếng Việt',
     url: `https://vi.khanacademy.org/search?page_search_query=${encodeURIComponent(query)}`,
     domain: 'vi.khanacademy.org',
-    isOfficial: true,
+    sourceTier: 'official_edu',
   },
 ];
 

@@ -59,40 +59,67 @@ def extract_and_embed(req: ExtractRequest):
 
 @router.post("/document")
 def index_document(req: IndexRequest):
+    """Claim one generation; validate again under the row lock before replacing chunks."""
+    import hashlib
+    import json
+    import uuid
+
+    m = req.ma_tai_lieu
+    job = str(uuid.uuid4())
     db = SessionLocal()
+    claimed = False
     try:
-        row = db.execute(text("SELECT noi_dung, loai_tep FROM tai_lieu_tri_thuc WHERE ma_tai_lieu=:m"),
-                         {"m": req.ma_tai_lieu}).fetchone()
+        row = db.execute(text("""SELECT noi_dung, loai_tep, duong_dan_tep, trang_thai, rag_version,
+          rag_job_state, rag_checksum, so_doan
+          FROM tai_lieu_tri_thuc WHERE ma_tai_lieu=:m FOR UPDATE"""), {"m": m}).mappings().first()
         if not row:
             raise HTTPException(404, "Không tìm thấy tài liệu")
-        if req.raw_text and req.raw_text.strip():
-            raw = req.raw_text
-        elif req.file_path:
-            raw = _read_file(req.file_path, row[1])
-        else:
-            raw = row[0] or ""
-        if not raw.strip():
-            raise HTTPException(400, "Tài liệu không có nội dung")
-        chunks = chunk_text(text=clean_text(raw), source_type=row[1] or "txt")
-        chunks = [c for c in chunks if c.get("text", "").strip()]
-        if not chunks:
-            raise HTTPException(400, "Không tách được đoạn nào")
-        vecs = embed_texts([c["text"] for c in chunks], is_query=False)
-        db.execute(text("DELETE FROM tai_lieu_tri_thuc_doan WHERE ma_tai_lieu=:m"), {"m": req.ma_tai_lieu})
-        import json
-        for i, (c, v) in enumerate(zip(chunks, vecs)):
-            db.execute(text("""
-                INSERT INTO tai_lieu_tri_thuc_doan
-                  (ma_tai_lieu, thu_tu_doan, noi_dung_doan, so_ky_tu, embedding, embedding_model, ts_vector)
-                VALUES (:m, :i, :t, :n, CAST(:e AS jsonb), :mod, to_tsvector('simple', :t))
-            """), {"m": req.ma_tai_lieu, "i": i, "t": c["text"], "n": len(c["text"]),
-                   "e": json.dumps(v), "mod": MODEL_NAME})
+        if row['trang_thai'] in ('revoked', 'archived'):
+            raise HTTPException(409, "Tài liệu không cho phép lập chỉ mục")
+        # Index canonical DB content only. Old callers may pass the same snapshot fields.
+        if ((req.raw_text is not None and req.raw_text != row['noi_dung'])
+                or (req.file_path is not None and req.file_path != row['duong_dan_tep'])):
+            raise HTTPException(409, "Nội dung gửi không khớp tài liệu")
+        version = row['rag_version']
+        db.execute(text("""UPDATE tai_lieu_tri_thuc SET rag_job_id=:j, rag_job_state='running', rag_job_at=now()
+            WHERE ma_tai_lieu=:m"""), {"m": m, "j": job})
         db.commit()
-        return {"ma_tai_lieu": req.ma_tai_lieu, "so_doan": len(chunks), "embedding_model": MODEL_NAME}
-    except HTTPException:
-        db.rollback(); raise
-    except Exception as e:
-        db.rollback(); raise HTTPException(500, f"Index error: {e}")
+        claimed = True
+        raw = row['noi_dung'] or ''
+        if not raw.strip() and row['duong_dan_tep']:
+            raw = _read_file(row['duong_dan_tep'], row['loai_tep'])
+        if not raw.strip() or len(raw.encode()) > 2_000_000:
+            raise HTTPException(400, "Nội dung rỗng hoặc vượt kích thước lập chỉ mục")
+        checksum = hashlib.sha256(raw.encode()).hexdigest()
+        chunks = [c for c in chunk_text(text=clean_text(raw), source_type=row['loai_tep'] or 'txt') if c.get('text', '').strip()]
+        if not chunks or len(chunks) > 3000:
+            raise HTTPException(400, "Số đoạn không hợp lệ")
+        vecs = embed_texts([c['text'] for c in chunks], is_query=False)
+        if len(vecs) != len(chunks) or not vecs or not vecs[0] or any(len(v) != len(vecs[0]) for v in vecs):
+            raise RuntimeError('Invalid embedding batch')
+        latest = db.execute(text("""SELECT rag_version, rag_job_id::text AS job, trang_thai FROM tai_lieu_tri_thuc
+            WHERE ma_tai_lieu=:m FOR UPDATE"""), {"m": m}).mappings().first()
+        if not latest or latest['rag_version'] != version or latest['job'] != job or latest['trang_thai'] in ('revoked','archived'):
+            raise HTTPException(409, "Job đã được thay thế hoặc tài liệu đã thay đổi")
+        db.execute(text("DELETE FROM tai_lieu_tri_thuc_doan WHERE ma_tai_lieu=:m"), {"m": m})
+        db.execute(text("""INSERT INTO tai_lieu_tri_thuc_doan
+                (ma_tai_lieu, thu_tu_doan, noi_dung_doan, so_ky_tu, embedding, embedding_model, ts_vector, rag_version)
+                VALUES (:m, :i, :t, :n, CAST(:e AS jsonb), :mod, to_tsvector('simple', :t), :v)"""),
+                [{"m": m, "i": i, "t": c['text'], "n": len(c['text']), "e": json.dumps(v, allow_nan=False), "mod": MODEL_NAME, "v": version}
+                 for i, (c, v) in enumerate(zip(chunks, vecs))])
+        db.execute(text("""UPDATE tai_lieu_tri_thuc SET rag_job_state='ready', rag_checksum=:c, rag_job_at=now(),
+            so_doan=:n, lan_lap_chi_muc_cuoi=now() WHERE ma_tai_lieu=:m"""), {"m": m, "c": checksum, "n": len(chunks)})
+        db.commit()
+        return {"ma_tai_lieu": m, "so_doan": len(chunks), "embedding_model": MODEL_NAME, "version": version, "checksum": checksum}
+    except Exception as error:
+        db.rollback()
+        if claimed:
+            db.execute(text("""UPDATE tai_lieu_tri_thuc SET rag_job_state='failed', rag_job_at=now()
+               WHERE ma_tai_lieu=:m AND rag_job_id=:j AND rag_job_state='running'"""), {"m": m, "j": job})
+            db.commit()
+        if isinstance(error, HTTPException):
+            raise
+        raise HTTPException(503, 'Lập chỉ mục thất bại; có thể thử lại') from error
     finally:
         db.close()
 

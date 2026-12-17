@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Scholyx\Modules\Lesson\Services;
 
 use PDO;
+use Illuminate\Support\Facades\DB;
+use Scholyx\Modules\Curriculum\Services\CurriculumService;
+use Scholyx\Modules\Cms\Repositories\AssetRepository;
 use Scholyx\Modules\Course\Validators\CourseValidator;
 use Scholyx\Modules\Lesson\Repositories\LessonRepository;
 use Scholyx\Modules\Lesson\Validators\LessonValidator;
@@ -43,6 +46,14 @@ final class LessonService
             'search' => $search !== '' ? $search : null,
             'allowedAccessTiers' => $allowedAccessTiers,
         ]);
+        $videoMetaByLesson = AssetRepository::primaryPublicYoutubeMetadataByLessons($lessons);
+        foreach ($lessons as &$lessonRow) {
+            $lid = (string) ($lessonRow['ma_bai_giang'] ?? '');
+            if ($lid !== '' && isset($videoMetaByLesson[$lid])) {
+                $lessonRow = array_merge($lessonRow, $videoMetaByLesson[$lid]);
+            }
+        }
+        unset($lessonRow);
         $progress = ($accountId !== null && $accountId !== '') ? $repo->listProgressByAccount($accountId) : [];
 
         return [
@@ -52,9 +63,11 @@ final class LessonService
     }
 
     /**
+     * Validates lesson visibility using Astrapadeia's existing student/free/VIP access rules.
+     *
      * @return array<string, mixed>
      */
-    public function getLessonDetail(mixed $rawLessonId, ?string $accountId = null): array
+    public function requireVisibleLesson(mixed $rawLessonId, ?string $accountId = null): array
     {
         $lessonId = LessonValidator::assertLessonId($rawLessonId);
         $repo = new LessonRepository(DatabaseConnection::getInstance());
@@ -74,6 +87,52 @@ final class LessonService
                 throw new ForbiddenException('Bài giảng này dành riêng cho thành viên VIP/PRE');
             }
         }
+
+        return $lesson;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getLessonDetail(mixed $rawLessonId, ?string $accountId = null, bool $includeAssets = false, bool $includeKeyPoints = false): array
+    {
+        $db = DB::connection('pgsql');
+        if ($db->transactionLevel() > 0) {
+            return $this->readLessonDetail($rawLessonId, $accountId, $includeAssets, $includeKeyPoints);
+        }
+        return $db->transaction(function () use ($db, $rawLessonId, $accountId, $includeAssets, $includeKeyPoints): array {
+            $db->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+            return $this->readLessonDetail($rawLessonId, $accountId, $includeAssets, $includeKeyPoints);
+        });
+    }
+
+    private function readLessonDetail(mixed $rawLessonId, ?string $accountId, bool $includeAssets, bool $includeKeyPoints): array
+    {
+        $lesson = $this->requireVisibleLesson($rawLessonId, $accountId);
+        $lessonId = (string) $lesson['ma_bai_giang'];
+        $repo = new LessonRepository(DatabaseConnection::getInstance());
+
+        // Lesson resources come exclusively from `cms_assets` + `bai_giang_tai_nguyen` (and published `chu_de_tai_nguyen`).
+        if ($includeAssets && $accountId) {
+            $assets = AssetRepository::lessonLinks($lessonId, (string) $lesson['ma_chu_de']);
+            $lesson['assets'] = $assets;
+            $lesson = array_merge($lesson, AssetRepository::primaryVideoMetadata($assets));
+        } elseif (($lesson['muc_truy_cap'] ?? '') === 'public') {
+            $publicMeta = AssetRepository::primaryPublicYoutubeMetadataByLessons([$lesson])[$lessonId] ?? null;
+            if ($publicMeta !== null) {
+                $lesson = array_merge($lesson, $publicMeta);
+            }
+        }
+
+        $curriculum = new CurriculumService();
+        $projectedKeyPoints = $includeKeyPoints ? $curriculum->projectedKeyPoints($lessonId) : null;
+        if ($includeKeyPoints) {
+            $lesson['published_key_points'] = $projectedKeyPoints;
+        }
+        $keyPointItems = $projectedKeyPoints !== null
+            ? $projectedKeyPoints
+            : ($curriculum->getLessonKeyPoints($lessonId, $accountId)['items'] ?? []);
+        $lesson['key_formulas'] = self::extractKeyFormulas($keyPointItems);
 
         $progressList = $accountId ? $repo->listProgressByAccount($accountId) : [];
         $progress = null;
@@ -138,6 +197,32 @@ final class LessonService
         if (($lesson['muc_truy_cap'] ?? '') === 'vip' && !$repo->hasActiveVipEntitlement($accountId)) {
             return ['lesson' => null];
         }
+        $lid = (string) ($lesson['ma_bai_giang'] ?? '');
+        $videoMeta = $lid !== '' ? (AssetRepository::primaryPublicYoutubeMetadataByLessons([$lesson])[$lid] ?? null) : null;
+        if ($videoMeta !== null) {
+            $lesson = array_merge($lesson, $videoMeta);
+        }
         return ['lesson' => $lesson];
+    }
+
+    /**
+     * @param array<int, mixed> $keyPoints
+     * @return list<string>
+     */
+    private static function extractKeyFormulas(array $keyPoints): array
+    {
+        $formulas = [];
+        foreach ($keyPoints as $point) {
+            if (!is_array($point) || empty($point['formulas']) || !is_array($point['formulas'])) {
+                continue;
+            }
+            foreach ($point['formulas'] as $formula) {
+                $trimmed = trim((string) $formula);
+                if ($trimmed !== '') {
+                    $formulas[] = $trimmed;
+                }
+            }
+        }
+        return array_values(array_unique($formulas));
     }
 }

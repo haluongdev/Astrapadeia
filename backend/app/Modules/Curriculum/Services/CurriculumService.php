@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\Curriculum\Services;
 
-use App\Shared\Exceptions\BadRequestException;
-use App\Shared\Exceptions\NotFoundException;
+use Scholyx\Shared\Exceptions\BadRequestException;
+use Scholyx\Shared\Exceptions\NotFoundException;
+use Scholyx\Modules\Lesson\Repositories\LessonRepository;
+use Scholyx\Shared\Database\DatabaseConnection;
 
 /**
  * CurriculumService — Nghiệp vụ quản lý & đồng bộ học liệu lớp 12 trong thư mục bảo mật
@@ -15,9 +17,11 @@ use App\Shared\Exceptions\NotFoundException;
 final class CurriculumService
 {
     private string $storageDir;
+    private bool $customStorage;
 
     public function __construct(?string $storageDir = null)
     {
+        $this->customStorage = $storageDir !== null;
         $this->storageDir = $storageDir ?: dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'curriculum';
         if (!is_dir($this->storageDir)) {
             @mkdir($this->storageDir, 0775, true);
@@ -55,7 +59,23 @@ final class CurriculumService
     // -------------------------------------------------------------------------
 
     /** Lấy danh sách đầu mục kiến thức trọng tâm của một bài giảng. */
-    public function getLessonKeyPoints(string $lessonId): array
+    public function getLessonKeyPoints(string $lessonId, ?string $accountId = null, bool $legacyOnly = false): array
+    {
+        if ($this->usesPublishedProjection()) {
+            $row = $this->keyPointQuery($lessonId)->first();
+            if ($row?->cms_published_key_points !== null) {
+                if ($legacyOnly) return ['lessonId' => $lessonId, 'items' => []];
+                $visible = $row->trang_thai === 'published' && ($row->muc_truy_cap === 'public'
+                    || ($accountId && ($row->muc_truy_cap === 'free'
+                        || (new LessonRepository(DatabaseConnection::getInstance()))->hasActiveVipEntitlement($accountId))));
+                return ['lessonId' => $lessonId, 'items' => $visible
+                    ? json_decode($row->cms_published_key_points, true, flags: JSON_THROW_ON_ERROR) : []];
+            }
+        }
+        return $this->legacyLessonKeyPoints($lessonId);
+    }
+
+    public function legacyLessonKeyPoints(string $lessonId): array
     {
         $all = $this->readJson('lesson_knowledge.json', []);
         return [
@@ -70,6 +90,50 @@ final class CurriculumService
         if (trim($lessonId) === '') {
             throw new BadRequestException('Thiếu mã bài giảng.');
         }
+        $clean = self::normalizeLessonKeyPoints($lessonId, $items);
+        if ($this->usesPublishedProjection()) {
+            return \Illuminate\Support\Facades\DB::connection('pgsql')->transaction(function () use ($lessonId, $clean): array {
+                $row = $this->keyPointQuery($lessonId)->lockForUpdate()->first();
+                if ($row?->cms_published_key_points !== null) {
+                    $this->keyPointQuery($lessonId)->update([
+                        'cms_published_key_points' => json_encode($clean, JSON_THROW_ON_ERROR),
+                        'phien_ban' => \Illuminate\Support\Facades\DB::raw('phien_ban + 1'),
+                        'updated_at' => now(),
+                    ]);
+                    return ['lessonId' => $lessonId, 'items' => $clean, 'updatedAt' => date('c')];
+                }
+                $saved = $this->saveLegacyLessonKeyPoints($lessonId, $clean);
+                // A legacy edit must invalidate an already captured base, even before first G4 publish.
+                if ($row) {
+                    $this->keyPointQuery($lessonId)->increment('phien_ban');
+                }
+                return $saved;
+            });
+        }
+        return $this->saveLegacyLessonKeyPoints($lessonId, $clean);
+    }
+
+    /** Called only after the lesson detail service authorizes this lesson, inside its read snapshot. */
+    public function projectedKeyPoints(string $lessonId): ?array
+    {
+        if (!$this->usesPublishedProjection()) return null;
+        $value = $this->keyPointQuery($lessonId)->value('cms_published_key_points');
+        return $value === null ? null : json_decode($value, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function usesPublishedProjection(): bool
+    {
+        return !$this->customStorage && \Illuminate\Support\Facades\DB::connection('pgsql')
+            ->getSchemaBuilder()->hasColumn('bai_giang', 'cms_published_key_points');
+    }
+
+    private function keyPointQuery(string $lessonId): \Illuminate\Database\Query\Builder
+    {
+        return \Illuminate\Support\Facades\DB::connection('pgsql')->table('bai_giang')->where('ma_bai_giang', $lessonId);
+    }
+
+    public static function normalizeLessonKeyPoints(string $lessonId, array $items): array
+    {
         $clean = [];
         foreach (array_values($items) as $idx => $item) {
             if (!is_array($item)) {
@@ -107,6 +171,11 @@ final class CurriculumService
             $clean[] = $entry;
         }
 
+        return $clean;
+    }
+
+    private function saveLegacyLessonKeyPoints(string $lessonId, array $clean): array
+    {
         $all = $this->readJson('lesson_knowledge.json', []);
         $all[$lessonId] = $clean;
         $this->writeJson('lesson_knowledge.json', $all);
