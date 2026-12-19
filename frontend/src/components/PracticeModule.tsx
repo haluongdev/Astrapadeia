@@ -110,6 +110,10 @@ function mapApiQuestionToUiQuestion(q: ApiQuestion): Question {
     type: formatMap[q.dinh_dang_cau] ?? 'choice',
     level: levelMap[q.muc_do] ?? 'nhan_biet',
     content: q.noi_dung,
+    imageUrl:
+      typeof q.du_lieu_cau_hoi?.imageUrl === 'string' && q.du_lieu_cau_hoi.imageUrl.trim()
+        ? q.du_lieu_cau_hoi.imageUrl.trim()
+        : undefined,
     options,
     correctOptionIndex:
       typeof q.dap_an_dung?.index === 'number' ? q.dap_an_dung.index : undefined,

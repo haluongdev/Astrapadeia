@@ -1511,16 +1511,22 @@ html[data-theme="day"] .qtnd-workspace .qtnd-subsurface {
   border-color: rgba(148, 178, 218, 0.36) !important;
 }
 
-/* SaaS Inputs & Controls */
-.qtnd-workspace .qtnd-input {
-  background-color: rgba(6, 10, 26, 0.72);
-  border: 1px solid rgba(148, 197, 255, 0.26);
-  border-radius: 0.625rem;
-  padding: 0.5rem 0.75rem;
-  font-size: 0.875rem;
-  line-height: 1.35rem;
-  color: #f1f5f9;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+/* SaaS Inputs & Controls (placed in @layer components so Tailwind utilities like pl-9 override padding cleanly) */
+@layer components {
+  .qtnd-workspace .qtnd-input {
+    background-color: rgba(6, 10, 26, 0.72);
+    border: 1px solid rgba(148, 197, 255, 0.26);
+    border-radius: 0.625rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.35rem;
+    color: #f1f5f9;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+  }
+
+  .qtnd-workspace .qtnd-input.qtnd-input-search {
+    padding-left: 2.35rem;
+  }
 }
 
 .qtnd-workspace .qtnd-input:focus {

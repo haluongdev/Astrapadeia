@@ -608,6 +608,7 @@ final class PracticeRepository
             $clauses = [
                 's.ma_tai_khoan = :acc_id',
                 "q.trang_thai = 'published'",
+                "(q.ma_ngan_hang IS NULL OR b.trang_thai = 'active')",
             ];
 
             if (is_array($questionIds) && count($questionIds) > 0) {
@@ -635,6 +636,7 @@ final class PracticeRepository
                  FROM so_cau_sai s
                  JOIN cau_hoi q ON q.ma_cau_hoi = s.ma_cau_hoi
                  JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+                 LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
                  WHERE {$whereSql}
                  ORDER BY RANDOM()
                  LIMIT :lim"
@@ -716,10 +718,12 @@ final class PracticeRepository
             "q.trang_thai = 'published'",
             "q.da_duyet = true",
             "c.trang_thai = 'published'",
+            "(q.ma_ngan_hang IS NULL OR b.trang_thai = 'active')",
         ];
 
         if (!$isVip) {
             $clauses[] = "q.muc_truy_cap IN ('public', 'free')";
+            $clauses[] = "(q.ma_ngan_hang IS NULL OR b.muc_truy_cap IN ('public', 'free'))";
         }
         if ($topicId) {
             $params[':topic_id'] = $topicId;
@@ -751,6 +755,7 @@ final class PracticeRepository
             "SELECT COUNT(*)::int AS cnt
              FROM cau_hoi q
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
              WHERE {$whereSql}"
         );
         foreach ($params as $k => $v) {
@@ -771,9 +776,16 @@ final class PracticeRepository
             "SELECT
                q.ma_cau_hoi, q.ma_ngan_hang, q.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
                q.noi_dung, q.dinh_dang_cau, q.muc_do, q.du_lieu_cau_hoi, q.dap_an_dung,
-               q.loi_giai, q.sai_so_cho_phep, q.huong_dan_cham, q.the, q.muc_truy_cap, q.trang_thai, q.phien_ban
+               q.loi_giai, q.sai_so_cho_phep, q.huong_dan_cham, q.the,
+               CASE
+                 WHEN b.muc_truy_cap = 'vip' OR q.muc_truy_cap = 'vip' THEN 'vip'
+                 WHEN b.muc_truy_cap = 'free' OR q.muc_truy_cap = 'free' THEN 'free'
+                 ELSE 'public'
+               END AS muc_truy_cap,
+               q.trang_thai, q.phien_ban
              FROM cau_hoi q
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
              WHERE {$whereSql}
              ORDER BY RANDOM()
              LIMIT :lim"

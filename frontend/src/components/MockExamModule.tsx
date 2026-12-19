@@ -27,6 +27,7 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { resolveQuestionImageUrl } from '../utils/questionMedia';
 import { assemblePractice7030FromQTND, getLessonExerciseSetFromQTND } from '../services/questionPoolService';
 import { PAST_NATIONAL_EXAMS } from '../data/curriculum/pastNationalExams';
 import { Question, CognitiveLevel, QuestionType, UserExamAnswer, ExamSubmission } from '../types';
@@ -120,6 +121,10 @@ function mapApiQuestionToUiQuestion(q: ApiQuestion): Question & { sectionId?: st
     type: formatMap[q.dinh_dang_cau] ?? 'choice',
     level: levelMap[q.muc_do] ?? 'nhan_biet',
     content: q.noi_dung,
+    imageUrl:
+      typeof q.du_lieu_cau_hoi?.imageUrl === 'string' && q.du_lieu_cau_hoi.imageUrl.trim()
+        ? q.du_lieu_cau_hoi.imageUrl.trim()
+        : undefined,
     options,
     correctOptionIndex:
       typeof q.dap_an_dung?.index === 'number' ? q.dap_an_dung.index : undefined,
@@ -2005,6 +2010,25 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 
                       <p className="text-sm text-slate-100 font-medium whitespace-pre-line">{item.content}</p>
 
+                      {(() => {
+                        const matchedQ =
+                          examQuestions.find((eq) => eq.id === item.questionId) ??
+                          questions.find((q) => q.id === item.questionId);
+                        const reviewImageUrl = resolveQuestionImageUrl(matchedQ?.imageUrl);
+                        if (!reviewImageUrl) return null;
+                        return (
+                          <div className="flex justify-center">
+                            <img
+                              src={reviewImageUrl}
+                              alt="Hình minh họa câu hỏi"
+                              referrerPolicy="no-referrer"
+                              loading="lazy"
+                              className="max-h-64 rounded-lg border border-white/10 bg-white/95 p-1 object-contain"
+                            />
+                          </div>
+                        );
+                      })()}
+
                       <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-xs space-y-1.5">
                         <div className="flex items-center gap-2">
                           <span className="text-slate-400">Câu trả lời của bạn:</span>
@@ -2250,6 +2274,21 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                   <p className="text-base text-slate-100 font-medium whitespace-pre-line leading-relaxed">
                     {currentQ.content}
                   </p>
+
+                  {(() => {
+                    const resolvedImgUrl = resolveQuestionImageUrl(currentQ.imageUrl);
+                    if (!resolvedImgUrl) return null;
+                    return (
+                      <div className="flex justify-center">
+                        <img
+                          src={resolvedImgUrl}
+                          alt="Hình minh họa câu hỏi"
+                          referrerPolicy="no-referrer"
+                          className="max-h-64 rounded-lg border border-white/10 bg-white/95 p-1 object-contain"
+                        />
+                      </div>
+                    );
+                  })()}
 
                   {/* 1. Multiple Choice (`nhieu_lua_chon`) */}
                   {currentQ.type === 'choice' && currentQ.options && (

@@ -4,12 +4,13 @@ import {
   detectFormulaAtSelection,
   insertLatexMarkdown,
   type MathMode,
+  type TextEditableElement,
   type TextSelectionSnapshot,
 } from '../../utils/math/mathInsertion';
 import type { MathEditorConfirm } from './math-editor.types';
 
 /**
- * Shared React hook connecting any `<textarea>` to the single `MathEditorDialog`.
+ * Shared React hook connecting any `<textarea>` or `<input>` to the single `MathEditorDialog`.
  * Eliminates duplicated selection capture, formula detection, and caret restoration logic.
  */
 export function useMathEditor() {
@@ -21,7 +22,7 @@ export function useMathEditor() {
   const onApplyRef = useRef<((nextText: string) => void) | null>(null);
 
   const openForTextarea = useCallback(
-    (textarea: HTMLTextAreaElement | null, onApply: (nextText: string) => void) => {
+    (textarea: TextEditableElement | null, onApply: (nextText: string) => void) => {
       if (!textarea) return;
       const snapshot = captureTextSelection(textarea);
       const detected = detectFormulaAtSelection(snapshot.text, snapshot.start, snapshot.end);

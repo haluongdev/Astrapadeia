@@ -1,6 +1,7 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  API_BASE_URL,
   ApiError,
   formatApiError,
   isConflict,
@@ -10,6 +11,7 @@ import {
   isUnauthorized,
   isValidationError,
   request,
+  resolveApiUrl,
 } from './apiClient';
 
 const originalFetch = globalThis.fetch;
@@ -135,5 +137,12 @@ describe('G3.1 apiClient — JSON, FormData, credentials & error normalisation',
         return true;
       },
     );
+  });
+
+  it('resolves backend-relative media URLs against API_BASE_URL while preserving external HTTPS URLs', () => {
+    const internal = '/api/media/questions/550e8400-e29b-41d4-a716-446655440000.png';
+    assert.equal(resolveApiUrl(internal), new URL(internal, API_BASE_URL).toString());
+    assert.equal(resolveApiUrl('https://cdn.example.com/a.png'), 'https://cdn.example.com/a.png');
+    assert.equal(resolveApiUrl('   '), '');
   });
 });

@@ -4,7 +4,8 @@
  * - Mỗi câu hỏi bài tập chỉ vẽ hình KHI NỘI DUNG ĐỀ BÀI có đối tượng hình ảnh/sơ đồ cụ thể,
  *   và vẽ ĐÚNG NỘI DUNG ĐỀ BÀI đó (kèm nối tọa độ, ký hiệu vuông góc, vectơ, số hạt nguyên tử chuẩn xác).
  */
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { resolveQuestionImageUrl } from '../../utils/questionMedia';
 
 interface DiagramProps {
   subjectId?: string;
@@ -458,13 +459,35 @@ export const SafeExternalImage: React.FC<SafeExternalImageProps> = ({
   );
 };
 
-/** Chỉ hiển thị hình vẽ khi NỘI DUNG ĐỀ BÀI có yếu tố trực quan tương ứng và vẽ đúng theo đề bài đó. */
+/** Hiển thị ảnh minh họa do giáo viên tải lên (nếu có), hoặc sơ đồ SVG chuẩn học thuật khi nội dung đề bài có yếu tố trực quan tương ứng. */
 export const SubjectQuestionIllustration: React.FC<{
   subjectId: string;
   content: string;
   topic?: string;
   imageUrl?: string;
-}> = ({ subjectId, content, topic }) => {
+}> = ({ subjectId, content, topic, imageUrl }) => {
+  const [imgError, setImgError] = useState(false);
+  const resolvedUrl = resolveQuestionImageUrl(imageUrl);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [resolvedUrl]);
+
+  if (resolvedUrl && !imgError) {
+    return (
+      <div className="my-3 flex justify-center">
+        <img
+          src={resolvedUrl}
+          alt="Hình minh họa câu hỏi"
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          onError={() => setImgError(true)}
+          className="max-h-72 max-w-full rounded-xl border border-white/15 bg-white/95 p-1.5 object-contain shadow-sm"
+        />
+      </div>
+    );
+  }
+
   const kind = detectDiagramFromPrompt(subjectId, `${content} ${topic || ''}`);
   if (!kind) return null;
 

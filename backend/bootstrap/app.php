@@ -58,7 +58,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     'error' => sprintf('Đường dẫn không tồn tại: %s %s', $request->getMethod(), $request->getRequestUri()),
                     'code' => 'NOT_FOUND',
                 ], 404);
-            } elseif ($e instanceof \Illuminate\Http\Exceptions\PostTooLargeException && $request->is('api/cms/assets', 'api/cms/assets/*')) {
+            } elseif ($e instanceof \Illuminate\Http\Exceptions\PostTooLargeException && $request->is('api/cms/assets', 'api/cms/assets/*', 'api/cms/qtnd/questions/upload-image')) {
                 $response = response()->json([
                     'error' => 'File vượt giới hạn tải lên của máy chủ',
                     'code' => 'UPLOAD_TOO_LARGE',

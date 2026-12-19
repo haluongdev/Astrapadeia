@@ -36,6 +36,7 @@ final class GradingService
             return '';
         }
         $str = trim((string)$raw);
+        $str = str_replace(["\u{2212}", "\u{2013}", "\u{2014}"], '-', $str);
         $str = (string)preg_replace('/\s+/u', '', $str);
         $str = str_replace(',', '.', $str);
         return mb_strtolower($str, 'UTF-8');

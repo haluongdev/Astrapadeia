@@ -119,6 +119,11 @@ final class GradingTest extends TestCase
         // Comma decimal with extra whitespace -> normalized to '12.5'
         $resComma = $this->gradingService->gradeQuestion($question, ['shortAnswerText' => '  12,5  ']);
         $this->assertTrue($resComma['isCorrect']);
+
+        // Unicode minus sign (U+2212) normalized to ASCII hyphen '-'
+        $negQuestion = array_merge($question, ['dap_an_dung' => ['gia_tri' => '-2.5']]);
+        $resUnicodeMinus = $this->gradingService->gradeQuestion($negQuestion, ['shortAnswerText' => " \u{2212}2,5 "]);
+        $this->assertTrue($resUnicodeMinus['isCorrect']);
         $this->assertEquals(0.5, $resComma['earnedScore']);
 
         // Within tolerance (12.54 <= 12.5 + 0.05)

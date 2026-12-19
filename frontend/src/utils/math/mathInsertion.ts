@@ -1,18 +1,21 @@
 export type MathMode = 'inline' | 'block';
 
+export type TextEditableElement = HTMLTextAreaElement | HTMLInputElement;
+
 export type TextSelectionSnapshot = {
-  textarea: HTMLTextAreaElement;
+  textarea: TextEditableElement;
   text: string;
   start: number;
   end: number;
 };
 
-export function captureTextSelection(textarea: HTMLTextAreaElement): TextSelectionSnapshot {
+export function captureTextSelection(textarea: TextEditableElement): TextSelectionSnapshot {
+  const len = textarea.value.length;
   return {
     textarea,
     text: textarea.value,
-    start: textarea.selectionStart,
-    end: textarea.selectionEnd,
+    start: textarea.selectionStart ?? len,
+    end: textarea.selectionEnd ?? len,
   };
 }
 

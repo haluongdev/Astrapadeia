@@ -60,15 +60,22 @@ final class ExamMatrixService
     }
     public function generate(string $actor,string $id,array $body): array
     {
-        $input=QuestionBankService::validate($body,['title'=>'required|string|max:250','requestId'=>'required|uuid']);
+        $input=QuestionBankService::validate($body,['title'=>'required|string|max:250','requestId'=>'required|uuid','tier'=>'sometimes|in:public,free,vip']);
+        $examTier=(string)($input['tier'] ?? 'free');
+        $allowedTiers=match($examTier) {
+            'public' => ['public'],
+            'vip' => ['public','free','vip'],
+            default => ['public','free'],
+        };
         $db=$this->shared->db();
-        return $db->transaction(function () use ($db,$actor,$id,$body,$input) {
+        return $db->transaction(function () use ($db,$actor,$id,$body,$input,$examTier,$allowedTiers) {
             UnitOfWork::acquireAdvisoryLock($db->getPdo(),20261216,1);
             $exam='STRICT-' . strtolower($input['requestId']);
+            $requestHash=hash('sha256',QuestionBankService::json([$id,$body['expectedVersion'] ?? null,$input['title'],$actor,$examTier]));
             $prior=$db->table('de_thi')->where('ma_de',$exam)->first();
             if ($prior) {
                 $rules=json_decode($prior->quy_tac_cham_diem,true);
-                if (($rules['matrixSnapshot']['request'] ?? null)!==hash('sha256',QuestionBankService::json([$id,$body['expectedVersion'] ?? null,$input['title'],$actor]))) throw new AppError('requestId đã dùng',409,'IDEMPOTENCY_CONFLICT');
+                if (($rules['matrixSnapshot']['request'] ?? null)!==$requestHash) throw new AppError('requestId đã dùng',409,'IDEMPOTENCY_CONFLICT');
                 return ['examId'=>$exam,'questionCount'=>count($rules['matrixSnapshot']['assignments']),'replayed'=>true];
             }
             $m=$db->table('khuon_mau_de')->where('ma_khuon',$id)->sharedLock()->first() ?? throw new NotFoundException('Không tìm thấy ma trận');
@@ -83,8 +90,8 @@ final class ExamMatrixService
                 $q=$db->table('cau_hoi as q')->join('chu_de as t','t.ma_chu_de','=','q.ma_chu_de')
                     ->leftJoin('ngan_hang_cau_hoi as b','b.ma_ngan_hang','=','q.ma_ngan_hang')
                     ->where('q.trang_thai','published')->where('q.da_duyet',true)->where('t.ma_mon',$m->ma_mon)
-                    ->where('t.trang_thai','published')->whereIn('q.muc_truy_cap',['public','free'])
-                    ->where(fn($p)=>$p->whereNull('b.ma_ngan_hang')->orWhere(fn($x)=>$x->where('b.trang_thai','active')->whereIn('b.muc_truy_cap',['public','free'])))
+                    ->where('t.trang_thai','published')->whereIn('q.muc_truy_cap',$allowedTiers)
+                    ->where(fn($p)=>$p->whereNull('b.ma_ngan_hang')->orWhere(fn($x)=>$x->where('b.trang_thai','active')->whereIn('b.muc_truy_cap',$allowedTiers)))
                     ->where('q.dinh_dang_cau',$c->dinh_dang_cau)->where('q.muc_do',$c->muc_do)->whereNotIn('q.ma_cau_hoi',$used);
                 if ($c->ma_chu_de!==null) $q->where('q.ma_chu_de',$c->ma_chu_de);
                 $items=$q->orderBy('q.ma_cau_hoi')->limit($c->so_cau)->lock('FOR SHARE OF q,t')->get(['q.ma_cau_hoi','q.phien_ban']);
@@ -93,13 +100,13 @@ final class ExamMatrixService
             }
             if ($short) throw new AppError('Không đủ câu đúng tiêu chí; chưa tạo đề.',409,'MATRIX_SHORTAGE',['criteria'=>$short]);
             if ($count<1 || $count>200 || self::money($total)!==(string)$m->thang_diem) throw new BadRequestException('Thang điểm không khớp tiêu chí');
-            $snapshot=['matrixId'=>$id,'version'=>(int)$m->phien_ban,'criteria'=>$criteria->all(),'assignments'=>$picked,
-                'request'=>hash('sha256',QuestionBankService::json([$id,$body['expectedVersion'],$input['title'],$actor]))];
+            $snapshot=['matrixId'=>$id,'version'=>(int)$m->phien_ban,'tier'=>$examTier,'criteria'=>$criteria->all(),'assignments'=>$picked,
+                'request'=>$requestHash];
             $db->table('de_thi')->insert(['ma_de'=>$exam,'ma_mon'=>$m->ma_mon,'tieu_de'=>trim($input['title']),'ten_de'=>trim($input['title']),
-                'loai_de'=>$m->loai_de,'thoi_gian_phut'=>$m->thoi_luong_phut,'trang_thai'=>'draft','muc_truy_cap'=>'free','ma_khuon'=>$id,
+                'loai_de'=>$m->loai_de,'thoi_gian_phut'=>$m->thoi_luong_phut,'trang_thai'=>'draft','muc_truy_cap'=>$examTier,'ma_khuon'=>$id,
                 'thang_diem'=>$m->thang_diem,'nguong_dat'=>$m->nguong_dat,'quy_tac_cham_diem'=>QuestionBankService::json(['matrixSnapshot'=>$snapshot]),'created_by'=>$actor]);
             foreach ($picked as $i=>$p) { unset($p['criterionId']); $db->table('cau_hoi_trong_de')->insert($p+['ma_de'=>$exam,'thu_tu'=>$i+1]); }
-            $this->shared->audit($actor,'CMS_STRICT_MATRIX_GENERATE',$exam,['matrixId'=>$id,'version'=>$m->phien_ban]);
+            $this->shared->audit($actor,'CMS_STRICT_MATRIX_GENERATE',$exam,['matrixId'=>$id,'version'=>$m->phien_ban,'tier'=>$examTier]);
             return ['examId'=>$exam,'questionCount'=>$count,'replayed'=>false];
         });
     }

@@ -15,6 +15,7 @@
     "test:review": "tsx --test src/utils/comprehensiveReview.test.ts",
     "test:math": "tsx --test src/utils/math/mathInsertion.test.ts src/utils/math/mathValidation.test.ts src/components/common/RichLessonContent.test.tsx",
     "test:sync": "tsx --test src/utils/loadLearningResource.test.ts src/context/AppContextSync.test.ts",
+    "test:qtnd": "tsx --test src/components/admin/qtnd/qtndTypes.test.ts src/components/admin/qtnd/qtndSpreadsheetImport.test.ts",
     "audit:architecture": "node scripts/audit-architecture.mjs"
   },
   "dependencies": {
@@ -31,10 +32,12 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "react-markdown": "^10.1.0",
+    "read-excel-file": "^9.3.29",
     "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
-    "vite": "^8.3.0"
+    "vite": "^8.3.0",
+    "write-excel-file": "^4.1.20"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",

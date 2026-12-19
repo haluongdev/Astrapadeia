@@ -40,7 +40,17 @@ final class QtndDomainTest extends TestCaseHelper
         $bad=array_replace($row,['answer'=>8]);
         $preview=$this->api('POST',"$base/questions/import/preview",['rows'=>[$row,$row,$bad]]);
         self::assertSame(['ready','duplicate','invalid'],array_column($preview['items'],'state'));
-        $applied=$this->api('POST',"$base/questions/import",['rows'=>[$row,$row,$bad]]);
+        self::assertNotEmpty($preview['items'][2]['error'] ?? '');
+
+        // Default Bulk Import is Atomic (All-or-Nothing): any invalid row rolls back entire batch
+        $atomic=$this->api('POST',"$base/questions/import",['rows'=>[$row,$row,$bad]]);
+        self::assertTrue($atomic['rolledBack']);
+        self::assertSame(0,$atomic['importedCount']);
+        self::assertSame(['ready','duplicate','invalid'],array_column($atomic['items'],'state'));
+
+        // Explicit allowPartial=true commits valid rows and skips duplicate/invalid rows
+        $applied=$this->api('POST',"$base/questions/import",['rows'=>[$row,$row,$bad],'allowPartial'=>true]);
+        self::assertFalse($applied['rolledBack']);
         self::assertSame(['imported','duplicate','invalid'],array_column($applied['items'],'state'));
         $qid=$applied['items'][0]['id'];
         $again=$this->api('POST',"$base/questions/import",['rows'=>[$row]])['items'][0];

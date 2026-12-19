@@ -156,11 +156,15 @@ Route::prefix('cms')->middleware('auth:scholyx')->group(static function (): void
         Route::get('/banks/{id?}', [$api, 'banks']);
         Route::post('/banks', [$api, 'saveBank']);
         Route::put('/banks/{id}', [$api, 'saveBank']);
+        Route::patch('/banks/{id}/status', [$api, 'updateBankStatus']);
         Route::post('/questions/import/preview', [$api, 'previewImport']);
         Route::post('/questions/import', [$api, 'import']);
+        Route::post('/questions/upload-image', [$api, 'uploadQuestionImage']);
         Route::get('/questions/{id?}', [$api, 'questions']);
         Route::post('/questions', [$api, 'saveQuestion']);
         Route::put('/questions/{id}', [$api, 'saveQuestion']);
+        Route::patch('/questions/{id}/status', [$api, 'updateQuestionStatus']);
+        Route::post('/questions/{id}/clone', [$api, 'cloneQuestion']);
         Route::get('/matrices/{id?}', [$api, 'matrices']);
         Route::post('/matrices', [$api, 'saveMatrix']);
         Route::put('/matrices/{id}', [$api, 'saveMatrix']);
@@ -270,8 +274,10 @@ Route::prefix('lessons')->group(static function (): void {
         ->middleware(['auth:scholyx', 'scholyx.permission:content.published.view']);
 });
 
-// 11. Question Bank (`/api/questions`)
+// 11. Question Bank & Public Question Illustration Media (`/api/questions`, `/api/media/questions/*`)
 Route::get('/questions', [QuestionApiController::class, 'list']);
+Route::get('/media/questions/{filename}', [\App\Http\Controllers\Api\QtndDomainApiController::class, 'serveQuestionImage'])
+    ->where('filename', '.+');
 
 // 12. Practice & Mistake Notebook (`/api/practice/*`)
 Route::prefix('practice')->group(static function (): void {

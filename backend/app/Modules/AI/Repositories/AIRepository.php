@@ -653,13 +653,21 @@ final class AIRepository
     public function approveDraftQuestion(string $questionId): ?array
     {
         $stmt = $this->pdo->prepare(
-            "UPDATE cau_hoi
+            "UPDATE cau_hoi q
              SET da_duyet = true,
                  trang_thai = 'published',
-                 loi_giai = COALESCE(NULLIF(loi_giai, ''), 'Đã kiểm duyệt bởi QTND.'),
                  updated_at = NOW()
-             WHERE ma_cau_hoi = :id AND dap_an_dung <> '{}'::jsonb
-             RETURNING ma_cau_hoi, ma_chu_de, dinh_dang_cau, muc_do, da_duyet, trang_thai"
+             WHERE q.ma_cau_hoi = :id
+               AND q.dap_an_dung <> '{}'::jsonb
+               AND btrim(COALESCE(q.loi_giai, '')) <> ''
+               AND (
+                 q.ma_ngan_hang IS NULL
+                 OR EXISTS (
+                   SELECT 1 FROM ngan_hang_cau_hoi b
+                   WHERE b.ma_ngan_hang = q.ma_ngan_hang AND b.trang_thai = 'active'
+                 )
+               )
+             RETURNING q.ma_cau_hoi, q.ma_chu_de, q.dinh_dang_cau, q.muc_do, q.da_duyet, q.trang_thai"
         );
         $stmt->execute([':id' => $questionId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -751,6 +759,10 @@ final class AIRepository
         $clauses = [
             'q.da_duyet = true',
             "q.trang_thai = 'published'",
+            "c.trang_thai = 'published'",
+            "(q.ma_ngan_hang IS NULL OR b.trang_thai = 'active')",
+            "q.muc_truy_cap IN ('public', 'free')",
+            "(q.ma_ngan_hang IS NULL OR b.muc_truy_cap IN ('public', 'free'))",
             'c.ma_mon = :subj',
             'q.dinh_dang_cau = :fmt',
         ];
@@ -772,6 +784,7 @@ final class AIRepository
             "SELECT q.ma_cau_hoi, q.ma_chu_de, q.dinh_dang_cau, q.muc_do, q.phien_ban
              FROM cau_hoi q
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
              WHERE {$whereSql}
              ORDER BY RANDOM()
              LIMIT :lim"

@@ -1,11 +1,17 @@
 /**
  * Typed API facade for QTND (Quản trị nội dung) domain services:
  * - Question Banks (`/api/cms/qtnd/banks`)
- * - Questions & Bulk Import (`/api/cms/qtnd/questions`)
+ * - Questions, Status, Clone & Bulk Import (`/api/cms/qtnd/questions`)
  * - Exam Matrices & Strict Generation (`/api/cms/qtnd/matrices`)
  * - Grading & Regrade Queue (`/api/grading`)
  */
 import { createScopedClient, request } from './http/apiClient';
+
+export type AccessTier = 'public' | 'free' | 'vip';
+export type BankStatus = 'active' | 'archived';
+export type QuestionStatus = 'draft' | 'published' | 'archived';
+export type QtndQuestionFormat = 'nhieu_lua_chon' | 'dung_sai' | 'tra_loi_ngan';
+export type QtndQuestionLevel = 'biet' | 'hieu' | 'van_dung';
 
 export interface QtndBankRow {
   ma_ngan_hang: string;
@@ -13,9 +19,13 @@ export interface QtndBankRow {
   ma_mon: string;
   ma_chu_de: string | null;
   khoi_lop?: number | null;
-  muc_truy_cap: 'public' | 'free' | 'vip';
-  trang_thai: 'active' | 'archived';
+  muc_truy_cap: AccessTier;
+  trang_thai: BankStatus;
   phien_ban: number;
+  question_count?: number;
+  published_count?: number;
+  draft_count?: number;
+  archived_count?: number;
   created_at?: string;
   updated_at?: string;
 }
@@ -24,18 +34,20 @@ export interface QtndBankPayload {
   title: string;
   subjectId: string;
   topicId?: string | null;
-  tier: 'public' | 'free' | 'vip';
-  status: 'active' | 'archived';
+  tier: AccessTier;
+  status: BankStatus;
   expectedVersion?: number;
 }
-
-export type QtndQuestionFormat = 'nhieu_lua_chon' | 'dung_sai' | 'tra_loi_ngan';
-export type QtndQuestionLevel = 'biet' | 'hieu' | 'van_dung';
 
 export interface QtndQuestionRow {
   ma_cau_hoi: string;
   ma_ngan_hang: string | null;
+  ten_ngan_hang?: string | null;
   ma_chu_de: string;
+  ten_chu_de?: string | null;
+  ma_mon?: string | null;
+  khoi_lop?: number | null;
+  ma_cau_hoi_goc?: string | null;
   noi_dung: string;
   dinh_dang_cau: QtndQuestionFormat;
   muc_do: QtndQuestionLevel;
@@ -43,6 +55,7 @@ export interface QtndQuestionRow {
     phuong_an?: string[];
     menh_de?: Array<{ id: string; text: string }>;
     imageUrl?: string;
+    don_vi?: string;
   };
   dap_an_dung: {
     index?: number;
@@ -53,8 +66,13 @@ export interface QtndQuestionRow {
     dap_an?: string;
   };
   loi_giai: string | null;
-  muc_truy_cap: 'public' | 'free' | 'vip';
-  trang_thai: 'draft' | 'published' | 'archived';
+  muc_truy_cap: AccessTier;
+  bank_tier?: AccessTier | null;
+  bank_status?: BankStatus | null;
+  effective_tier?: AccessTier;
+  is_hidden_by_bank?: boolean;
+  in_use?: boolean;
+  trang_thai: QuestionStatus;
   da_duyet?: boolean;
   the?: string[];
   sai_so_cho_phep?: number | null;
@@ -70,21 +88,61 @@ export interface QtndQuestionPayload {
   options?: string[];
   answer: number | boolean[] | string;
   explanation?: string;
-  tier: 'public' | 'free' | 'vip';
-  status: 'draft' | 'published' | 'archived';
+  tier: AccessTier;
+  status: QuestionStatus;
   tags?: string[];
   imageUrl?: string | null;
   tolerance?: number | null;
+  unit?: string | null;
   expectedVersion?: number;
+}
+
+export interface QtndQuestionImageUploadResponse {
+  url: string;
+  filename: string;
+  size: number;
+  mimeType: string;
 }
 
 export interface QtndImportItemResult {
   index?: number;
   row?: number;
-  id?: string;
+  id?: string | null;
   state: 'ready' | 'imported' | 'duplicate' | 'invalid' | string;
+  error?: string;
   message?: string;
+  warning?: string;
   errors?: Record<string, string[]>;
+}
+
+export interface QtndImportResponse {
+  items: QtndImportItemResult[];
+  atomic?: boolean;
+  rolledBack?: boolean;
+  importedCount?: number;
+  invalidCount?: number;
+  duplicateCount?: number;
+  warningCount?: number;
+  message?: string;
+}
+
+export interface QtndBankListParams {
+  subjectId?: string;
+  tier?: string;
+  status?: string;
+  search?: string;
+}
+
+export interface QtndQuestionListParams {
+  page?: number;
+  bank?: string;
+  subjectId?: string;
+  topicId?: string;
+  format?: string;
+  level?: string;
+  tier?: string;
+  status?: string;
+  search?: string;
 }
 
 export interface QtndMatrixCriterion {
@@ -161,25 +219,50 @@ const grading = createScopedClient('/api/grading');
 
 export const qtndApi = {
   // Banks
-  listBanks: (signal?: AbortSignal) =>
-    request<{ items: QtndBankRow[] }>('/api/cms/qtnd/banks', { signal, cache: 'no-store' }),
+  listBanks: (paramsOrSignal?: QtndBankListParams | AbortSignal, maybeSignal?: AbortSignal) => {
+    const isSignal = typeof AbortSignal !== 'undefined' && paramsOrSignal instanceof AbortSignal;
+    const params = isSignal ? undefined : (paramsOrSignal as QtndBankListParams | undefined);
+    const signal = isSignal ? (paramsOrSignal as AbortSignal) : maybeSignal;
+    const query = new URLSearchParams();
+    if (params?.subjectId) query.set('subjectId', params.subjectId);
+    if (params?.tier) query.set('tier', params.tier);
+    if (params?.status) query.set('status', params.status);
+    if (params?.search?.trim()) query.set('search', params.search.trim());
+    const qs = query.toString();
+    return request<{ items: QtndBankRow[]; total?: number }>(
+      `/api/cms/qtnd/banks${qs ? `?${qs}` : ''}`,
+      { signal, cache: 'no-store' },
+    );
+  },
   getBank: (id: string) =>
     request<{ item: QtndBankRow }>(`/api/cms/qtnd/banks/${encodeURIComponent(id)}`, { cache: 'no-store' }),
   createBank: (body: QtndBankPayload) =>
     qtnd.post<{ item: QtndBankRow }>('/banks', body),
   updateBank: (id: string, body: QtndBankPayload) =>
     qtnd.put<{ item: QtndBankRow }>(`/banks/${encodeURIComponent(id)}`, body),
+  updateBankStatus: (id: string, body: { status: BankStatus; expectedVersion: number }) =>
+    qtnd.patch<{ item: QtndBankRow }>(`/banks/${encodeURIComponent(id)}/status`, body),
 
   // Questions
-  listQuestions: (params?: { page?: number; bank?: string }, signal?: AbortSignal) => {
+  listQuestions: (params?: QtndQuestionListParams, signal?: AbortSignal) => {
     const query = new URLSearchParams();
     if (params?.page) query.set('page', String(params.page));
     if (params?.bank) query.set('bank', params.bank);
+    if (params?.subjectId) query.set('subjectId', params.subjectId);
+    if (params?.topicId) query.set('topicId', params.topicId);
+    if (params?.format) query.set('format', params.format);
+    if (params?.level) query.set('level', params.level);
+    if (params?.tier) query.set('tier', params.tier);
+    if (params?.status) query.set('status', params.status);
+    if (params?.search?.trim()) query.set('search', params.search.trim());
     const qs = query.toString();
-    return request<{ items: QtndQuestionRow[]; hasMore?: boolean }>(
-      `/api/cms/qtnd/questions${qs ? `?${qs}` : ''}`,
-      { signal, cache: 'no-store' },
-    );
+    return request<{
+      items: QtndQuestionRow[];
+      hasMore?: boolean;
+      total?: number;
+      page?: number;
+      pageSize?: number;
+    }>(`/api/cms/qtnd/questions${qs ? `?${qs}` : ''}`, { signal, cache: 'no-store' });
   },
   getQuestion: (id: string) =>
     request<{ item: QtndQuestionRow }>(`/api/cms/qtnd/questions/${encodeURIComponent(id)}`, { cache: 'no-store' }),
@@ -187,10 +270,29 @@ export const qtndApi = {
     qtnd.post<{ item: QtndQuestionRow }>('/questions', body),
   updateQuestion: (id: string, body: QtndQuestionPayload) =>
     qtnd.put<{ item: QtndQuestionRow }>(`/questions/${encodeURIComponent(id)}`, body),
-  previewImportQuestions: (rows: unknown[]) =>
-    qtnd.post<{ items: QtndImportItemResult[] }>('/questions/import/preview', { rows }),
-  importQuestions: (rows: unknown[]) =>
-    qtnd.post<{ items: QtndImportItemResult[] }>('/questions/import', { rows }),
+  updateQuestionStatus: (id: string, body: { status: QuestionStatus; expectedVersion: number }) =>
+    qtnd.patch<{ item: QtndQuestionRow }>(`/questions/${encodeURIComponent(id)}/status`, body),
+  cloneQuestion: (
+    id: string,
+    body?: { archiveOriginal?: boolean; expectedVersion?: number },
+  ) =>
+    qtnd.post<{ item: QtndQuestionRow; originalArchived?: boolean }>(
+      `/questions/${encodeURIComponent(id)}/clone`,
+      body ?? {},
+    ),
+  previewImportQuestions: (rows: unknown[], allowPartial = false) =>
+    qtnd.post<QtndImportResponse>('/questions/import/preview', { rows, allowPartial }),
+  importQuestions: (rows: unknown[], allowPartial = false) =>
+    qtnd.post<QtndImportResponse>('/questions/import', { rows, allowPartial }),
+  uploadQuestionImage: (file: File) => {
+    const form = new FormData();
+    const safeName = file.name?.trim() || 'question-image.png';
+    form.set('image', file, safeName);
+    return request<QtndQuestionImageUploadResponse>('/api/cms/qtnd/questions/upload-image', {
+      method: 'POST',
+      body: form,
+    });
+  },
 
   // Matrices
   listMatrices: (signal?: AbortSignal) =>
@@ -206,7 +308,7 @@ export const qtndApi = {
     qtnd.put<{ item: QtndMatrixRow; criteria: QtndMatrixCriterion[] }>(`/matrices/${encodeURIComponent(id)}`, body),
   generateStrictExam: (
     id: string,
-    body: { title: string; expectedVersion: number; requestId: string },
+    body: { title: string; expectedVersion: number; requestId: string; tier?: AccessTier },
   ) =>
     qtnd.post<{ examId: string; questionCount: number; replayed: boolean }>(
       `/matrices/${encodeURIComponent(id)}/generate`,

@@ -20,6 +20,21 @@ export const API_BASE_URL: string =
         : window.location.origin
     : 'http://localhost:4000');
 
+/**
+ * Resolves a backend-relative URL (such as `/api/media/questions/{filename}`)
+ * against `API_BASE_URL` so media loads consistently in both Dev and Production,
+ * while preserving external `https://` URLs as-is.
+ */
+export function resolveApiUrl(path: string): string {
+  const trimmed = path.trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/')) {
+    return new URL(trimmed, API_BASE_URL).toString();
+  }
+  return trimmed;
+}
+
 const DEFAULT_STATUS_MESSAGES: Record<number, string> = {
   400: 'Dữ liệu gửi lên không hợp lệ.',
   401: 'Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập.',
