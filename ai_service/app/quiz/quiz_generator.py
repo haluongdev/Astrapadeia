@@ -256,7 +256,7 @@ def _shuffle_options(mcq: Dict) -> Dict:
 # REAL MODEL INFERENCE — Qwen2.5-1.5B fine-tuned (mcq-bloom-qwen-merged)
 # ═══════════════════════════════════════════════════════════════
 
-# def _real_model_call(system_prompt: str, user_prompt: str, attempt: int = 1) -> str:
+def _real_model_call(system_prompt: str, user_prompt: str, attempt: int = 1) -> str:
     """Sinh MCQ bằng LLM đám mây (Gemini). Thay cho mô hình Qwen cục bộ không có trong repo."""
     from ..core.llm import generate_answer
     directive = (

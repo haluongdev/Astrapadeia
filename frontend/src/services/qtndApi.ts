@@ -160,16 +160,109 @@ export interface QtndMatrixCriterion {
   phan_thi?: string;
 }
 
+export type QtndExamStatus = 'draft' | 'published' | 'archived';
+
 export interface QtndMatrixRow {
   ma_khuon: string;
   ten_khuon: string;
   ma_mon: string;
+  ten_mon?: string;
   loai_de: 'luyen_de' | 'thi_thu' | 'chuyen_de' | 'kiem_tra_dau_vao';
   thoi_luong_phut: number;
   thang_diem: string;
   nguong_dat: string;
   trang_thai: 'active' | 'archived';
   phien_ban: number;
+  tong_so_cau?: number;
+  so_tieu_chi?: number;
+  so_de_da_sinh?: number;
+}
+
+export interface QtndMatrixListParams {
+  subjectId?: string;
+  status?: string;
+  examType?: string;
+  q?: string;
+}
+
+export interface QtndExamRow {
+  ma_de: string;
+  ma_mon: string;
+  ten_mon: string;
+  tieu_de: string;
+  ten_de: string;
+  loai_de: 'luyen_de' | 'thi_thu' | 'chuyen_de' | 'kiem_tra_dau_vao';
+  thoi_gian_phut: number;
+  trang_thai: QtndExamStatus;
+  muc_truy_cap: AccessTier;
+  thang_diem: number;
+  nguong_dat: number;
+  phien_ban: number;
+  ma_khuon: string | null;
+  ten_khuon: string | null;
+  so_cau_thuc_te: number;
+  tong_diem_toi_da: number;
+  so_cau_phan_1: number;
+  so_cau_phan_2: number;
+  so_cau_phan_3: number;
+  so_luot_lam: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface QtndExamQuestionRow {
+  thu_tu: number;
+  phan_thi: 'phan_I' | 'phan_II' | 'phan_III' | string;
+  diem_toi_da: number;
+  ma_cau_hoi: string;
+  noi_dung: string;
+  dinh_dang_cau: QtndQuestionFormat;
+  muc_do: QtndQuestionLevel;
+  du_lieu_cau_hoi: {
+    phuong_an?: string[];
+    menh_de?: Array<{ id: string; text: string }>;
+    don_vi?: string;
+    imageUrl?: string;
+  };
+  dap_an_dung: {
+    index?: number;
+    menh_de?: Record<string, boolean>;
+    gia_tri?: string;
+    dap_an?: string;
+  };
+  loi_giai: string;
+  trang_thai: QuestionStatus;
+  da_duyet: boolean;
+  muc_truy_cap: AccessTier;
+  effective_tier: AccessTier;
+  ma_ngan_hang: string | null;
+  ten_ngan_hang: string | null;
+  bank_trang_thai: BankStatus | null;
+  ma_chu_de: string;
+  ten_chu_de: string | null;
+  topic_trang_thai: string | null;
+  sinh_boi_ai: boolean;
+}
+
+export interface QtndExamDetailResponse {
+  item: QtndExamRow;
+  questions: QtndExamQuestionRow[];
+  validation: {
+    canPublish: boolean;
+    issues: string[];
+    questionCount: number;
+    totalScore: number;
+    attemptCount: number;
+  };
+}
+
+export interface QtndExamListParams {
+  subjectId?: string;
+  status?: string;
+  tier?: string;
+  examType?: string;
+  q?: string;
+  limit?: number;
 }
 
 export interface QtndMatrixPayload {
@@ -295,8 +388,21 @@ export const qtndApi = {
   },
 
   // Matrices
-  listMatrices: (signal?: AbortSignal) =>
-    request<{ items: QtndMatrixRow[] }>('/api/cms/qtnd/matrices', { signal, cache: 'no-store' }),
+  listMatrices: (paramsOrSignal?: QtndMatrixListParams | AbortSignal, maybeSignal?: AbortSignal) => {
+    const isSignal = typeof AbortSignal !== 'undefined' && paramsOrSignal instanceof AbortSignal;
+    const params = isSignal ? undefined : (paramsOrSignal as QtndMatrixListParams | undefined);
+    const signal = isSignal ? (paramsOrSignal as AbortSignal) : maybeSignal;
+    const query = new URLSearchParams();
+    if (params?.subjectId) query.set('subjectId', params.subjectId);
+    if (params?.status) query.set('status', params.status);
+    if (params?.examType) query.set('examType', params.examType);
+    if (params?.q?.trim()) query.set('q', params.q.trim());
+    const qs = query.toString();
+    return request<{ items: QtndMatrixRow[] }>(
+      `/api/cms/qtnd/matrices${qs ? `?${qs}` : ''}`,
+      { signal, cache: 'no-store' },
+    );
+  },
   getMatrix: (id: string) =>
     request<{ item: QtndMatrixRow; criteria: QtndMatrixCriterion[] }>(
       `/api/cms/qtnd/matrices/${encodeURIComponent(id)}`,
@@ -306,6 +412,11 @@ export const qtndApi = {
     qtnd.post<{ item: QtndMatrixRow; criteria: QtndMatrixCriterion[] }>('/matrices', body),
   updateMatrix: (id: string, body: QtndMatrixPayload) =>
     qtnd.put<{ item: QtndMatrixRow; criteria: QtndMatrixCriterion[] }>(`/matrices/${encodeURIComponent(id)}`, body),
+  updateMatrixStatus: (id: string, body: { status: 'active' | 'archived'; expectedVersion: number }) =>
+    qtnd.patch<{ item: QtndMatrixRow; criteria: QtndMatrixCriterion[] }>(
+      `/matrices/${encodeURIComponent(id)}/status`,
+      body,
+    ),
   generateStrictExam: (
     id: string,
     body: { title: string; expectedVersion: number; requestId: string; tier?: AccessTier },
@@ -314,6 +425,39 @@ export const qtndApi = {
       `/matrices/${encodeURIComponent(id)}/generate`,
       body,
     ),
+
+  // Exams Management (Draft / Published / Archived)
+  listExams: (params?: QtndExamListParams, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (params?.subjectId) query.set('subjectId', params.subjectId);
+    if (params?.status) query.set('status', params.status);
+    if (params?.tier) query.set('tier', params.tier);
+    if (params?.examType) query.set('examType', params.examType);
+    if (params?.q?.trim()) query.set('q', params.q.trim());
+    if (params?.limit) query.set('limit', String(params.limit));
+    const qs = query.toString();
+    return request<{ items: QtndExamRow[]; total: number }>(
+      `/api/cms/qtnd/exams${qs ? `?${qs}` : ''}`,
+      { signal, cache: 'no-store' },
+    );
+  },
+  getExam: (id: string) =>
+    request<QtndExamDetailResponse>(`/api/cms/qtnd/exams/${encodeURIComponent(id)}`, {
+      cache: 'no-store',
+    }),
+  updateExam: (
+    id: string,
+    body: {
+      title?: string;
+      duration?: number;
+      examType?: 'luyen_de' | 'thi_thu' | 'chuyen_de' | 'kiem_tra_dau_vao';
+      tier?: AccessTier;
+      passCents?: number;
+      expectedVersion: number;
+    },
+  ) => qtnd.patch<QtndExamDetailResponse>(`/exams/${encodeURIComponent(id)}`, body),
+  updateExamStatus: (id: string, body: { status: QtndExamStatus; expectedVersion: number }) =>
+    qtnd.patch<QtndExamDetailResponse>(`/exams/${encodeURIComponent(id)}/status`, body),
 
   // Grading & Regrade
   listGradingQueue: () => grading.get<{ items: GradingQueueItem[] }>('/queue'),

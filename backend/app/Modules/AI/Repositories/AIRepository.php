@@ -538,11 +538,13 @@ final class AIRepository
     public function resolveDefaultTopicId(?string $preferredTopicId, ?string $subjectId): ?string
     {
         if ($preferredTopicId !== null && trim($preferredTopicId) !== '') {
-            $chk = $this->pdo->prepare('SELECT ma_chu_de FROM chu_de WHERE ma_chu_de = :id LIMIT 1');
+            $chk = $this->pdo->prepare('SELECT ma_chu_de, ma_mon FROM chu_de WHERE ma_chu_de = :id LIMIT 1');
             $chk->execute([':id' => trim($preferredTopicId)]);
-            $found = $chk->fetchColumn();
-            if (is_string($found) && $found !== '') {
-                return $found;
+            $found = $chk->fetch(PDO::FETCH_ASSOC);
+            if (is_array($found) && !empty($found['ma_chu_de'])) {
+                if ($subjectId === null || trim($subjectId) === '' || (string)$found['ma_mon'] === trim($subjectId)) {
+                    return (string)$found['ma_chu_de'];
+                }
             }
         }
         if ($subjectId !== null && trim($subjectId) !== '') {
@@ -557,28 +559,107 @@ final class AIRepository
         return is_string($any) && $any !== '' ? $any : null;
     }
 
-    public function resolveDefaultQuestionBank(?string $subjectId): ?string
+    /**
+     * @return array{ma_chu_de: string, ma_mon: string, ten_chu_de: string, trang_thai: string}|null
+     */
+    public function findTopicById(string $topicId): ?array
     {
-        if ($subjectId !== null && trim($subjectId) !== '') {
-            $stmt = $this->pdo->prepare('SELECT ma_ngan_hang FROM ngan_hang_cau_hoi WHERE ma_mon = :mon LIMIT 1');
-            $stmt->execute([':mon' => trim($subjectId)]);
-            $found = $stmt->fetchColumn();
-            if (is_string($found) && $found !== '') {
-                return $found;
-            }
-        }
-        $any = $this->pdo->query('SELECT ma_ngan_hang FROM ngan_hang_cau_hoi ORDER BY ma_ngan_hang ASC LIMIT 1')->fetchColumn();
-        return is_string($any) && $any !== '' ? $any : null;
+        $stmt = $this->pdo->prepare(
+            'SELECT ma_chu_de, ma_mon, ten_chu_de, trang_thai FROM chu_de WHERE ma_chu_de = :id LIMIT 1'
+        );
+        $stmt->execute([':id' => $topicId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
     }
 
     /**
-     * Inserts an AI-generated question ALWAYS as unapproved draft (`da_duyet = false`, `trang_thai = 'draft'`).
+     * @return array{ma_ngan_hang: string, ma_mon: ?string, ma_chu_de: ?string, muc_truy_cap: string, trang_thai: string}|null
+     */
+    public function findQuestionBankById(string $bankId): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT ma_ngan_hang, ma_mon, ma_chu_de, muc_truy_cap, trang_thai
+             FROM ngan_hang_cau_hoi
+             WHERE ma_ngan_hang = :id
+             LIMIT 1'
+        );
+        $stmt->execute([':id' => $bankId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    /**
+     * Resolves an ACTIVE question bank matching subject (and optionally topic scope).
+     * Never selects an archived bank or a bank belonging to a different subject.
+     *
+     * @return array{ma_ngan_hang: string, muc_truy_cap: string}|null
+     */
+    public function resolveDefaultQuestionBank(?string $subjectId, ?string $topicId = null): ?array
+    {
+        if ($subjectId === null || trim($subjectId) === '') {
+            return null;
+        }
+        $stmt = $this->pdo->prepare(
+            "SELECT ma_ngan_hang, muc_truy_cap
+             FROM ngan_hang_cau_hoi
+             WHERE trang_thai = 'active'
+               AND ma_mon = :mon
+               AND (ma_chu_de IS NULL OR ma_chu_de = :topic)
+             ORDER BY
+               CASE WHEN ma_chu_de IS NULL THEN 0 ELSE 1 END,
+               CASE muc_truy_cap WHEN 'public' THEN 0 WHEN 'free' THEN 1 ELSE 2 END,
+               ma_ngan_hang ASC
+             LIMIT 1"
+        );
+        $stmt->execute([
+            ':mon' => trim($subjectId),
+            ':topic' => $topicId !== null ? trim($topicId) : '',
+        ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row) || empty($row['ma_ngan_hang'])) {
+            return null;
+        }
+        return [
+            'ma_ngan_hang' => (string)$row['ma_ngan_hang'],
+            'muc_truy_cap' => (string)($row['muc_truy_cap'] ?? 'free'),
+        ];
+    }
+
+    /**
+     * @return array<int, array{thu_tu_doan: int, noi_dung_doan: string}>
+     */
+    public function listRagDocumentChunks(string $docId, int $limit = 8): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT d.thu_tu_doan, d.noi_dung_doan
+             FROM tai_lieu_tri_thuc_doan d
+             JOIN tai_lieu_tri_thuc t ON t.ma_tai_lieu = d.ma_tai_lieu AND t.rag_version = d.rag_version
+             WHERE d.ma_tai_lieu = :id
+               AND t.trang_thai = \'approved\'
+               AND t.da_duyet = true
+             ORDER BY d.thu_tu_doan ASC
+             LIMIT :lim'
+        );
+        $stmt->bindValue(':id', $docId);
+        $stmt->bindValue(':lim', max(1, $limit), PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Inserts an AI-generated question ALWAYS as unapproved draft (`sinh_boi_ai = true`, `da_duyet = false`, `trang_thai = 'draft'`).
      *
      * @param array<string, mixed> $q
      * @return array<string, mixed>
      */
-    public function insertAiDraftQuestion(array $q, string $topicId, ?string $bankId, ?string $actorId): array
-    {
+    public function insertAiDraftQuestion(
+        array $q,
+        string $topicId,
+        ?string $bankId,
+        ?string $actorId,
+        ?string $sourceDocId = null,
+        string $tier = 'free'
+    ): array {
         $id = 'CH_AI_' . strtoupper(substr(bin2hex(random_bytes(5)), 0, 10));
         $format = in_array($q['dinh_dang_cau'] ?? '', ['nhieu_lua_chon', 'dung_sai', 'tra_loi_ngan'], true)
             ? (string)$q['dinh_dang_cau']
@@ -586,55 +667,75 @@ final class AIRepository
         $level = in_array($q['muc_do'] ?? '', ['biet', 'hieu', 'van_dung'], true)
             ? (string)$q['muc_do']
             : 'hieu';
+        $safeTier = in_array($tier, ['public', 'free', 'vip'], true) ? $tier : 'free';
+        $sourceDoc = $sourceDocId ?: (isset($q['ma_tai_lieu']) ? (string)$q['ma_tai_lieu'] : null);
+        $sourceChunk = isset($q['nguon_chunk']) && trim((string)$q['nguon_chunk']) !== ''
+            ? trim((string)$q['nguon_chunk'])
+            : ($sourceDoc ? "{$sourceDoc}#0" : null);
 
         $stmt = $this->pdo->prepare(
             "INSERT INTO cau_hoi (
                ma_cau_hoi, ma_ngan_hang, ma_chu_de, noi_dung, dinh_dang_cau, muc_do,
                du_lieu_cau_hoi, dap_an_dung, loi_giai, da_duyet, sai_so_cho_phep,
-               muc_truy_cap, trang_thai, created_by
+               muc_truy_cap, trang_thai, sinh_boi_ai, nguon_tai_lieu, nguon_chunk, created_by
              )
              VALUES (
                :id, :bank, :topic, :content, :fmt, :lvl,
                CAST(:data AS jsonb), CAST(:ans AS jsonb), :exp, false, :tol,
-               'free', 'draft', :actor
+               :tier, 'draft', true, :srcDoc, :srcChunk, :actor
              )
-             RETURNING ma_cau_hoi, ma_chu_de, noi_dung, dinh_dang_cau, muc_do,
-                       du_lieu_cau_hoi, dap_an_dung, loi_giai, da_duyet, trang_thai, created_at"
+             RETURNING ma_cau_hoi, ma_ngan_hang, ma_chu_de, noi_dung, dinh_dang_cau, muc_do,
+                       du_lieu_cau_hoi, dap_an_dung, loi_giai, sai_so_cho_phep,
+                       muc_truy_cap, da_duyet, trang_thai, phien_ban,
+                       sinh_boi_ai, nguon_tai_lieu, nguon_chunk, created_at"
         );
         $stmt->execute([
             ':id' => $id,
             ':bank' => $bankId,
             ':topic' => $topicId,
-            ':content' => (string)($q['noi_dung'] ?? ''),
+            ':content' => trim((string)($q['noi_dung'] ?? '')),
             ':fmt' => $format,
             ':lvl' => $level,
             ':data' => json_encode($q['du_lieu_cau_hoi'] ?? new \stdClass(), JSON_UNESCAPED_UNICODE) ?: '{}',
             ':ans' => json_encode($q['dap_an_dung'] ?? new \stdClass(), JSON_UNESCAPED_UNICODE) ?: '{}',
-            ':exp' => (string)($q['loi_giai'] ?? ''),
-            ':tol' => isset($q['sai_so_cho_phep']) ? (float)$q['sai_so_cho_phep'] : null,
+            ':exp' => trim((string)($q['loi_giai'] ?? '')),
+            ':tol' => isset($q['sai_so_cho_phep']) && is_numeric($q['sai_so_cho_phep']) ? (float)$q['sai_so_cho_phep'] : null,
+            ':tier' => $safeTier,
+            ':srcDoc' => $sourceDoc,
+            ':srcChunk' => $sourceChunk,
             ':actor' => $actorId,
         ]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
         $row['du_lieu_cau_hoi'] = DatabaseConnection::decodeJson($row['du_lieu_cau_hoi'] ?? '{}', []);
         $row['dap_an_dung'] = DatabaseConnection::decodeJson($row['dap_an_dung'] ?? '{}', []);
         $row['da_duyet'] = (bool)($row['da_duyet'] ?? false);
-        $row['nguon_chunk'] = $q['nguon_chunk'] ?? null;
-        $row['ma_tai_lieu'] = $q['ma_tai_lieu'] ?? null;
+        $row['sinh_boi_ai'] = (bool)($row['sinh_boi_ai'] ?? true);
+        $row['ma_tai_lieu'] = $row['nguon_tai_lieu'] ?? $sourceDoc;
         return $row;
     }
 
     /**
+     * Lists ONLY AI-generated draft questions (`sinh_boi_ai = true`), never touching manual teacher drafts.
+     *
      * @return array<int, array<string, mixed>>
      */
     public function listDraftQuestions(int $limit = 50): array
     {
         $stmt = $this->pdo->prepare(
-            "SELECT q.ma_cau_hoi, q.ma_chu_de, c.ten_chu_de, c.ma_mon, q.noi_dung,
+            "SELECT q.ma_cau_hoi, q.ma_ngan_hang, b.ten_ngan_hang, b.trang_thai AS bank_trang_thai,
+                    b.muc_truy_cap AS bank_muc_truy_cap,
+                    q.ma_chu_de, c.ten_chu_de, c.ma_mon, q.noi_dung,
                     q.dinh_dang_cau, q.muc_do, q.du_lieu_cau_hoi, q.dap_an_dung,
-                    q.loi_giai, q.da_duyet, q.trang_thai, q.created_at
+                    q.loi_giai, q.sai_so_cho_phep, q.muc_truy_cap, q.phien_ban,
+                    q.da_duyet, q.trang_thai, q.sinh_boi_ai,
+                    q.nguon_tai_lieu, tl.ten_tai_lieu, q.nguon_chunk, q.created_at
              FROM cau_hoi q
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
-             WHERE q.da_duyet = false AND q.trang_thai = 'draft'
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
+             LEFT JOIN tai_lieu_tri_thuc tl ON tl.ma_tai_lieu = q.nguon_tai_lieu
+             WHERE q.sinh_boi_ai = true
+               AND q.da_duyet = false
+               AND q.trang_thai = 'draft'
              ORDER BY q.created_at DESC
              LIMIT :lim"
         );
@@ -645,29 +746,102 @@ final class AIRepository
             $r['du_lieu_cau_hoi'] = DatabaseConnection::decodeJson($r['du_lieu_cau_hoi'] ?? '{}', []);
             $r['dap_an_dung'] = DatabaseConnection::decodeJson($r['dap_an_dung'] ?? '{}', []);
             $r['da_duyet'] = (bool)($r['da_duyet'] ?? false);
+            $r['sinh_boi_ai'] = (bool)($r['sinh_boi_ai'] ?? false);
+            $r['ma_tai_lieu'] = $r['nguon_tai_lieu'] ?? null;
         }
         unset($r);
         return $rows;
     }
 
-    public function approveDraftQuestion(string $questionId): ?array
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findAiDraftQuestionForUpdate(string $questionId): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT q.ma_cau_hoi, q.ma_ngan_hang, q.ma_chu_de, q.noi_dung, q.dinh_dang_cau, q.muc_do,
+                    q.du_lieu_cau_hoi, q.dap_an_dung, q.loi_giai, q.sai_so_cho_phep, q.muc_truy_cap,
+                    q.phien_ban, q.da_duyet, q.trang_thai, q.sinh_boi_ai, q.nguon_tai_lieu, q.nguon_chunk
+             FROM cau_hoi q
+             WHERE q.ma_cau_hoi = :id
+               AND q.sinh_boi_ai = true
+               AND q.da_duyet = false
+               AND q.trang_thai = 'draft'
+             FOR UPDATE"
+        );
+        $stmt->execute([':id' => $questionId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     * @return array<string, mixed>|null
+     */
+    public function updateAiDraftQuestion(string $questionId, array $fields): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            "UPDATE cau_hoi
+             SET ma_ngan_hang = :bank,
+                 ma_chu_de = :topic,
+                 noi_dung = :content,
+                 dinh_dang_cau = :fmt,
+                 muc_do = :lvl,
+                 du_lieu_cau_hoi = CAST(:data AS jsonb),
+                 dap_an_dung = CAST(:ans AS jsonb),
+                 loi_giai = :exp,
+                 sai_so_cho_phep = :tol,
+                 muc_truy_cap = :tier,
+                 phien_ban = phien_ban + 1,
+                 updated_at = NOW()
+             WHERE ma_cau_hoi = :id
+               AND sinh_boi_ai = true
+               AND da_duyet = false
+               AND trang_thai = 'draft'
+             RETURNING ma_cau_hoi, ma_ngan_hang, ma_chu_de, noi_dung, dinh_dang_cau, muc_do,
+                       du_lieu_cau_hoi, dap_an_dung, loi_giai, sai_so_cho_phep,
+                       muc_truy_cap, phien_ban, da_duyet, trang_thai,
+                       sinh_boi_ai, nguon_tai_lieu, nguon_chunk, created_at"
+        );
+        $stmt->execute([
+            ':id' => $questionId,
+            ':bank' => $fields['ma_ngan_hang'],
+            ':topic' => $fields['ma_chu_de'],
+            ':content' => $fields['noi_dung'],
+            ':fmt' => $fields['dinh_dang_cau'],
+            ':lvl' => $fields['muc_do'],
+            ':data' => json_encode($fields['du_lieu_cau_hoi'], JSON_UNESCAPED_UNICODE) ?: '{}',
+            ':ans' => json_encode($fields['dap_an_dung'], JSON_UNESCAPED_UNICODE) ?: '{}',
+            ':exp' => $fields['loi_giai'],
+            ':tol' => $fields['sai_so_cho_phep'],
+            ':tier' => $fields['muc_truy_cap'],
+        ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return null;
+        }
+        $row['du_lieu_cau_hoi'] = DatabaseConnection::decodeJson($row['du_lieu_cau_hoi'] ?? '{}', []);
+        $row['dap_an_dung'] = DatabaseConnection::decodeJson($row['dap_an_dung'] ?? '{}', []);
+        $row['da_duyet'] = (bool)($row['da_duyet'] ?? false);
+        $row['sinh_boi_ai'] = (bool)($row['sinh_boi_ai'] ?? true);
+        $row['ma_tai_lieu'] = $row['nguon_tai_lieu'] ?? null;
+        return $row;
+    }
+
+    public function publishAiDraftQuestion(string $questionId): ?array
     {
         $stmt = $this->pdo->prepare(
             "UPDATE cau_hoi q
              SET da_duyet = true,
                  trang_thai = 'published',
+                 phien_ban = q.phien_ban + 1,
                  updated_at = NOW()
              WHERE q.ma_cau_hoi = :id
-               AND q.dap_an_dung <> '{}'::jsonb
-               AND btrim(COALESCE(q.loi_giai, '')) <> ''
-               AND (
-                 q.ma_ngan_hang IS NULL
-                 OR EXISTS (
-                   SELECT 1 FROM ngan_hang_cau_hoi b
-                   WHERE b.ma_ngan_hang = q.ma_ngan_hang AND b.trang_thai = 'active'
-                 )
-               )
-             RETURNING q.ma_cau_hoi, q.ma_chu_de, q.dinh_dang_cau, q.muc_do, q.da_duyet, q.trang_thai"
+               AND q.sinh_boi_ai = true
+               AND q.da_duyet = false
+               AND q.trang_thai = 'draft'
+             RETURNING q.ma_cau_hoi, q.ma_ngan_hang, q.ma_chu_de, q.dinh_dang_cau, q.muc_do,
+                       q.muc_truy_cap, q.phien_ban, q.da_duyet, q.trang_thai, q.sinh_boi_ai"
         );
         $stmt->execute([':id' => $questionId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -675,13 +849,30 @@ final class AIRepository
             return null;
         }
         $row['da_duyet'] = (bool)$row['da_duyet'];
+        $row['sinh_boi_ai'] = (bool)$row['sinh_boi_ai'];
         return $row;
+    }
+
+    public function isQuestionReferenced(string $questionId): bool
+    {
+        foreach (['cau_hoi_trong_de', 'cau_tra_loi', 'bai_luyen_tap_cau_hoi'] as $table) {
+            $stmt = $this->pdo->prepare("SELECT 1 FROM {$table} WHERE ma_cau_hoi = :id LIMIT 1");
+            $stmt->execute([':id' => $questionId]);
+            if ($stmt->fetchColumn() !== false) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public function deleteDraftQuestion(string $questionId): bool
     {
         $stmt = $this->pdo->prepare(
-            "DELETE FROM cau_hoi WHERE ma_cau_hoi = :id AND da_duyet = false AND trang_thai = 'draft'"
+            "DELETE FROM cau_hoi
+             WHERE ma_cau_hoi = :id
+               AND sinh_boi_ai = true
+               AND da_duyet = false
+               AND trang_thai = 'draft'"
         );
         $stmt->execute([':id' => $questionId]);
         return $stmt->rowCount() > 0;
@@ -745,6 +936,71 @@ final class AIRepository
     }
 
     /**
+     * Counts available approved, published, active-bank questions per format & level for a given subject + tier.
+     *
+     * @param string[] $allowedTiers
+     * @return array<string, mixed>
+     */
+    public function countAvailableQuestionsForQuickMatrix(string $subjectId, array $allowedTiers): array
+    {
+        $tierPlaceholders = [];
+        $params = [':subj' => $subjectId];
+        foreach (array_values($allowedTiers) as $idx => $t) {
+            $ph = ":t{$idx}";
+            $tierPlaceholders[] = $ph;
+            $params[$ph] = $t;
+        }
+        $tierSql = implode(', ', $tierPlaceholders);
+
+        $stmt = $this->pdo->prepare(
+            "SELECT q.dinh_dang_cau, q.muc_do, COUNT(*)::int AS cnt
+             FROM cau_hoi q
+             JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
+             WHERE q.da_duyet = true
+               AND q.trang_thai = 'published'
+               AND c.trang_thai = 'published'
+               AND c.ma_mon = :subj
+               AND q.muc_truy_cap IN ({$tierSql})
+               AND (q.ma_ngan_hang IS NULL OR (b.trang_thai = 'active' AND b.muc_truy_cap IN ({$tierSql})))
+             GROUP BY q.dinh_dang_cau, q.muc_do"
+        );
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->execute();
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $byFormat = [
+            'nhieu_lua_chon' => ['total' => 0, 'biet' => 0, 'hieu' => 0, 'van_dung' => 0],
+            'dung_sai' => ['total' => 0, 'biet' => 0, 'hieu' => 0, 'van_dung' => 0],
+            'tra_loi_ngan' => ['total' => 0, 'biet' => 0, 'hieu' => 0, 'van_dung' => 0],
+        ];
+        $grandTotal = 0;
+        foreach ($rows as $row) {
+            $fmt = (string)$row['dinh_dang_cau'];
+            $lvl = (string)$row['muc_do'];
+            $cnt = (int)$row['cnt'];
+            if (isset($byFormat[$fmt])) {
+                $byFormat[$fmt]['total'] += $cnt;
+                if (isset($byFormat[$fmt][$lvl])) {
+                    $byFormat[$fmt][$lvl] += $cnt;
+                }
+                $grandTotal += $cnt;
+            }
+        }
+
+        return [
+            'byFormat' => $byFormat,
+            'phan_I' => $byFormat['nhieu_lua_chon']['total'],
+            'phan_II' => $byFormat['dung_sai']['total'],
+            'phan_III' => $byFormat['tra_loi_ngan']['total'],
+            'total' => $grandTotal,
+        ];
+    }
+
+    /**
+     * @param string[] $allowedTiers
      * @param string[] $excludeIds
      * @return array<int, array<string, mixed>>
      */
@@ -753,16 +1009,24 @@ final class AIRepository
         string $format,
         ?string $level,
         int $limit,
-        array $excludeIds = []
+        array $excludeIds = [],
+        array $allowedTiers = ['public', 'free']
     ): array {
         $params = [':subj' => $subjectId, ':fmt' => $format];
+        $tierPlaceholders = [];
+        foreach (array_values($allowedTiers) as $idx => $t) {
+            $ph = ":tier{$idx}";
+            $tierPlaceholders[] = $ph;
+            $params[$ph] = $t;
+        }
+        $tierSql = implode(', ', $tierPlaceholders);
+
         $clauses = [
             'q.da_duyet = true',
             "q.trang_thai = 'published'",
             "c.trang_thai = 'published'",
-            "(q.ma_ngan_hang IS NULL OR b.trang_thai = 'active')",
-            "q.muc_truy_cap IN ('public', 'free')",
-            "(q.ma_ngan_hang IS NULL OR b.muc_truy_cap IN ('public', 'free'))",
+            "(q.ma_ngan_hang IS NULL OR (b.trang_thai = 'active' AND b.muc_truy_cap IN ({$tierSql})))",
+            "q.muc_truy_cap IN ({$tierSql})",
             'c.ma_mon = :subj',
             'q.dinh_dang_cau = :fmt',
         ];
@@ -807,9 +1071,16 @@ final class AIRepository
         string $examType,
         int $durationMinutes,
         array $pickedQuestions,
-        ?string $actorId
+        ?string $actorId,
+        string $tier = 'free',
+        int $totalScaleCents = 1000
     ): array {
-        $examId = 'DE_AI_' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
+        $examId = 'DE_QD764_' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
+        $safeTier = in_array($tier, ['public', 'free', 'vip'], true) ? $tier : 'free';
+        $scaleStr = sprintf('%d.%02d', intdiv($totalScaleCents, 100), $totalScaleCents % 100);
+        $passCents = min(500, $totalScaleCents);
+        $passStr = sprintf('%d.%02d', intdiv($passCents, 100), $passCents % 100);
+
         $scoringRules = [
             'phan_I' => 0.25,
             'phan_II' => ['1' => 0.1, '2' => 0.25, '3' => 0.5, '4' => 1.0],
@@ -819,13 +1090,13 @@ final class AIRepository
         $insExam = $this->pdo->prepare(
             "INSERT INTO de_thi (
                ma_de, ma_mon, tieu_de, ten_de, loai_de, thoi_gian_phut,
-               trang_thai, muc_truy_cap, quy_tac_cham_diem, created_by
+               thang_diem, nguong_dat, trang_thai, muc_truy_cap, quy_tac_cham_diem, created_by
              )
              VALUES (
                :id, :subj, :title, :title, :type, :mins,
-               'draft', 'free', CAST(:rules AS jsonb), :actor
+               :scale, :pass, 'draft', :tier, CAST(:rules AS jsonb), :actor
              )
-             RETURNING ma_de, ma_mon, tieu_de, loai_de, thoi_gian_phut, trang_thai, created_at"
+             RETURNING ma_de, ma_mon, tieu_de, loai_de, thoi_gian_phut, thang_diem, nguong_dat, trang_thai, muc_truy_cap, phien_ban, created_at"
         );
         $insExam->execute([
             ':id' => $examId,
@@ -833,6 +1104,9 @@ final class AIRepository
             ':title' => $title,
             ':type' => $examType,
             ':mins' => $durationMinutes,
+            ':scale' => $scaleStr,
+            ':pass' => $passStr,
+            ':tier' => $safeTier,
             ':rules' => json_encode($scoringRules, JSON_UNESCAPED_UNICODE) ?: '{}',
             ':actor' => $actorId,
         ]);

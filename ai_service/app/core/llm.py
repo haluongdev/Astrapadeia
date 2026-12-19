@@ -21,7 +21,7 @@ load_dotenv(dotenv_path=ENV_PATH)
 
 LLM_API_KEY = os.getenv("LLM_API_KEY") or os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY")
 LLM_URL = os.getenv("LLM_URL", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
-LLM_MODEL = os.getenv("LLM_MODEL") or os.getenv("GEMINI_MODEL") or "gemini-4-hydrogen"
+LLM_MODEL = os.getenv("LLM_MODEL") or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
 LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT_SECONDS", "25"))
 
 # Tái sử dụng kết nối TCP/TLS để giảm độ trễ mỗi lượt gọi LLM
@@ -99,7 +99,7 @@ def _resolve_model_chain(model: Optional[str], fallback_models: Optional[Sequenc
         fallbacks = [str(m).strip() for m in fallback_models if str(m).strip()]
     else:
         env_fb = [m.strip() for m in os.getenv("LLM_FALLBACK_MODELS", "").split(",") if m.strip()]
-        fallbacks = env_fb if env_fb else ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"]
+        fallbacks = env_fb if env_fb else ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
     chain: List[str] = []
     for m in [primary] + fallbacks:
         if m and m not in chain:

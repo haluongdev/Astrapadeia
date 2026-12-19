@@ -76,7 +76,12 @@ final class QuestionBankService
         return addcslashes(mb_substr(trim($value), 0, 120), '\\%_');
     }
 
-    private static function effectiveTier(?string $bankTier, string $questionTier): string
+    public static function tierRank(string $tier): int
+    {
+        return self::TIER_RANK[$tier] ?? 1;
+    }
+
+    public static function effectiveTier(?string $bankTier, string $questionTier): string
     {
         $bRank = $bankTier !== null ? (self::TIER_RANK[$bankTier] ?? 0) : 0;
         $qRank = self::TIER_RANK[$questionTier] ?? 1;
@@ -644,7 +649,7 @@ final class QuestionBankService
         });
     }
 
-    private function validateRowReadyForPublish(object $row): void
+    public function validateRowReadyForPublish(object $row): void
     {
         $content = trim((string) ($row->noi_dung ?? ''));
         $explanation = trim((string) ($row->loi_giai ?? ''));

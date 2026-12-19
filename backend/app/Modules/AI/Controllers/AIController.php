@@ -90,16 +90,35 @@ final class AIController
         return ScholyxJsonResponse::noStore($this->service->listDraftQuestions());
     }
 
+    public function updateDraftQuestion(Request $req): JsonResponse
+    {
+        $questionId = (string)ScholyxRequestInput::route($req, 'questionId', '');
+        return ScholyxJsonResponse::noStore(
+            $this->service->updateDraftQuestion(ScholyxRequestInput::actorId($req), $questionId, ScholyxRequestInput::body($req))
+        );
+    }
+
     public function approveDraftQuestion(Request $req): JsonResponse
     {
         $questionId = (string)ScholyxRequestInput::route($req, 'questionId', '');
-        return ScholyxJsonResponse::make($this->service->approveDraftQuestion($questionId));
+        return ScholyxJsonResponse::make(
+            $this->service->approveDraftQuestion(ScholyxRequestInput::actorId($req), $questionId, ScholyxRequestInput::body($req))
+        );
     }
 
     public function rejectDraftQuestion(Request $req): JsonResponse
     {
         $questionId = (string)ScholyxRequestInput::route($req, 'questionId', '');
-        return ScholyxJsonResponse::make($this->service->rejectDraftQuestion($questionId));
+        return ScholyxJsonResponse::make(
+            $this->service->rejectDraftQuestion(ScholyxRequestInput::actorId($req), $questionId)
+        );
+    }
+
+    public function getQuickMatrixAvailability(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore(
+            $this->service->getQuickMatrixAvailability($req->query())
+        );
     }
 
     public function generateExamFromMatrix(Request $req): JsonResponse

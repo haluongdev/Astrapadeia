@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Support\{ScholyxJsonResponse as Reply, ScholyxRequestInput as Input};
 use Illuminate\Http\{JsonResponse, Request};
-use Scholyx\Modules\Cms\Services\{ExamMatrixService, QuestionBankService, QuestionImageService};
+use Scholyx\Modules\Cms\Services\{ExamMatrixService, QtndExamService, QuestionBankService, QuestionImageService};
 use Symfony\Component\HttpFoundation\{BinaryFileResponse, ResponseHeaderBag};
 
 final class QtndDomainApiController
@@ -13,6 +13,7 @@ final class QtndDomainApiController
     public function __construct(
         private readonly QuestionBankService $questions,
         private readonly ExamMatrixService $matrix,
+        private readonly QtndExamService $exams,
         private readonly QuestionImageService $images,
     ) {}
     public function banks(Request $r): JsonResponse { return Reply::noStore($this->questions->bank(Input::route($r,'id'), $r->query())); }
@@ -43,7 +44,15 @@ final class QtndDomainApiController
     }
     public function previewImport(Request $r): JsonResponse { return Reply::noStore($this->questions->import(Input::actorId($r),Input::body($r),false)); }
     public function import(Request $r): JsonResponse { return Reply::noStore($this->questions->import(Input::actorId($r),Input::body($r),true)); }
-    public function matrices(Request $r): JsonResponse { return Reply::noStore($this->matrix->read(Input::route($r,'id'))); }
+    public function matrices(Request $r): JsonResponse { return Reply::noStore($this->matrix->read(Input::route($r,'id'), $r->query())); }
     public function saveMatrix(Request $r): JsonResponse { return Reply::noStore($this->matrix->save(Input::actorId($r),Input::route($r,'id'),Input::body($r))); }
+    public function updateMatrixStatus(Request $r): JsonResponse { return Reply::noStore($this->matrix->updateStatus(Input::actorId($r),(string)Input::route($r,'id'),Input::body($r))); }
     public function generate(Request $r): JsonResponse { return Reply::noStore($this->matrix->generate(Input::actorId($r),(string)Input::route($r,'id'),Input::body($r))); }
+    public function exams(Request $r): JsonResponse
+    {
+        $id = Input::route($r, 'id');
+        return Reply::noStore($id === null ? $this->exams->list($r->query()) : $this->exams->detail($id));
+    }
+    public function updateExam(Request $r): JsonResponse { return Reply::noStore($this->exams->update(Input::actorId($r),(string)Input::route($r,'id'),Input::body($r))); }
+    public function updateExamStatus(Request $r): JsonResponse { return Reply::noStore($this->exams->updateStatus(Input::actorId($r),(string)Input::route($r,'id'),Input::body($r))); }
 }

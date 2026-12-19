@@ -74,6 +74,11 @@ final class AIApiController
         return $this->controller->listDraftQuestions($request);
     }
 
+    public function updateDraftQuestion(Request $request): JsonResponse
+    {
+        return $this->controller->updateDraftQuestion($request);
+    }
+
     public function approveDraftQuestion(Request $request): JsonResponse
     {
         return $this->controller->approveDraftQuestion($request);
@@ -82,6 +87,11 @@ final class AIApiController
     public function rejectDraftQuestion(Request $request): JsonResponse
     {
         return $this->controller->rejectDraftQuestion($request);
+    }
+
+    public function getQuickMatrixAvailability(Request $request): JsonResponse
+    {
+        return $this->controller->getQuickMatrixAvailability($request);
     }
 
     public function generateExamFromMatrix(Request $request): JsonResponse

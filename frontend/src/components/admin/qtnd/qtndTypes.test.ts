@@ -3,14 +3,17 @@ import assert from 'node:assert/strict';
 import type { QtndBankRow, QtndQuestionRow } from '../../../services/qtndApi';
 import {
   appendQuestionTagsFromRaw,
+  buildQd764MatrixCriteria,
   effectiveTierOf,
   EMPTY_QUESTION_DRAFT,
+  getQd764Preset,
   getShortAnswerQd764Warning,
   hasQuestionTag,
   isInternalQuestionImageUrl,
   isValidQuestionImageUrl,
   normalizeQuestionTag,
   normalizeQuestionTags,
+  parseDecimalInput,
   QUESTION_IMAGE_MAX_BYTES,
   QUESTION_TAG_MAX_COUNT,
   QUESTION_TAG_MAX_LENGTH,
@@ -289,4 +292,46 @@ test('preserves natural accented Vietnamese tags, collapses whitespace, and dedu
     draft,
   );
   assert.deepEqual(roundTrip.tags, ['Bài toán thực tế']);
+});
+
+test('parses Vietnamese comma and dot decimals smoothly and validates QĐ 764 presets equal 10.00 points', () => {
+  assert.equal(parseDecimalInput('0,25'), 0.25);
+  assert.equal(parseDecimalInput('0.25'), 0.25);
+  assert.equal(parseDecimalInput(' 5,00 '), 5);
+  assert.equal(parseDecimalInput('1,5'), 1.5);
+  assert.equal(parseDecimalInput(''), null);
+  assert.equal(parseDecimalInput('abc'), null);
+
+  // Verify tolerance with comma passes validation & converts to numeric payload
+  const commaTolDraft: QuestionDraft = {
+    ...EMPTY_QUESTION_DRAFT,
+    bankId: freeBank.ma_ngan_hang,
+    topicId: 'TOAN_KSHS',
+    content: 'Tính diện tích hình phẳng',
+    format: 'tra_loi_ngan',
+    shortAnswer: '3,5',
+    tolerance: '0,05',
+    status: 'draft',
+  };
+  assert.deepEqual(validateQuestionDraft(commaTolDraft, freeBank), []);
+  assert.equal(questionDraftToPayload(commaTolDraft).tolerance, 0.05);
+
+  // Every QĐ 764 subject preset & matrix criteria must sum to exactly 10.00 points (1000 cents)
+  for (const subj of ['TOAN', 'VAT_LI', 'HOA_HOC', 'SINH_HOC', 'LICH_SU', 'DIA_LI', 'KTPL', 'TIENG_ANH']) {
+    const preset = getQd764Preset(subj);
+    const presetScore =
+      preset.mcqCount * 25 +
+      preset.trueFalseCount * 100 +
+      preset.shortAnswerCount * preset.shortAnswerPointCents;
+    assert.equal(presetScore, 1000, `Preset score for ${subj} must equal 10.00`);
+
+    const criteria = buildQd764MatrixCriteria(subj);
+    const critScore = criteria.reduce((sum, c) => sum + c.count * c.pointCents, 0);
+    assert.equal(critScore, 1000, `Matrix criteria score for ${subj} must equal 10.00`);
+  }
+
+  assert.equal(getQd764Preset('TOAN').duration, 90);
+  assert.equal(getQd764Preset('VAT_LI').mcqCount, 18);
+  assert.equal(getQd764Preset('LICH_SU').mcqCount, 24);
+  assert.equal(getQd764Preset('TIENG_ANH').mcqCount, 40);
 });

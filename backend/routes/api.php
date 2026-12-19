@@ -168,7 +168,11 @@ Route::prefix('cms')->middleware('auth:scholyx')->group(static function (): void
         Route::get('/matrices/{id?}', [$api, 'matrices']);
         Route::post('/matrices', [$api, 'saveMatrix']);
         Route::put('/matrices/{id}', [$api, 'saveMatrix']);
+        Route::patch('/matrices/{id}/status', [$api, 'updateMatrixStatus']);
         Route::post('/matrices/{id}/generate', [$api, 'generate']);
+        Route::get('/exams/{id?}', [$api, 'exams']);
+        Route::patch('/exams/{id}', [$api, 'updateExam']);
+        Route::patch('/exams/{id}/status', [$api, 'updateExamStatus']);
     });
     Route::middleware('scholyx.permission:cms.lessons')->group(static function (): void {
         Route::get('/lesson-catalog', [CmsApiController::class, 'catalog']);
@@ -228,8 +232,10 @@ Route::prefix('ai')->group(static function (): void {
         Route::middleware('scholyx.permission:cms.questions')->group(static function (): void {
             Route::post('/quiz/generate', [AIApiController::class, 'generateDraftQuestions']);
             Route::get('/quiz/drafts', [AIApiController::class, 'listDraftQuestions']);
+            Route::put('/quiz/drafts/{questionId}', [AIApiController::class, 'updateDraftQuestion']);
             Route::post('/quiz/drafts/{questionId}/approve', [AIApiController::class, 'approveDraftQuestion']);
             Route::delete('/quiz/drafts/{questionId}', [AIApiController::class, 'rejectDraftQuestion']);
+            Route::get('/exam/availability', [AIApiController::class, 'getQuickMatrixAvailability']);
             Route::post('/exam/generate-matrix', [AIApiController::class, 'generateExamFromMatrix']);
         });
 

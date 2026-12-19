@@ -6,19 +6,23 @@ import {
   CheckCircle2,
   Copy,
   Lock,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
-import { ApiError, formatApiError, request } from '../../services/http/apiClient';
+import { aiApi } from '../../services/aiApi';
+import { ApiError, formatApiError } from '../../services/http/apiClient';
 import { lessonCms, type CmsCatalog } from '../../services/lessonCmsApi';
 import {
   qtndApi,
   type AccessTier,
   type QtndBankRow,
   type QtndImportResponse,
+  type QtndMatrixPayload,
   type QtndQuestionRow,
   type QuestionStatus,
 } from '../../services/qtndApi';
@@ -35,15 +39,16 @@ import {
   bankRowToDraft,
   btnPrimary,
   btnSecondary,
+  buildQd764MatrixCriteria,
   EMPTY_BANK_DRAFT,
   EMPTY_QUESTION_DRAFT,
   EXAM_TYPE_LABELS,
   FORMAT_LABELS,
   inputCls,
   LEVEL_LABELS,
-  pretty,
   questionDraftToPayload,
   questionRowToDraft,
+  RAG_JOB_STATE_LABELS,
   STATUS_META,
   str,
   TIER_LABELS,
@@ -68,20 +73,18 @@ const subtitles: Record<Mode, string> = {
   questions:
     'Biên soạn câu hỏi chuẩn 3 dạng thức QĐ 764 (MathLive/KaTeX đầy đủ) và nhập hàng loạt từ tệp Excel / CSV.',
   matrices:
-    'Thiết kế khuôn mẫu ma trận nhận thức, tự động tính thang điểm và sinh đề nháp nghiêm ngặt.',
-  rag: 'Quản lý kho văn bản tri thức nguồn, kiểm duyệt bản quyền và lập chỉ mục vector cho Trợ lý AI.',
+    'Thiết kế khuôn mẫu ma trận nhận thức chuẩn QĐ 764, tự động tính tổng điểm và sinh đề nháp từ kho câu hỏi.',
+  rag: 'Quản lý kho tài liệu kiến thức nguồn, phê duyệt học liệu và lập chỉ mục phục vụ Trợ lý AI.',
 };
 
 const EMPTY_MATRIX: Row = {
   title: '',
-  subjectId: '',
-  duration: 45,
+  subjectId: 'TOAN',
+  duration: 90,
   examType: 'thi_thu',
   passCents: 500,
   status: 'active',
-  criteria: [
-    { topicId: null, format: 'nhieu_lua_chon', level: 'biet', count: 1, pointCents: 25 },
-  ],
+  criteria: buildQd764MatrixCriteria('TOAN'),
 };
 
 const EMPTY_RAG: Row = {
@@ -97,9 +100,13 @@ const EMPTY_RAG: Row = {
 export function QtndDomainPanel({
   section,
   onMutated,
+  onExamGenerated,
+  onOpenAiGenerateFromDoc,
 }: {
   section: 'questions' | 'matrices' | 'rag';
   onMutated?: () => void;
+  onExamGenerated?: (examId: string) => void;
+  onOpenAiGenerateFromDoc?: (docId: string) => void;
 }) {
   const [mode, setMode] = useState<Mode>(section === 'questions' ? 'banks' : section);
 
@@ -152,7 +159,6 @@ export function QtndDomainPanel({
   } | null>(null);
   const [shortageItems, setShortageItems] = useState<Row[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  const [rawResult, setRawResult] = useState<unknown>(undefined);
 
   const mathEditor = useMathEditor();
 
@@ -236,14 +242,24 @@ export function QtndDomainPanel({
           setHasMore(Boolean(res.hasMore));
           setTotalItems(res.total ?? res.items?.length ?? 0);
         }
-      } else {
-        const endpoint = mode === 'matrices' ? '/api/cms/qtnd/matrices' : '/api/ai/rag/documents';
-        const res = await request<{ items: Row[] }>(endpoint, {
-          signal: ctl.signal,
-          cache: 'no-store',
-        });
+      } else if (mode === 'matrices') {
+        const res = await qtndApi.listMatrices(
+          {
+            subjectId: subjectFilter || undefined,
+            status: statusFilter || undefined,
+            q: debouncedSearch || undefined,
+          },
+          ctl.signal,
+        );
         if (!ctl.signal.aborted) {
-          setOtherRows(res.items ?? []);
+          setOtherRows((res.items ?? []) as unknown as Row[]);
+          setTotalItems(res.items?.length ?? 0);
+          setHasMore(false);
+        }
+      } else {
+        const res = await aiApi.listRagDocuments();
+        if (!ctl.signal.aborted) {
+          setOtherRows((res.items ?? []) as unknown as Row[]);
           setTotalItems(res.items?.length ?? 0);
           setHasMore(false);
         }
@@ -278,7 +294,6 @@ export function QtndDomainPanel({
     setVersionConflict(null);
     setShortageItems([]);
     setNotice(null);
-    setRawResult(undefined);
     setBusy(true);
     try {
       return await fn();
@@ -341,7 +356,6 @@ export function QtndDomainPanel({
     closeEditor();
     setError('');
     setNotice(null);
-    setRawResult(undefined);
     setShortageItems([]);
   };
 
@@ -414,6 +428,7 @@ export function QtndDomainPanel({
             pointCents: Math.round(Number(c.diem_moi_cau) * 100),
           })),
         });
+        setGenerateTitle(`Đề thi — ${res.item.ten_khuon}`);
         setGenerationToken('');
         setEditorOpen(true);
       } else {
@@ -550,25 +565,56 @@ export function QtndDomainPanel({
   const handleSaveMatrixOrRag = () =>
     void act(async () => {
       if (mode === 'matrices') {
-        const body = { ...otherDraft, ...(selectedId ? { expectedVersion } : {}) };
-        const res = await request<{ item: Row; criteria?: Row[] }>(
-          selectedId
-            ? `/api/cms/qtnd/matrices/${encodeURIComponent(selectedId)}`
-            : '/api/cms/qtnd/matrices',
-          { method: selectedId ? 'PUT' : 'POST', body, cache: 'no-store' },
-        );
-        setSelectedId(str(res.item.ma_khuon));
+        const payload = {
+          ...(otherDraft as unknown as QtndMatrixPayload),
+          ...(selectedId ? { expectedVersion } : {}),
+        };
+        const res = selectedId
+          ? await qtndApi.updateMatrix(selectedId, payload)
+          : await qtndApi.createMatrix(payload);
+        setSelectedId(res.item.ma_khuon);
         setExpectedVersion(Number(res.item.phien_ban));
-        setNotice('Đã lưu khuôn mẫu ma trận trên máy chủ.');
+        setGenerateTitle(`Đề thi — ${res.item.ten_khuon}`);
+        setNotice('Đã lưu khuôn mẫu ma trận đề thi thành công.');
       } else {
-        const res = await request<{ document: Row }>('/api/ai/rag/documents', {
-          method: 'POST',
-          body: otherDraft,
-          cache: 'no-store',
+        const res = await aiApi.saveRagDocument({
+          id: str(otherDraft.id) || undefined,
+          title: str(otherDraft.title),
+          subjectId: str(otherDraft.subjectId) || undefined,
+          grade: Number(otherDraft.grade) || 12,
+          source: str(otherDraft.source) || undefined,
+          license: str(otherDraft.license) || undefined,
+          content: str(otherDraft.content) || undefined,
+          status: str(otherDraft.status) || 'draft',
         });
         setSelectedId(str(res.document?.ma_tai_lieu));
-        setNotice('Đã lưu tài liệu RAG trên máy chủ.');
+        setNotice('Đã lưu tài liệu tri thức RAG thành công.');
       }
+      setRevision((v) => v + 1);
+      onMutated?.();
+    });
+
+  const handleToggleMatrixStatus = (
+    matrixId: string,
+    currentStatus: string,
+    currentVersion: number,
+  ) =>
+    void act(async () => {
+      const nextStatus: 'active' | 'archived' =
+        currentStatus === 'active' ? 'archived' : 'active';
+      const res = await qtndApi.updateMatrixStatus(matrixId, {
+        status: nextStatus,
+        expectedVersion: currentVersion,
+      });
+      if (selectedId === matrixId) {
+        setExpectedVersion(Number(res.item.phien_ban));
+        setOtherDraft((prev) => ({ ...prev, status: res.item.trang_thai }));
+      }
+      setNotice(
+        nextStatus === 'archived'
+          ? `Đã lưu trữ khuôn mẫu ma trận "${res.item.ten_khuon}".`
+          : `Đã khôi phục hoạt động khuôn mẫu ma trận "${res.item.ten_khuon}".`,
+      );
       setRevision((v) => v + 1);
       onMutated?.();
     });
@@ -584,24 +630,28 @@ export function QtndDomainPanel({
         requestId: token,
         tier: generateTier,
       });
-      setRawResult(res);
-      setNotice(`Đã sinh đề thi nháp ${res.examId} (${res.questionCount} câu).`);
+      setGenerationToken('');
+      setNotice(
+        `Đã sinh đề thi nháp mới (${res.questionCount} câu hỏi). Bạn có thể xem chi tiết và xuất bản ở mục Quản lý Đề thi bên dưới.`,
+      );
+      setRevision((v) => v + 1);
+      onExamGenerated?.(res.examId);
       onMutated?.();
     });
 
   const handleRagAction = (action: 'approved' | 'draft' | 'revoked' | 'archived' | 'index') =>
     void act(async () => {
       if (!selectedId) return;
-      const path =
-        action === 'index'
-          ? `/api/ai/rag/index/${encodeURIComponent(selectedId)}`
-          : `/api/ai/rag/documents/${encodeURIComponent(selectedId)}/status`;
-      const res = await request<unknown>(path, {
-        method: action === 'index' ? 'POST' : 'PATCH',
-        body: action === 'index' ? {} : { status: action },
-        cache: 'no-store',
-      });
-      setRawResult(res);
+      if (action === 'index') {
+        const res = await aiApi.indexRagDocument(selectedId);
+        setNotice(`Đã lập chỉ mục xong tài liệu (${res.so_doan} đoạn nội dung sẵn sàng tra cứu).`);
+      } else {
+        const res = await aiApi.updateRagStatus(selectedId, action);
+        setOtherDraft((prev) => ({ ...prev, status: res.document.trang_thai }));
+        setNotice(
+          `Đã cập nhật trạng thái tài liệu sang "${STATUS_META[action]?.label ?? action}".`,
+        );
+      }
       setRevision((v) => v + 1);
       onMutated?.();
     });
@@ -631,10 +681,11 @@ export function QtndDomainPanel({
     return true;
   });
 
-  // Client-side filter fallback for matrices/rag (banks & questions are server-filtered)
+  // Client-side filter fallback for rag (banks, questions & matrices are server-filtered)
   const filteredOtherRows = otherRows.filter((r) => {
     const st = str(r.trang_thai);
     if (statusFilter && st !== statusFilter) return false;
+    if (subjectFilter && str(r.ma_mon) !== subjectFilter) return false;
     if (!searchTerm.trim()) return true;
     const q = searchTerm.trim().toLowerCase();
     const idKey = mode === 'matrices' ? 'ma_khuon' : 'ma_tai_lieu';
@@ -649,9 +700,7 @@ export function QtndDomainPanel({
       {/* Top Section Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
-          <h3 className="text-lg sm:text-xl font-bold text-white">
-            {labels[mode]} — PostgreSQL
-          </h3>
+          <h3 className="text-lg sm:text-xl font-bold text-white">{labels[mode]}</h3>
           <p className="text-xs sm:text-sm text-slate-400 mt-0.5">{subtitles[mode]}</p>
         </div>
 
@@ -721,43 +770,41 @@ export function QtndDomainPanel({
               )}
             </select>
 
-            {(mode === 'banks' || mode === 'questions') && (
-              <>
-                <select
-                  value={subjectFilter}
-                  onChange={(e) => {
-                    setSubjectFilter(e.target.value);
-                    setTopicFilter('');
-                    setPage(1);
-                  }}
-                  aria-label="Lọc theo môn học"
-                  className="qtnd-input"
-                >
-                  <option value="">Tất cả môn học</option>
-                  {(catalog?.subjects ?? []).map((s) => (
-                    <option key={s.ma_mon} value={s.ma_mon}>
-                      {s.ten_mon}
-                    </option>
-                  ))}
-                </select>
+            <select
+              value={subjectFilter}
+              onChange={(e) => {
+                setSubjectFilter(e.target.value);
+                setTopicFilter('');
+                setPage(1);
+              }}
+              aria-label="Lọc theo môn học"
+              className="qtnd-input"
+            >
+              <option value="">Tất cả môn học</option>
+              {(catalog?.subjects ?? []).map((s) => (
+                <option key={s.ma_mon} value={s.ma_mon}>
+                  {s.ten_mon}
+                </option>
+              ))}
+            </select>
 
-                <select
-                  value={tierFilter}
-                  onChange={(e) => {
-                    setTierFilter(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Lọc theo gói truy cập"
-                  className="qtnd-input"
-                >
-                  <option value="">Tất cả gói truy cập</option>
-                  {TIER_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.shortLabel}
-                    </option>
-                  ))}
-                </select>
-              </>
+            {(mode === 'banks' || mode === 'questions') && (
+              <select
+                value={tierFilter}
+                onChange={(e) => {
+                  setTierFilter(e.target.value);
+                  setPage(1);
+                }}
+                aria-label="Lọc theo gói truy cập"
+                className="qtnd-input"
+              >
+                <option value="">Tất cả gói truy cập</option>
+                {TIER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.shortLabel}
+                  </option>
+                ))}
+              </select>
             )}
           </div>
 
@@ -877,9 +924,9 @@ export function QtndDomainPanel({
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <div>
               <div className="font-bold text-amber-200">
-                Xung đột phiên bản (HTTP 409)
+                Dữ liệu đã được cập nhật từ phiên làm việc khác
                 {versionConflict.currentVersion !== undefined
-                  ? ` — Máy chủ hiện là v${versionConflict.currentVersion}`
+                  ? ` (lần cập nhật #${versionConflict.currentVersion})`
                   : ''}
               </div>
               <p className="text-xs text-amber-200/90 mt-0.5">{versionConflict.message}</p>
@@ -1240,8 +1287,9 @@ export function QtndDomainPanel({
                   <tr>
                     <th>{labels[mode]}</th>
                     <th>Phân loại</th>
-                    <th>{mode === 'matrices' ? 'Cấu hình đề' : 'Chỉ mục Vector'}</th>
+                    <th>{mode === 'matrices' ? 'Cấu hình đề' : 'Lập chỉ mục AI'}</th>
                     <th>Trạng thái</th>
+                    <th className="text-right">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1249,7 +1297,9 @@ export function QtndDomainPanel({
                     const rowId = str(r[mode === 'matrices' ? 'ma_khuon' : 'ma_tai_lieu']);
                     const rowTitle = str(r[mode === 'matrices' ? 'ten_khuon' : 'ten_tai_lieu']);
                     const rowStatus = str(r.trang_thai);
+                    const rowVersion = Number(r.phien_ban ?? 1);
                     const stMeta = STATUS_META[rowStatus] ?? STATUS_META.draft;
+                    const ragState = str(r.rag_job_state) || 'ready';
                     return (
                       <tr
                         key={rowId}
@@ -1265,9 +1315,10 @@ export function QtndDomainPanel({
                             <div className="font-semibold text-white group-hover:text-emerald-300 transition line-clamp-2">
                               {rowTitle || rowId}
                             </div>
-                            <div className="text-xs text-slate-500 font-mono mt-0.5">
-                              {rowId}
-                              {r.phien_ban !== undefined ? ` · v${String(r.phien_ban)}` : ''}
+                            <div className="text-xs text-slate-400 mt-0.5">
+                              {mode === 'matrices'
+                                ? `${Number(r.tong_so_cau ?? 0)} câu · ${Number(r.so_de_da_sinh ?? 0)} đề đã sinh`
+                                : `${Number(r.so_doan ?? 0)} đoạn nội dung`}
                             </div>
                           </button>
                         </td>
@@ -1286,18 +1337,18 @@ export function QtndDomainPanel({
                           {mode === 'matrices' ? (
                             <>
                               <div className="text-slate-200 font-medium">
-                                {String(r.thoi_luong_phut ?? 45)} phút · Thang{' '}
-                                {str(r.thang_diem) || '10.00'}
+                                {String(r.thoi_luong_phut ?? 50)} phút · Thang{' '}
+                                {str(r.thang_diem) || '10.00'}đ
                               </div>
                               <div className="text-slate-400">
-                                Điểm đạt: {str(r.nguong_dat) || '5.00'}
+                                Điểm đạt: {str(r.nguong_dat) || '5.00'}đ
                               </div>
                             </>
                           ) : (
-                            <div className="font-mono text-slate-300">
-                              v{String(r.rag_version ?? '1')} · {String(r.so_doan ?? 0)} đoạn
+                            <div className="text-slate-300">
+                              <div>{String(r.so_doan ?? 0)} đoạn</div>
                               <div className="text-[11px] text-slate-400">
-                                {str(r.rag_job_state) || 'ready'}
+                                {RAG_JOB_STATE_LABELS[ragState] ?? 'Sẵn sàng tra cứu'}
                               </div>
                             </div>
                           )}
@@ -1308,6 +1359,74 @@ export function QtndDomainPanel({
                           >
                             {stMeta.label}
                           </span>
+                        </td>
+                        <td className="whitespace-nowrap text-right">
+                          {mode === 'matrices' ? (
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => openEditById('matrices', rowId, r)}
+                                className="px-2.5 py-1 rounded-md border border-slate-700 bg-[#0b1120] hover:border-emerald-500/60 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Sửa</span>
+                              </button>
+                              {rowStatus === 'active' && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => openEditById('matrices', rowId, r)}
+                                  className="px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-xs font-semibold text-emerald-200 inline-flex items-center gap-1 cursor-pointer"
+                                  title="Mở ma trận để sinh đề nháp mới"
+                                >
+                                  <Sparkles className="w-3 h-3" />
+                                  <span>Sinh đề</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleToggleMatrixStatus(rowId, rowStatus, rowVersion)}
+                                className="px-2.5 py-1 rounded-md border border-slate-700 bg-[#0b1120] hover:border-amber-500/50 text-xs font-semibold text-slate-300 hover:text-amber-200 inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                {rowStatus === 'active' ? (
+                                  <>
+                                    <Archive className="w-3 h-3" />
+                                    <span>Lưu trữ</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>Khôi phục</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => openEditById('rag', rowId, r)}
+                                className="px-2.5 py-1 rounded-md border border-slate-700 bg-[#0b1120] hover:border-emerald-500/60 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Sửa</span>
+                              </button>
+                              {rowStatus === 'approved' && onOpenAiGenerateFromDoc && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => onOpenAiGenerateFromDoc(rowId)}
+                                  className="px-2.5 py-1 rounded-md bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-xs font-semibold text-cyan-200 inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Sparkles className="w-3 h-3" />
+                                  <span>Sinh câu AI</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1373,8 +1492,14 @@ export function QtndDomainPanel({
           onResetToken={() => setGenerationToken('')}
           onChange={setOtherDraft}
           onSave={handleSaveMatrixOrRag}
+          onToggleMatrixStatus={
+            mode === 'matrices' && selectedId && expectedVersion !== undefined
+              ? () => handleToggleMatrixStatus(selectedId, str(otherDraft.status) || 'active', expectedVersion)
+              : undefined
+          }
           onGenerate={handleGenerateMatrix}
           onRagAction={handleRagAction}
+          onOpenAiGenerateFromDoc={onOpenAiGenerateFromDoc}
           onClose={closeEditor}
         />
       )}
@@ -1388,18 +1513,6 @@ export function QtndDomainPanel({
           busy={busy}
           onRunImport={handleBulkImport}
         />
-      )}
-
-      {/* Raw response output for Matrix/RAG actions */}
-      {rawResult !== undefined && (
-        <div
-          role="status"
-          className="rounded-xl border border-emerald-500/30 bg-emerald-950/15 p-4 text-sm"
-        >
-          <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-emerald-200">
-            {pretty(rawResult)}
-          </pre>
-        </div>
       )}
 
       <MathEditorDialog {...mathEditor.dialogProps} />

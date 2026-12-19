@@ -7,6 +7,7 @@ namespace Scholyx\Modules\Cms\Repositories;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use PDO;
+use Scholyx\Modules\Cms\Services\QuestionBankService;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
 use Scholyx\Shared\Exceptions\AppError;
@@ -330,21 +331,84 @@ final class CmsRepository
             $tieuDe = trim((string)($doc['title'] ?? $doc['tieu_de'] ?? $id));
             $thoiGian = max(5, (int)($doc['durationMinutes'] ?? $doc['thoi_gian_phut'] ?? 50));
             $status = (string)($doc['status'] ?? '');
-            $trangThai = in_array($status, ['draft', 'published', 'archived'], true) ? $status : 'published';
+            $trangThai = in_array($status, ['draft', 'published', 'archived'], true) ? $status : 'draft';
             $tier = (string)($doc['accessTier'] ?? '');
             $mucTruyCap = in_array($tier, ['public', 'free', 'vip'], true) ? $tier : 'free';
 
+            // Kiểm tra bảo vệ tính toàn vẹn của đề thi hiện có (chống rò rỉ câu VIP & hạ trạng thái đề đã có lượt thi)
+            $existingStmt = $this->pdo->prepare('SELECT trang_thai, muc_truy_cap FROM de_thi WHERE ma_de = :id LIMIT 1');
+            $existingStmt->execute([':id' => $id]);
+            $existingExam = $existingStmt->fetch(PDO::FETCH_ASSOC);
+
+            if (is_array($existingExam)) {
+                if ($trangThai === 'draft') {
+                    $attStmt = $this->pdo->prepare('SELECT COUNT(*)::int FROM bai_lam WHERE ma_de = :id');
+                    $attStmt->execute([':id' => $id]);
+                    if ((int)$attStmt->fetchColumn() > 0) {
+                        throw new AppError(
+                            'Đề thi đã có học sinh làm bài, không thể hạ về Bản nháp.',
+                            409,
+                            'EXAM_IN_USE'
+                        );
+                    }
+                }
+
+                $qStmt = $this->pdo->prepare(
+                    'SELECT q.trang_thai, q.da_duyet, q.muc_truy_cap, q.ma_ngan_hang,
+                            t.trang_thai AS topic_trang_thai,
+                            b.trang_thai AS bank_trang_thai, b.muc_truy_cap AS bank_muc_truy_cap
+                     FROM cau_hoi_trong_de ctd
+                     JOIN cau_hoi q ON q.ma_cau_hoi = ctd.ma_cau_hoi
+                     JOIN chu_de t ON t.ma_chu_de = q.ma_chu_de
+                     LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
+                     WHERE ctd.ma_de = :id'
+                );
+                $qStmt->execute([':id' => $id]);
+                $examQuestions = $qStmt->fetchAll(PDO::FETCH_ASSOC);
+
+                if ($trangThai === 'published' && $examQuestions === []) {
+                    throw new BadRequestException('Đề thi phải có ít nhất 1 câu hỏi trước khi xuất bản.');
+                }
+
+                $targetTierRank = QuestionBankService::tierRank($mucTruyCap);
+                foreach ($examQuestions as $eq) {
+                    $effTier = QuestionBankService::effectiveTier(
+                        isset($eq['bank_muc_truy_cap']) ? (string)$eq['bank_muc_truy_cap'] : null,
+                        (string)$eq['muc_truy_cap']
+                    );
+                    if (QuestionBankService::tierRank($effTier) > $targetTierRank) {
+                        throw new BadRequestException(
+                            "Không thể đặt gói truy cập đề là '{$mucTruyCap}' vì đề chứa câu hỏi có mức truy cập hiệu lực '{$effTier}'."
+                        );
+                    }
+                    if ($trangThai === 'published') {
+                        if (
+                            (string)$eq['trang_thai'] !== 'published'
+                            || !(bool)$eq['da_duyet']
+                            || (string)($eq['topic_trang_thai'] ?? 'published') !== 'published'
+                            || ($eq['ma_ngan_hang'] !== null && (string)($eq['bank_trang_thai'] ?? '') !== 'active')
+                        ) {
+                            throw new BadRequestException(
+                                'Không thể xuất bản đề vì còn câu hỏi chưa duyệt/xuất bản hoặc thuộc ngân hàng đã lưu trữ.'
+                            );
+                        }
+                    }
+                }
+            }
+
             $stmt = $this->pdo->prepare(
                 "INSERT INTO de_thi (
-                   ma_de, ma_mon, tieu_de, loai_de, thoi_gian_phut, trang_thai, muc_truy_cap, created_by
+                   ma_de, ma_mon, tieu_de, ten_de, loai_de, thoi_gian_phut, trang_thai, muc_truy_cap, created_by
                  )
-                 VALUES (:id, :subject, :title, 'thi_thu', :duration, :status, :tier, :actor)
+                 VALUES (:id, :subject, :title, :title, 'thi_thu', :duration, :status, :tier, :actor)
                  ON CONFLICT (ma_de) DO UPDATE SET
                    ma_mon = EXCLUDED.ma_mon,
                    tieu_de = EXCLUDED.tieu_de,
+                   ten_de = EXCLUDED.ten_de,
                    thoi_gian_phut = EXCLUDED.thoi_gian_phut,
                    trang_thai = EXCLUDED.trang_thai,
                    muc_truy_cap = EXCLUDED.muc_truy_cap,
+                   phien_ban = de_thi.phien_ban + 1,
                    updated_at = NOW()"
             );
             $stmt->execute([

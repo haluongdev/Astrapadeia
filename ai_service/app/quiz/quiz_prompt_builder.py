@@ -146,7 +146,7 @@ def _extract_concepts_from_text(text: str, max_concepts: int = 4) -> List[str]:
 
     Source: S4_MCQ_Pipeline_Final (2).ipynb, Section 4
     """
-    clean = re.sub(r"[^a-zA-Z0-9\s\-]", " ", text)
+    clean = re.sub(r"[^\w\s\-]", " ", text, flags=re.UNICODE).replace("_", " ")
     words = clean.split()
     candidates: List[str] = []
     for i in range(len(words) - 1):

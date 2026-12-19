@@ -1,18 +1,91 @@
-import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, Code2, Sparkles, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Archive, CheckCircle2, RotateCcw, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import type { CmsCatalog } from '../../../services/lessonCmsApi';
 import type { AccessTier } from '../../../services/qtndApi';
 import {
   asObject,
   btnPrimary,
   btnSecondary,
+  buildQd764MatrixCriteria,
   EXAM_TYPE_LABELS,
+  formatCentsDisplay,
+  getQd764Preset,
   inputCls,
-  pretty,
+  parseDecimalInput,
   str,
   TIER_OPTIONS,
   type Row,
 } from './qtndTypes';
+
+interface DecimalScoreInputProps {
+  valueCents: number;
+  minCents?: number;
+  maxCents?: number;
+  ariaLabel: string;
+  placeholder?: string;
+  className?: string;
+  onCommitCents: (cents: number) => void;
+}
+
+/**
+ * Ô nhập điểm thập phân thân thiện cho giáo viên Việt Nam:
+ * cho phép gõ cả dấu phẩy (",") và dấu chấm (".") mà không bị tự nhảy giá trị khi đang gõ dở.
+ */
+const DecimalScoreInput: React.FC<DecimalScoreInputProps> = ({
+  valueCents,
+  minCents = 0,
+  maxCents = 9999,
+  ariaLabel,
+  placeholder = '0.25',
+  className = inputCls,
+  onCommitCents,
+}) => {
+  const [text, setText] = useState<string>(() => formatCentsDisplay(valueCents));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setText(formatCentsDisplay(valueCents));
+    }
+  }, [valueCents, focused]);
+
+  const handleChange = (raw: string) => {
+    setText(raw);
+    const parsed = parseDecimalInput(raw);
+    if (parsed !== null) {
+      const cents = Math.round(parsed * 100);
+      if (cents >= minCents && cents <= maxCents) {
+        onCommitCents(cents);
+      }
+    }
+  };
+
+  const handleBlur = () => {
+    setFocused(false);
+    const parsed = parseDecimalInput(text);
+    if (parsed !== null) {
+      const clamped = Math.max(minCents, Math.min(maxCents, Math.round(parsed * 100)));
+      onCommitCents(clamped);
+      setText(formatCentsDisplay(clamped));
+    } else {
+      setText(formatCentsDisplay(valueCents));
+    }
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      aria-label={ariaLabel}
+      placeholder={placeholder}
+      className={className}
+      value={text}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => handleChange(e.target.value)}
+      onBlur={handleBlur}
+    />
+  );
+};
 
 interface QtndMatrixRagFormProps {
   mode: 'matrices' | 'rag';
@@ -28,8 +101,10 @@ interface QtndMatrixRagFormProps {
   onResetToken: () => void;
   onChange: (next: Row) => void;
   onSave: () => void;
+  onToggleMatrixStatus?: () => void;
   onGenerate: () => void;
   onRagAction: (action: 'approved' | 'draft' | 'revoked' | 'archived' | 'index') => void;
+  onOpenAiGenerateFromDoc?: (docId: string) => void;
   onClose: () => void;
 }
 
@@ -47,14 +122,12 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
   onResetToken,
   onChange,
   onSave,
+  onToggleMatrixStatus,
   onGenerate,
   onRagAction,
+  onOpenAiGenerateFromDoc,
   onClose,
 }) => {
-  const [showRawJson, setShowRawJson] = useState(false);
-  const [rawJsonText, setRawJsonText] = useState('');
-  const [rawJsonError, setRawJsonError] = useState('');
-
   const patch = (partial: Row) => onChange({ ...draft, ...partial });
 
   const matrixCriteriaList: Row[] = Array.isArray(draft.criteria)
@@ -68,24 +141,23 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
     (acc, c) => acc + (Number(c.count) || 0) * (Number(c.pointCents) || 0),
     0,
   );
+  const isMockExamType = (str(draft.examType) || 'thi_thu') === 'thi_thu';
+  const isMockScoreValid = !isMockExamType || matrixTotalCents === 1000;
+  const matrixStatus = str(draft.status) || 'active';
 
-  const toggleRawJson = () => {
-    if (!showRawJson) {
-      setRawJsonText(pretty(draft));
-      setRawJsonError('');
-    }
-    setShowRawJson((v) => !v);
-  };
-
-  const applyRawJson = () => {
-    try {
-      const parsed = asObject(JSON.parse(rawJsonText));
-      onChange(parsed);
-      setRawJsonError('');
-      setShowRawJson(false);
-    } catch (e) {
-      setRawJsonError(e instanceof Error ? `JSON không hợp lệ: ${e.message}` : 'Cú pháp JSON không hợp lệ.');
-    }
+  const applyQd764Preset = () => {
+    const subj = str(draft.subjectId) || catalog?.subjects?.[0]?.ma_mon || 'TOAN';
+    const preset = getQd764Preset(subj);
+    const subjName =
+      catalog?.subjects?.find((s) => s.ma_mon === subj)?.ten_mon || subj;
+    patch({
+      subjectId: subj,
+      examType: 'thi_thu',
+      duration: preset.duration,
+      passCents: 500,
+      title: str(draft.title).trim() || `Ma trận Đề thi thử QĐ 764 — ${subjName}`,
+      criteria: buildQd764MatrixCriteria(subj),
+    });
   };
 
   return (
@@ -94,12 +166,16 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
         <div>
           <h4 className="text-base font-bold text-white">
             {selectedId
-              ? `Chỉnh sửa ${mode === 'matrices' ? 'ma trận đề thi' : 'tài liệu RAG'} (${selectedId})`
-              : `Tạo ${mode === 'matrices' ? 'ma trận đề thi' : 'tài liệu RAG'} mới`}
+              ? mode === 'matrices'
+                ? 'Chỉnh sửa khuôn mẫu ma trận đề thi'
+                : 'Chỉnh sửa tài liệu tri thức RAG'
+              : mode === 'matrices'
+                ? 'Tạo khuôn mẫu ma trận đề thi mới'
+                : 'Thêm tài liệu tri thức RAG mới'}
           </h4>
           {expectedVersion !== undefined && (
-            <span className="text-xs text-slate-400 font-mono">
-              Phiên bản đồng bộ máy chủ: v{expectedVersion}
+            <span className="text-xs text-slate-400">
+              Phiên bản hiện tại: lần cập nhật #{expectedVersion}
             </span>
           )}
         </div>
@@ -120,7 +196,7 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
               <input
                 type="text"
                 className={inputCls}
-                placeholder="Ví dụ: Ma trận Đề thi thử THPT Quốc gia 2026 — Môn Toán"
+                placeholder="Ví dụ: Ma trận Đề thi thử THPT chuẩn QĐ 764 — Môn Toán"
                 value={str(draft.title)}
                 onChange={(e) => patch({ title: e.target.value })}
               />
@@ -131,12 +207,20 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
               <select
                 className={inputCls}
                 value={str(draft.subjectId)}
-                onChange={(e) => patch({ subjectId: e.target.value })}
+                onChange={(e) => {
+                  const nextSubject = e.target.value;
+                  // Xóa chủ đề cũ của các tiêu chí khi đổi môn để tránh lệch môn
+                  const cleanedCriteria = matrixCriteriaList.map((c) => ({
+                    ...c,
+                    topicId: null,
+                  }));
+                  patch({ subjectId: nextSubject, criteria: cleanedCriteria });
+                }}
               >
                 <option value="">-- Chọn môn thi --</option>
                 {(catalog?.subjects ?? []).map((s) => (
                   <option key={s.ma_mon} value={s.ma_mon}>
-                    {s.ten_mon} ({s.ma_mon})
+                    {s.ten_mon}
                   </option>
                 ))}
                 {str(draft.subjectId) &&
@@ -168,26 +252,22 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
                 min={1}
                 max={600}
                 className={inputCls}
-                value={Number(draft.duration ?? 45)}
-                onChange={(e) => patch({ duration: Math.max(1, Number(e.target.value) || 45) })}
+                value={Number(draft.duration ?? 50)}
+                onChange={(e) => patch({ duration: Math.max(1, Number(e.target.value) || 50) })}
               />
             </label>
 
             <label className="grid gap-1.5">
               <span className="text-xs font-semibold text-slate-300">
-                Ngưỡng điểm đạt (ví dụ 5.00 điểm)
+                Ngưỡng điểm đạt (chấp nhận dấu , hoặc .)
               </span>
-              <input
-                type="number"
-                step="0.25"
-                min={0}
-                className={inputCls}
-                value={((Number(draft.passCents) || 0) / 100).toString()}
-                onChange={(e) =>
-                  patch({
-                    passCents: Math.max(0, Math.round((Number(e.target.value) || 0) * 100)),
-                  })
-                }
+              <DecimalScoreInput
+                ariaLabel="Ngưỡng điểm đạt"
+                valueCents={Number(draft.passCents) || 0}
+                minCents={0}
+                maxCents={9999}
+                placeholder="5,00"
+                onCommitCents={(cents) => patch({ passCents: cents })}
               />
             </label>
           </div>
@@ -197,36 +277,80 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                  Bảng tiêu chí phân bổ câu hỏi ({matrixCriteriaList.length} dòng)
+                  Bảng tiêu chí phân bổ câu hỏi ({matrixCriteriaList.length} tiêu chí)
                 </div>
-                <div className="text-xs text-slate-400">
-                  Tổng hợp tự động:{' '}
-                  <strong className="text-white">{matrixTotalQuestions} câu</strong> · Thang điểm:{' '}
-                  <strong className="text-emerald-300">
-                    {(matrixTotalCents / 100).toFixed(2)} điểm
-                  </strong>
+                <div className="text-xs text-slate-400 flex flex-wrap items-center gap-2 mt-0.5">
+                  <span>
+                    Tổng số câu: <strong className="text-white">{matrixTotalQuestions} câu</strong>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Tổng điểm:{' '}
+                    <strong className={isMockScoreValid ? 'text-emerald-300' : 'text-amber-300'}>
+                      {(matrixTotalCents / 100).toFixed(2)} điểm
+                    </strong>
+                  </span>
+                  {isMockExamType && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                        isMockScoreValid
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          : 'bg-amber-500/15 text-amber-200 border-amber-500/40'
+                      }`}
+                    >
+                      {isMockScoreValid ? (
+                        <>
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Đủ 10.00 điểm chuẩn QĐ 764</span>
+                        </>
+                      ) : (
+                        <span>Đề thi thử bắt buộc tổng điểm đúng bằng 10.00 điểm</span>
+                      )}
+                    </span>
+                  )}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  patch({
-                    criteria: [
-                      ...matrixCriteriaList,
-                      {
-                        topicId: null,
-                        format: 'nhieu_lua_chon',
-                        level: 'biet',
-                        count: 1,
-                        pointCents: 25,
-                      },
-                    ],
-                  })
-                }
-                className={btnSecondary}
-              >
-                + Thêm dòng tiêu chí
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={applyQd764Preset}
+                  className={`${btnSecondary} inline-flex items-center gap-1.5 border-cyan-500/40 text-cyan-200 hover:border-cyan-400`}
+                  title="Tự động điền cấu trúc 3 phần đúng 10.00 điểm theo QĐ 764 cho môn đang chọn"
+                >
+                  <Wand2 className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Áp mẫu chuẩn QĐ 764</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patch({
+                      criteria: [
+                        ...matrixCriteriaList,
+                        {
+                          topicId: null,
+                          format: 'nhieu_lua_chon',
+                          level: 'biet',
+                          count: 1,
+                          pointCents: 25,
+                        },
+                      ],
+                    })
+                  }
+                  className={btnSecondary}
+                >
+                  + Thêm dòng tiêu chí
+                </button>
+              </div>
+            </div>
+
+            {/* Clear Column Header Row */}
+            <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2.5 pt-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="sm:col-span-4">Chủ đề kiến thức</div>
+              <div className="sm:col-span-3">Dạng thức câu hỏi</div>
+              <div className="sm:col-span-2">Mức độ</div>
+              <div className="sm:col-span-1 text-center">Số câu</div>
+              <div className="sm:col-span-1 text-center">Điểm/câu</div>
+              <div className="sm:col-span-1 text-right">Xóa</div>
             </div>
 
             <div className="space-y-2">
@@ -235,88 +359,106 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
                   key={idx}
                   className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-2.5 rounded-lg border border-slate-800 bg-[#111827] items-center"
                 >
-                  <select
-                    aria-label={`Chủ đề tiêu chí ${idx + 1}`}
-                    className={`${inputCls} sm:col-span-4`}
-                    value={str(crit.topicId)}
-                    onChange={(e) => {
-                      const copy = [...matrixCriteriaList];
-                      copy[idx] = { ...crit, topicId: e.target.value || null };
-                      patch({ criteria: copy });
-                    }}
-                  >
-                    <option value="">Mọi chủ đề thuộc môn</option>
-                    {(catalog?.topics ?? [])
-                      .filter((t) => !str(draft.subjectId) || t.ma_mon === str(draft.subjectId))
-                      .map((t) => (
-                        <option key={t.ma_chu_de} value={t.ma_chu_de}>
-                          {t.ten_chu_de}
-                        </option>
-                      ))}
-                  </select>
+                  <div className="sm:col-span-4">
+                    <span className="sm:hidden text-[11px] text-slate-400 block mb-1">Chủ đề kiến thức</span>
+                    <select
+                      aria-label={`Chủ đề tiêu chí ${idx + 1}`}
+                      className={inputCls}
+                      value={str(crit.topicId)}
+                      onChange={(e) => {
+                        const copy = [...matrixCriteriaList];
+                        copy[idx] = { ...crit, topicId: e.target.value || null };
+                        patch({ criteria: copy });
+                      }}
+                    >
+                      <option value="">Mọi chủ đề thuộc môn</option>
+                      {(catalog?.topics ?? [])
+                        .filter((t) => !str(draft.subjectId) || t.ma_mon === str(draft.subjectId))
+                        .map((t) => (
+                          <option key={t.ma_chu_de} value={t.ma_chu_de}>
+                            {t.ten_chu_de}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
 
-                  <select
-                    aria-label={`Dạng câu tiêu chí ${idx + 1}`}
-                    className={`${inputCls} sm:col-span-3`}
-                    value={str(crit.format) || 'nhieu_lua_chon'}
-                    onChange={(e) => {
-                      const copy = [...matrixCriteriaList];
-                      copy[idx] = { ...crit, format: e.target.value };
-                      patch({ criteria: copy });
-                    }}
-                  >
-                    <option value="nhieu_lua_chon">Phần I · Nhiều lựa chọn</option>
-                    <option value="dung_sai">Phần II · Đúng / Sai</option>
-                    <option value="tra_loi_ngan">Phần III · Trả lời ngắn</option>
-                  </select>
+                  <div className="sm:col-span-3">
+                    <span className="sm:hidden text-[11px] text-slate-400 block mb-1">Dạng thức câu hỏi</span>
+                    <select
+                      aria-label={`Dạng câu tiêu chí ${idx + 1}`}
+                      className={inputCls}
+                      value={str(crit.format) || 'nhieu_lua_chon'}
+                      onChange={(e) => {
+                        const nextFmt = e.target.value;
+                        const defaultPts =
+                          nextFmt === 'dung_sai'
+                            ? 100
+                            : nextFmt === 'tra_loi_ngan'
+                              ? getQd764Preset(str(draft.subjectId)).shortAnswerPointCents
+                              : 25;
+                        const copy = [...matrixCriteriaList];
+                        copy[idx] = { ...crit, format: nextFmt, pointCents: defaultPts };
+                        patch({ criteria: copy });
+                      }}
+                    >
+                      <option value="nhieu_lua_chon">Phần I · Nhiều lựa chọn</option>
+                      <option value="dung_sai">Phần II · Đúng / Sai</option>
+                      <option value="tra_loi_ngan">Phần III · Trả lời ngắn</option>
+                    </select>
+                  </div>
 
-                  <select
-                    aria-label={`Mức độ tiêu chí ${idx + 1}`}
-                    className={`${inputCls} sm:col-span-2`}
-                    value={str(crit.level) || 'biet'}
-                    onChange={(e) => {
-                      const copy = [...matrixCriteriaList];
-                      copy[idx] = { ...crit, level: e.target.value };
-                      patch({ criteria: copy });
-                    }}
-                  >
-                    <option value="biet">Nhận biết</option>
-                    <option value="hieu">Thông hiểu</option>
-                    <option value="van_dung">Vận dụng</option>
-                  </select>
+                  <div className="sm:col-span-2">
+                    <span className="sm:hidden text-[11px] text-slate-400 block mb-1">Mức độ</span>
+                    <select
+                      aria-label={`Mức độ tiêu chí ${idx + 1}`}
+                      className={inputCls}
+                      value={str(crit.level) || 'biet'}
+                      onChange={(e) => {
+                        const copy = [...matrixCriteriaList];
+                        copy[idx] = { ...crit, level: e.target.value };
+                        patch({ criteria: copy });
+                      }}
+                    >
+                      <option value="biet">Nhận biết</option>
+                      <option value="hieu">Thông hiểu</option>
+                      <option value="van_dung">Vận dụng</option>
+                    </select>
+                  </div>
 
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    aria-label={`Số câu tiêu chí ${idx + 1}`}
-                    title="Số lượng câu hỏi"
-                    className={`${inputCls} sm:col-span-1`}
-                    value={Number(crit.count ?? 1)}
-                    onChange={(e) => {
-                      const copy = [...matrixCriteriaList];
-                      copy[idx] = { ...crit, count: Number(e.target.value) || 0 };
-                      patch({ criteria: copy });
-                    }}
-                  />
+                  <div className="sm:col-span-1">
+                    <span className="sm:hidden text-[11px] text-slate-400 block mb-1">Số câu</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      aria-label={`Số câu tiêu chí ${idx + 1}`}
+                      title="Số lượng câu hỏi"
+                      className={`${inputCls} text-center`}
+                      value={Number(crit.count ?? 1)}
+                      onChange={(e) => {
+                        const copy = [...matrixCriteriaList];
+                        copy[idx] = { ...crit, count: Math.max(1, Math.min(100, Number(e.target.value) || 1)) };
+                        patch({ criteria: copy });
+                      }}
+                    />
+                  </div>
 
-                  <input
-                    type="number"
-                    step="0.05"
-                    min={0.05}
-                    aria-label={`Điểm mỗi câu tiêu chí ${idx + 1}`}
-                    title="Điểm cho mỗi câu (ví dụ 0.25)"
-                    className={`${inputCls} sm:col-span-1`}
-                    value={((Number(crit.pointCents) || 25) / 100).toString()}
-                    onChange={(e) => {
-                      const copy = [...matrixCriteriaList];
-                      copy[idx] = {
-                        ...crit,
-                        pointCents: Math.max(1, Math.round((Number(e.target.value) || 0.25) * 100)),
-                      };
-                      patch({ criteria: copy });
-                    }}
-                  />
+                  <div className="sm:col-span-1">
+                    <span className="sm:hidden text-[11px] text-slate-400 block mb-1">Điểm/câu (VD: 0,25)</span>
+                    <DecimalScoreInput
+                      ariaLabel={`Điểm mỗi câu tiêu chí ${idx + 1}`}
+                      valueCents={Number(crit.pointCents) || 25}
+                      minCents={1}
+                      maxCents={9999}
+                      placeholder="0,25"
+                      className={`${inputCls} text-center`}
+                      onCommitCents={(cents) => {
+                        const copy = [...matrixCriteriaList];
+                        copy[idx] = { ...crit, pointCents: cents };
+                        patch({ criteria: copy });
+                      }}
+                    />
+                  </div>
 
                   <div className="sm:col-span-1 flex justify-end">
                     <button
@@ -340,7 +482,7 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
 
       {mode === 'rag' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
-          <label className="grid gap-1.5">
+          <label className="grid gap-1.5 sm:col-span-2">
             <span className="text-xs font-semibold text-slate-300">Tên tài liệu tri thức *</span>
             <input
               type="text"
@@ -348,23 +490,6 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
               placeholder="Ví dụ: SGK Toán 12 Tập 1 — Kết nối tri thức"
               value={str(draft.title)}
               onChange={(e) => patch({ title: e.target.value })}
-            />
-          </label>
-
-          <label className="grid gap-1.5">
-            <span className="text-xs font-semibold text-slate-300">Mã định danh tài liệu (tùy chọn)</span>
-            <input
-              type="text"
-              className={inputCls}
-              placeholder="Tự động sinh nếu để trống"
-              value={str(draft.id)}
-              onChange={(e) => {
-                const v = e.target.value;
-                const next = { ...draft };
-                if (v.trim()) next.id = v;
-                else delete next.id;
-                onChange(next);
-              }}
             />
           </label>
 
@@ -421,7 +546,7 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
 
           <label className="grid gap-1.5 sm:col-span-2">
             <span className="text-xs font-semibold text-slate-300">
-              Nội dung văn bản nguồn phục vụ cắt đoạn &amp; lập chỉ mục Vector
+              Nội dung kiến thức nguồn phục vụ AI tra cứu và sinh câu hỏi
             </span>
             <textarea
               rows={5}
@@ -434,48 +559,37 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
         </div>
       )}
 
-      {/* Collapsible Raw JSON Drawer */}
-      <div className="pt-2 border-t border-slate-800 space-y-2">
+      {/* Primary Actions */}
+      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-800/80">
         <button
           type="button"
-          onClick={toggleRawJson}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-emerald-300 cursor-pointer"
+          className={btnPrimary}
+          disabled={busy || (mode === 'matrices' && !isMockScoreValid)}
+          onClick={onSave}
         >
-          {showRawJson ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-          <Code2 className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Trình xem / chỉnh sửa JSON nâng cao</span>
+          {selectedId ? 'Lưu thay đổi' : 'Tạo mới'}
         </button>
 
-        {showRawJson && (
-          <div className="space-y-2">
-            <textarea
-              rows={6}
-              className={`${inputCls} block font-mono text-xs`}
-              value={rawJsonText}
-              spellCheck={false}
-              onChange={(e) => {
-                setRawJsonText(e.target.value);
-                setRawJsonError('');
-              }}
-            />
-            {rawJsonError && <p className="text-xs text-rose-300">{rawJsonError}</p>}
-            <div className="flex items-center gap-2">
-              <button type="button" className={btnSecondary} onClick={applyRawJson}>
-                Áp dụng JSON vào biểu mẫu
-              </button>
-              <button type="button" className={btnSecondary} onClick={() => setShowRawJson(false)}>
-                Hủy chỉnh JSON
-              </button>
-            </div>
-          </div>
+        {mode === 'matrices' && selectedId && onToggleMatrixStatus && (
+          <button
+            type="button"
+            className={`${btnSecondary} inline-flex items-center gap-1.5`}
+            disabled={busy}
+            onClick={onToggleMatrixStatus}
+          >
+            {matrixStatus === 'active' ? (
+              <>
+                <Archive className="w-3.5 h-3.5 text-amber-300" />
+                <span>Lưu trữ ma trận</span>
+              </>
+            ) : (
+              <>
+                <RotateCcw className="w-3.5 h-3.5 text-emerald-300" />
+                <span>Khôi phục hoạt động</span>
+              </>
+            )}
+          </button>
         )}
-      </div>
-
-      {/* Primary Actions */}
-      <div className="flex flex-wrap items-center gap-2 pt-1">
-        <button type="button" className={btnPrimary} disabled={busy} onClick={onSave}>
-          Lưu trên máy chủ
-        </button>
 
         {mode === 'rag' &&
           selectedId &&
@@ -487,21 +601,38 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
               disabled={busy}
               onClick={() => onRagAction(action)}
             >
-              {['Duyệt', 'Trả về nháp', 'Thu hồi', 'Lưu trữ', 'Lập chỉ mục lại'][i]}
+              {['Phê duyệt tài liệu', 'Trả về nháp', 'Thu hồi', 'Lưu trữ', 'Lập chỉ mục lại'][i]}
             </button>
           ))}
+
+        {mode === 'rag' &&
+          selectedId &&
+          str(draft.status) === 'approved' &&
+          onOpenAiGenerateFromDoc && (
+            <button
+              type="button"
+              className="rounded-lg bg-cyan-600 hover:bg-cyan-500 px-3.5 py-2 text-xs sm:text-sm font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => onOpenAiGenerateFromDoc(selectedId)}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Sinh câu hỏi AI từ tài liệu này</span>
+            </button>
+          )}
       </div>
 
       {/* Strict Matrix Generation */}
-      {mode === 'matrices' && selectedId && (
+      {mode === 'matrices' && selectedId && matrixStatus === 'active' && (
         <div className="p-4 rounded-xl bg-[#0b1120] border border-emerald-500/30 space-y-2.5">
           <div className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Sinh đề thi nháp nghiêm ngặt từ khuôn mẫu đã lưu (Idempotent Strict Assembly)</span>
+            <span>Sinh đề thi nháp từ ma trận này</span>
           </div>
+          <p className="text-xs text-slate-400">
+            Hệ thống sẽ bốc ngẫu nhiên câu hỏi đã xuất bản khớp đúng từng tiêu chí và gói truy cập, sau đó tạo Đề nháp để giáo viên kiểm tra trước khi xuất bản.
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             <input
-              className={`${inputCls} flex-1 min-w-[200px]`}
+              className={`${inputCls} flex-1 min-w-[220px]`}
               aria-label="Tên đề sinh"
               placeholder="Nhập tiêu đề đề thi cần sinh..."
               value={generateTitle}
@@ -531,10 +662,7 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
               disabled={busy || !generateTitle.trim()}
               onClick={onGenerate}
             >
-              Sinh đề nháp nghiêm ngặt / thử lại
-            </button>
-            <button type="button" className={btnSecondary} disabled={busy} onClick={onResetToken}>
-              Bắt đầu lượt sinh mới
+              Sinh đề nháp
             </button>
           </div>
         </div>

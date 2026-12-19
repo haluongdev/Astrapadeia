@@ -61,9 +61,9 @@ final class QtndDomainTest extends TestCaseHelper
         $this->api('PUT',"$base/questions/$qid",$row+['expectedVersion'=>9,'status'=>'published'],status:409);
         $this->api('PUT',"$base/questions/$qid",$row+['expectedVersion'=>1,'status'=>'published']);
         $other=$this->api('POST',"$base/questions",array_replace($row,['content'=>'Second question G5','topicId'=>'TOAN_NT','status'=>'published']))['item'];
-        $criteria=[['topicId'=>null,'format'=>'nhieu_lua_chon','level'=>'biet','count'=>1,'pointCents'=>25],
-            ['topicId'=>'TOAN_KSHS','format'=>'nhieu_lua_chon','level'=>'biet','count'=>1,'pointCents'=>75]];
-        $m=['title'=>'Fixture matrix','subjectId'=>'TOAN','duration'=>30,'examType'=>'thi_thu','passCents'=>50,'status'=>'active','criteria'=>$criteria];
+        $criteria=[['topicId'=>null,'format'=>'nhieu_lua_chon','level'=>'biet','count'=>1,'pointCents'=>250],
+            ['topicId'=>'TOAN_KSHS','format'=>'nhieu_lua_chon','level'=>'biet','count'=>1,'pointCents'=>750]];
+        $m=['title'=>'Fixture matrix','subjectId'=>'TOAN','duration'=>30,'examType'=>'thi_thu','passCents'=>500,'status'=>'active','criteria'=>$criteria];
         $mid=$this->api('POST',"$base/matrices",$m)['item']['ma_khuon'];
         $path="$base/matrices/$mid/generate";
         $req=['title'=>'Strict fixture','requestId'=>(string)Str::uuid(),'expectedVersion'=>1];
@@ -72,11 +72,13 @@ final class QtndDomainTest extends TestCaseHelper
         $exam=$out['examId'];
         $items=$db->table('cau_hoi_trong_de')->where('ma_de',$exam)->orderBy('thu_tu')->get();
         self::assertSame([$qid,$other['ma_cau_hoi']],$items->pluck('ma_cau_hoi')->all());
-        self::assertSame(['0.75','0.25'],$items->pluck('diem_toi_da')->all());
+        self::assertSame(['7.50','2.50'],$items->pluck('diem_toi_da')->all());
         self::assertTrue($this->api('POST',$path,$req)['replayed']);
         $this->api('PUT',"$base/questions/$qid",$row+['expectedVersion'=>2,'status'=>'published'],status:409);
         $before=$db->table('de_thi')->where('ma_de',$exam)->value('quy_tac_cham_diem');
+        $m['criteria'][0]['pointCents']=200;
         $m['criteria'][1]['count']=2;
+        $m['criteria'][1]['pointCents']=400;
         $this->api('PUT',"$base/matrices/$mid",$m+['expectedVersion'=>1]);
         $short=$this->api('POST',$path,array_replace($req,['requestId'=>(string)Str::uuid(),'expectedVersion'=>2]),status:409);
         self::assertSame('MATRIX_SHORTAGE',$short['code']);

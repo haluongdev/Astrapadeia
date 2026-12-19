@@ -33,3 +33,39 @@ def test_quiz_three_formats_schema():
         "DOC_1", "van_dung"
     )
     assert sa["dinh_dang_cau"] == "tra_loi_ngan" and sa["dap_an_dung"] == {"gia_tri": "6"} and sa["da_duyet"] is False
+
+
+def test_real_model_call_exists_and_strict_tf_parsing():
+    from app.quiz.quiz_generator import _real_model_call
+    from app.quiz.quiz_prompt_builder import _extract_concepts_from_text
+
+    assert callable(_real_model_call)
+
+    # String "false" must parse to False (not Python truthy True)
+    tf_str = _normalize_true_false(
+        {
+            "noi_dung": "Xét hàm số bậc ba",
+            "menh_de": ["Mệnh đề 1", "Mệnh đề 2", "Mệnh đề 3", "Mệnh đề 4"],
+            "dap_an_menh_de": {"a": "true", "b": "false", "c": "đúng", "d": "sai"},
+        },
+        "DOC_1",
+        "hieu",
+    )
+    assert tf_str is not None
+    assert tf_str["dap_an_dung"]["menh_de"] == {"a": True, "b": False, "c": True, "d": False}
+
+    # Missing answer key must be rejected instead of fabricating alternating True/False
+    tf_missing = _normalize_true_false(
+        {
+            "noi_dung": "Thiếu đáp án d",
+            "menh_de": ["Mệnh đề 1", "Mệnh đề 2", "Mệnh đề 3", "Mệnh đề 4"],
+            "dap_an_menh_de": {"a": True, "b": False, "c": True},
+        },
+        "DOC_1",
+        "hieu",
+    )
+    assert tf_missing is None
+
+    # Vietnamese diacritics preserved in concept extraction
+    concepts = _extract_concepts_from_text("Đạo hàm hàm số đồng biến nghịch biến đạo hàm hàm số")
+    assert any("đạo hàm" in c or "đồng biến" in c for c in concepts)

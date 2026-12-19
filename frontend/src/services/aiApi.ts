@@ -75,6 +75,10 @@ export interface ServerRagDocument {
 
 export interface AIDraftQuestion {
   ma_cau_hoi: string;
+  ma_ngan_hang?: string | null;
+  ten_ngan_hang?: string | null;
+  bank_trang_thai?: string | null;
+  bank_muc_truy_cap?: 'public' | 'free' | 'vip' | null;
   ma_chu_de: string;
   ten_chu_de?: string;
   ma_mon?: string;
@@ -84,10 +88,39 @@ export interface AIDraftQuestion {
   du_lieu_cau_hoi: Record<string, any>;
   dap_an_dung: Record<string, any>;
   loi_giai: string;
+  sai_so_cho_phep?: number | null;
+  muc_truy_cap?: 'public' | 'free' | 'vip';
+  phien_ban?: number;
   da_duyet: boolean;
   trang_thai: string;
+  sinh_boi_ai?: boolean;
+  nguon_tai_lieu?: string | null;
+  ten_tai_lieu?: string | null;
   nguon_chunk?: string | null;
   ma_tai_lieu?: string | null;
+  created_at?: string;
+}
+
+export interface QuickMatrixAvailabilityResponse {
+  subjectId: string;
+  tier: 'public' | 'free' | 'vip';
+  preset: {
+    duration: number;
+    mcqCount: number;
+    trueFalseCount: number;
+    shortAnswerCount: number;
+    shortAnswerPoints: number;
+  };
+  available: {
+    byFormat: Record<
+      'nhieu_lua_chon' | 'dung_sai' | 'tra_loi_ngan',
+      { total: number; biet: number; hieu: number; van_dung: number }
+    >;
+    phan_I: number;
+    phan_II: number;
+    phan_III: number;
+    total: number;
+  };
 }
 
 const ai = createScopedClient('/api/ai');
@@ -138,7 +171,7 @@ export const aiApi = {
       {}
     ),
 
-  // QTND AI Draft Question Generation, Approval & Exam Matrix Assembly
+  // QTND AI Draft Question Generation, Approval & Quick QĐ 764 Exam Assembly
   generateDraftQuestions: (body: {
     ma_tai_lieu: string;
     so_cau: number;
@@ -146,6 +179,8 @@ export const aiApi = {
     muc_do?: 'biet' | 'hieu' | 'van_dung';
     ma_chu_de?: string;
     ma_mon?: string;
+    bankId?: string;
+    tier?: 'public' | 'free' | 'vip';
   }) =>
     ai.post<{
       questions: AIDraftQuestion[];
@@ -155,15 +190,38 @@ export const aiApi = {
       requiresApproval: boolean;
     }>('/quiz/generate', body),
   listDraftQuestions: () => ai.get<{ items: AIDraftQuestion[] }>('/quiz/drafts'),
-  approveDraftQuestion: (questionId: string) =>
-    ai.post<{ question: AIDraftQuestion }>(`/quiz/drafts/${encodeURIComponent(questionId)}/approve`, {}),
+  updateDraftQuestion: (
+    questionId: string,
+    body: {
+      bankId?: string | null;
+      topicId: string;
+      content: string;
+      format: 'nhieu_lua_chon' | 'dung_sai' | 'tra_loi_ngan';
+      level: 'biet' | 'hieu' | 'van_dung';
+      options?: string[];
+      answer: number | boolean[] | string;
+      unit?: string;
+      tolerance?: number | null;
+      explanation: string;
+      tier: 'public' | 'free' | 'vip';
+    },
+  ) => ai.put<{ question: AIDraftQuestion }>(`/quiz/drafts/${encodeURIComponent(questionId)}`, body),
+  approveDraftQuestion: (
+    questionId: string,
+    body?: { bankId?: string | null; topicId?: string; tier?: 'public' | 'free' | 'vip' },
+  ) => ai.post<{ question: AIDraftQuestion }>(`/quiz/drafts/${encodeURIComponent(questionId)}/approve`, body ?? {}),
   rejectDraftQuestion: (questionId: string) =>
     ai.delete<{ ok: boolean }>(`/quiz/drafts/${encodeURIComponent(questionId)}`),
+  getExamAvailability: (subjectId: string, tier: 'public' | 'free' | 'vip') =>
+    ai.get<QuickMatrixAvailabilityResponse>(
+      `/exam/availability?subjectId=${encodeURIComponent(subjectId)}&tier=${encodeURIComponent(tier)}`,
+    ),
   generateExamMatrix: (body: {
     subjectId: string;
     title: string;
     loai_de?: 'kiem_tra_dau_vao' | 'luyen_de' | 'thi_thu' | 'chuyen_de';
     thoi_gian_phut?: number;
+    tier?: 'public' | 'free' | 'vip';
     mcqCount?: number;
     trueFalseCount?: number;
     shortAnswerCount?: number;
@@ -175,11 +233,14 @@ export const aiApi = {
         tieu_de: string;
         loai_de: string;
         thoi_gian_phut: number;
+        thang_diem?: string | number;
+        muc_truy_cap?: 'public' | 'free' | 'vip';
         trang_thai: string;
         questionCount: number;
       };
       requestedTotal: number;
       matchedTotal: number;
+      tier?: 'public' | 'free' | 'vip';
       requiresApproval: boolean;
     }>('/exam/generate-matrix', body),
 

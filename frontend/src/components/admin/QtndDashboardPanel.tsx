@@ -71,8 +71,8 @@ export const QtndDashboardPanel: React.FC = () => {
         if (lesRes.status === 'fulfilled') setRecentLessons(lesRes.value.items);
         if (bankRes.status === 'fulfilled') setBankCount(bankRes.value.items.length);
         if (qRes.status === 'fulfilled') {
-          setQuestionCount(qRes.value.items.length);
-          setQuestionHasMore(Boolean(qRes.value.hasMore));
+          setQuestionCount(qRes.value.total ?? qRes.value.items.length);
+          setQuestionHasMore(qRes.value.total === undefined && Boolean(qRes.value.hasMore));
         }
         if (draftRes.status === 'fulfilled' && Array.isArray(draftRes.value.items)) {
           setDraftQuestions(draftRes.value.items);
@@ -478,7 +478,7 @@ export const QtndDashboardPanel: React.FC = () => {
             </span>
             <span className="inline-flex items-center gap-1 text-slate-500 shrink-0">
               <ClipboardCheck className="w-3.5 h-3.5" />
-              RBAC Audit Enabled
+              Lưu nhật ký biên tập
             </span>
           </div>
         </section>

@@ -49,12 +49,35 @@ def _extract_json_array(raw: str) -> List[Dict[str, Any]]:
         return []
 
 
+MUC_DO_TO_BLOOM = {
+    "biet": "remember",
+    "hieu": "understand",
+    "van_dung": "apply",
+}
+
+
+def _parse_strict_bool(value: Any) -> Optional[bool]:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        norm = value.strip().lower()
+        if norm in ("true", "1", "yes", "đúng", "dung", "đ", "d"):
+            return True
+        if norm in ("false", "0", "no", "sai", "s"):
+            return False
+    return None
+
+
 def _normalize_mcq(item: Dict[str, Any], ma_tai_lieu: str, default_level: str) -> Optional[Dict[str, Any]]:
     noi_dung = str(item.get("noi_dung") or "").strip()
     opts = item.get("phuong_an") or []
     if not noi_dung or not isinstance(opts, list) or len(opts) < 4:
         return None
     phuong_an = [str(x).strip() for x in opts[:4]]
+    if any(not o for o in phuong_an) or len({o.lower() for o in phuong_an}) < 4:
+        return None
     ans_letter = str(item.get("dap_an") or "A").strip().upper()[:1]
     idx = LETTERS.index(ans_letter) if ans_letter in LETTERS else 0
     md = str(item.get("muc_do") or default_level).strip().lower()
@@ -77,17 +100,22 @@ def _normalize_true_false(item: Dict[str, Any], ma_tai_lieu: str, default_level:
     noi_dung = str(item.get("noi_dung") or "").strip()
     raw_stmts = item.get("menh_de") or []
     raw_ans = item.get("dap_an_menh_de") or {}
-    if not noi_dung or not isinstance(raw_stmts, list) or len(raw_stmts) < 4:
+    if not noi_dung or not isinstance(raw_stmts, list) or len(raw_stmts) < 4 or not isinstance(raw_ans, dict):
         return None
     menh_de = []
     ans_map = {}
+    seen_texts = set()
     for i, key in enumerate(["a", "b", "c", "d"]):
         st = raw_stmts[i]
         text = str(st.get("text") if isinstance(st, dict) else st).strip()
-        if not text:
+        if not text or text.lower() in seen_texts:
+            return None
+        seen_texts.add(text.lower())
+        parsed = _parse_strict_bool(raw_ans.get(key))
+        if parsed is None:
             return None
         menh_de.append({"id": key, "text": text})
-        ans_map[key] = bool(raw_ans.get(key, i % 2 == 0))
+        ans_map[key] = parsed
     md = str(item.get("muc_do") or default_level).strip().lower()
     if md not in ("biet", "hieu", "van_dung"):
         md = default_level
@@ -132,7 +160,19 @@ def _generate_vietnamese_thpt(chunks: List[Dict], req: FromDocRequest) -> List[D
     level_desc = ", ".join(f"{lv} ({MUC_DO_LABELS.get(lv, lv)})" for lv in levels)
     topic_hint = req.ten_chu_de or chunks[0].get("ten_tai_lieu", "Kiến thức THPT")
 
-    if req.dinh_dang_cau == "dung_sai":
+    if req.dinh_dang_cau == "nhieu_lua_chon":
+        format_spec = """Dạng câu hỏi: "nhieu_lua_chon" (Phần I QĐ 764: 4 phương án A, B, C, D không trùng nhau, chọn 1 đáp án đúng).
+Schema JSON mỗi phần tử:
+{
+  "dinh_dang_cau": "nhieu_lua_chon",
+  "muc_do": "biet|hieu|van_dung",
+  "noi_dung": "Đề bài tiếng Việt...",
+  "phuong_an": ["Phương án A", "Phương án B", "Phương án C", "Phương án D"],
+  "dap_an": "A|B|C|D",
+  "loi_giai": "Giải thích chi tiết...",
+  "nguon_chunk": "<ma_tai_lieu>#<so_doan>"
+}"""
+    elif req.dinh_dang_cau == "dung_sai":
         format_spec = """Dạng câu hỏi: "dung_sai" (Phần II QĐ 764: mỗi câu có 4 mệnh đề a, b, c, d đúng hoặc sai).
 Schema JSON mỗi phần tử:
 {
@@ -205,23 +245,27 @@ def quiz_from_document(r: FromDocRequest):
         out = _generate_vietnamese_thpt(chunks, r)
         return {"cau_hoi": out, "yeu_cau": r.so_cau, "sinh_duoc": len(out)}
 
+    requested_levels = [lv for lv in (r.muc_do or []) if lv in MUC_DO_TO_BLOOM]
+    bloom_cycle = [MUC_DO_TO_BLOOM[lv] for lv in requested_levels] if requested_levels else ["remember", "understand", "apply"]
+
     inputs = [
         QuizChunkInput(
             chunk_id=f"{r.ma_tai_lieu}#{c['thu_tu_doan']}",
             chunk_text=c["text"],
+            bloom_level=bloom_cycle[idx % len(bloom_cycle)],
             concepts=r.khai_niem or ([r.ten_chu_de] if r.ten_chu_de else [chunks[0]["ten_tai_lieu"]]),
         )
-        for c in chunks
+        for idx, c in enumerate(chunks)
     ]
     res = generate_quiz(QuizGeneratePayload(chunks=inputs, number_of_questions=r.so_cau, mcqs_per_chunk=2))
     out = []
     for m in res.mcqs:
         md = BLOOM_TO_MUC_DO.get(m.bloom_level.lower(), "hieu")
-        if r.muc_do and md not in r.muc_do:
+        if requested_levels and md not in requested_levels:
             continue
-        opts = [o.text for o in m.options[:4]]
-        while len(opts) < 4:
-            opts.append("Không có đáp án phù hợp")
+        opts = [o.text.strip() for o in m.options[:4] if o.text and o.text.strip()]
+        if len(opts) < 4 or len({o.lower() for o in opts}) < 4:
+            continue
         ans_letter = (m.correct_option or "A").strip().upper()[:1]
         idx = LETTERS.index(ans_letter) if ans_letter in LETTERS else 0
         out.append({
@@ -235,4 +279,6 @@ def quiz_from_document(r: FromDocRequest):
             "ma_tai_lieu": r.ma_tai_lieu,
             "da_duyet": False,   # bắt buộc: AI không được tự xuất bản
         })
+    if not out:
+        out = _generate_vietnamese_thpt(chunks, r)
     return {"cau_hoi": out, "yeu_cau": r.so_cau, "sinh_duoc": len(out)}

@@ -6,10 +6,13 @@ namespace Scholyx\Modules\AI\Services;
 
 use PDO;
 use Scholyx\Modules\AI\Repositories\AIRepository;
+use Scholyx\Modules\Cms\Services\QuestionBankService;
 use Scholyx\Modules\Course\Validators\CourseValidator;
+use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Config\Env;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
+use Scholyx\Shared\Exceptions\AppError;
 use Scholyx\Shared\Exceptions\BadRequestException;
 use Scholyx\Shared\Exceptions\ForbiddenException;
 use Scholyx\Shared\Exceptions\NotFoundException;
@@ -36,7 +39,7 @@ final class AIService
         $envGeminiKey = trim((string)(Env::get('GEMINI_API_KEY', '') ?? ''));
         $envOpenAiKey = trim((string)(Env::get('OPENAI_API_KEY', '') ?? ''));
         $envGenericKey = trim((string)(Env::get('LLM_API_KEY', '') ?? ''));
-        $envGeminiModel = trim((string)(Env::get('GEMINI_MODEL', 'gemini-3.5-flash-lite') ?? 'gemini-3.5-flash-lite'));
+        $envGeminiModel = trim((string)(Env::get('GEMINI_MODEL', 'gemini-2.5-flash') ?? 'gemini-2.5-flash'));
         $envOpenAiModel = trim((string)(Env::get('OPENAI_MODEL', 'gpt-4o-mini') ?? 'gpt-4o-mini'));
         $envOpenAiUrl = trim((string)(Env::get('OPENAI_BASE_URL', 'https://api.openai.com/v1/chat/completions') ?? 'https://api.openai.com/v1/chat/completions'));
 
@@ -82,7 +85,7 @@ final class AIService
             return [
                 'provider' => 'gemini',
                 'apiKey' => $geminiKey,
-                'model' => $envGeminiModel ?: 'gemini-4-hydrogen',
+                'model' => $envGeminiModel ?: 'gemini-2.5-flash',
                 'baseUrl' => '',
                 'source' => 'env',
             ];
@@ -91,7 +94,7 @@ final class AIService
         return [
             'provider' => $envProvider ?: 'gemini',
             'apiKey' => '',
-            'model' => $envGeminiModel ?: 'gemini-4-hydrogen',
+            'model' => $envGeminiModel ?: 'gemini-2.5-flash',
             'baseUrl' => $envOpenAiUrl,
             'source' => 'none',
         ];
@@ -781,6 +784,46 @@ final class AIService
     // -------------------------------------------------------------------------
 
     /**
+     * Trả về cấu trúc đề chuẩn theo Quyết định 764/QĐ-BGDĐT cho từng môn học.
+     *
+     * @return array{duration: int, mcqCount: int, trueFalseCount: int, shortAnswerCount: int, shortAnswerPoints: float}
+     */
+    public static function qd764PresetForSubject(string $subjectId): array
+    {
+        return match ($subjectId) {
+            'TOAN' => [
+                'duration' => 90,
+                'mcqCount' => 12,
+                'trueFalseCount' => 4,
+                'shortAnswerCount' => 6,
+                'shortAnswerPoints' => 0.5,
+            ],
+            'TIENG_ANH' => [
+                'duration' => 50,
+                'mcqCount' => 40,
+                'trueFalseCount' => 0,
+                'shortAnswerCount' => 0,
+                'shortAnswerPoints' => 0.25,
+            ],
+            'LICH_SU' => [
+                'duration' => 50,
+                'mcqCount' => 24,
+                'trueFalseCount' => 4,
+                'shortAnswerCount' => 0,
+                'shortAnswerPoints' => 0.25,
+            ],
+            default => [
+                // VAT_LI, HOA_HOC, SINH_HOC, DIA_LI, KTPL, ...
+                'duration' => 50,
+                'mcqCount' => 18,
+                'trueFalseCount' => 4,
+                'shortAnswerCount' => 6,
+                'shortAnswerPoints' => 0.25,
+            ],
+        };
+    }
+
+    /**
      * @param array<string, mixed> $body
      * @return array<string, mixed>
      */
@@ -788,7 +831,7 @@ final class AIService
     {
         $docId = trim((string)($body['ma_tai_lieu'] ?? $body['documentId'] ?? ''));
         if ($docId === '') {
-            throw new BadRequestException('Vui lòng chọn tài liệu nguồn (ma_tai_lieu) để sinh câu hỏi');
+            throw new BadRequestException('Vui lòng chọn tài liệu nguồn đã duyệt để sinh câu hỏi.');
         }
 
         $count = max(1, min(20, (int)($body['so_cau'] ?? $body['count'] ?? 5)));
@@ -807,11 +850,21 @@ final class AIService
             ));
         }
 
+        $requestedTier = strtolower(trim((string)($body['tier'] ?? $body['muc_truy_cap'] ?? 'free')));
+        if (!in_array($requestedTier, ['public', 'free', 'vip'], true)) {
+            throw new BadRequestException('Gói truy cập câu hỏi phải thuộc một trong các giá trị: public, free, vip.');
+        }
+
         $pdo = DatabaseConnection::getInstance();
         $repo = new AIRepository($pdo);
         $doc = $repo->findRagDocument($docId);
         if (!$doc) {
-            throw new NotFoundException('Không tìm thấy tài liệu tri thức nguồn');
+            throw new NotFoundException('Không tìm thấy tài liệu tri thức nguồn.');
+        }
+        if ((string)($doc['trang_thai'] ?? '') !== 'approved' || empty($doc['da_duyet'])) {
+            throw new BadRequestException(
+                'Chỉ được phép sinh câu hỏi AI từ tài liệu tri thức đã được phê duyệt (approved). Tài liệu hiện tại chưa được duyệt hoặc đã thu hồi.'
+            );
         }
 
         if ((int)($doc['so_doan'] ?? 0) === 0) {
@@ -819,14 +872,55 @@ final class AIService
             $doc = $repo->findRagDocument($docId) ?? $doc;
         }
 
+        $requestedTopicId = trim((string)($body['topicId'] ?? $body['ma_chu_de'] ?? ''));
+        $requestedSubjectId = trim((string)($body['subjectId'] ?? $body['ma_mon'] ?? ''));
+        $effectiveSubjectId = $requestedSubjectId !== '' ? $requestedSubjectId : ($doc['ma_mon'] ?? null);
+
         $topicId = $repo->resolveDefaultTopicId(
-            isset($body['ma_chu_de']) ? (string)$body['ma_chu_de'] : ($doc['ma_chu_de'] ?? null),
-            isset($body['ma_mon']) ? (string)$body['ma_mon'] : ($doc['ma_mon'] ?? null)
+            $requestedTopicId !== '' ? $requestedTopicId : ($doc['ma_chu_de'] ?? null),
+            $effectiveSubjectId
         );
         if ($topicId === null) {
-            throw new BadRequestException('Hệ thống chưa có chủ đề (chu_de) để gắn câu hỏi');
+            throw new BadRequestException('Hệ thống chưa có chủ đề (chu_de) để gắn câu hỏi.');
         }
-        $bankId = $repo->resolveDefaultQuestionBank($doc['ma_mon'] ?? null);
+        $topic = $repo->findTopicById($topicId);
+        if (!$topic) {
+            throw new BadRequestException('Chủ đề đích không tồn tại.');
+        }
+
+        $requestedBankId = trim((string)($body['bankId'] ?? $body['ma_ngan_hang'] ?? ''));
+        $bankId = null;
+        $finalTier = $requestedTier;
+
+        if ($requestedBankId !== '') {
+            $bank = $repo->findQuestionBankById($requestedBankId);
+            if (!$bank) {
+                throw new BadRequestException('Ngân hàng câu hỏi đích không tồn tại.');
+            }
+            if ((string)$bank['trang_thai'] !== 'active') {
+                throw new BadRequestException('Ngân hàng câu hỏi đích đang lưu trữ (archived); vui lòng chọn ngân hàng đang hoạt động.');
+            }
+            if ($bank['ma_mon'] !== null && (string)$bank['ma_mon'] !== (string)$topic['ma_mon']) {
+                throw new BadRequestException('Ngân hàng câu hỏi đích không cùng môn học với chủ đề đã chọn.');
+            }
+            if ($bank['ma_chu_de'] !== null && (string)$bank['ma_chu_de'] !== $topicId) {
+                throw new BadRequestException('Ngân hàng câu hỏi đích giới hạn theo chủ đề khác với chủ đề đã chọn.');
+            }
+            $bankId = (string)$bank['ma_ngan_hang'];
+            $bankTier = (string)($bank['muc_truy_cap'] ?? 'free');
+            if (QuestionBankService::tierRank($finalTier) < QuestionBankService::tierRank($bankTier)) {
+                $finalTier = $bankTier;
+            }
+        } else {
+            $resolvedBank = $repo->resolveDefaultQuestionBank((string)$topic['ma_mon'], $topicId);
+            if ($resolvedBank !== null) {
+                $bankId = $resolvedBank['ma_ngan_hang'];
+                $bankTier = $resolvedBank['muc_truy_cap'];
+                if (QuestionBankService::tierRank($finalTier) < QuestionBankService::tierRank($bankTier)) {
+                    $finalTier = $bankTier;
+                }
+            }
+        }
 
         $generatedItems = [];
         $engine = 'python_quiz_generator';
@@ -837,8 +931,8 @@ final class AIService
                 'so_cau' => $count,
                 'dinh_dang_cau' => $format,
                 'muc_do' => $levels ?: null,
-                'ma_mon' => $doc['ma_mon'] ?? null,
-                'ten_chu_de' => $body['ten_chu_de'] ?? $doc['ten_tai_lieu'] ?? null,
+                'ma_mon' => $topic['ma_mon'] ?? ($doc['ma_mon'] ?? null),
+                'ten_chu_de' => $body['ten_chu_de'] ?? $topic['ten_chu_de'] ?? $doc['ten_tai_lieu'] ?? null,
             ], 60);
             if ($pyRes !== null && is_array($pyRes['cau_hoi'] ?? null)) {
                 $generatedItems = $pyRes['cau_hoi'];
@@ -848,35 +942,65 @@ final class AIService
         $cfg = self::resolveLlmConfig();
         if (count($generatedItems) === 0 && $cfg['apiKey'] !== '') {
             $engine = 'direct_llm_fallback';
+            $chunksForFallback = $repo->listRagDocumentChunks($docId, 8);
             $generatedItems = $this->generateQuestionsWithLlmFallback(
                 $cfg,
                 $doc,
                 $count,
                 $format,
-                $levels ? $levels[0] : 'hieu'
+                $levels ? $levels[0] : 'hieu',
+                $chunksForFallback
             );
         }
 
         if (count($generatedItems) === 0) {
             throw new BadRequestException(
-                'Không thể sinh câu hỏi tự động: Python AI Service chưa chạy và chưa cấu hình API Key AI (GEMINI_API_KEY / OPENAI_API_KEY).'
+                'Không thể sinh câu hỏi tự động: Dịch vụ AI chưa sẵn sàng hoặc chưa cấu hình khóa API AI hợp lệ.'
+            );
+        }
+
+        $defaultLevel = $levels ? $levels[0] : 'hieu';
+        $normalizedItems = [];
+        foreach ($generatedItems as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $norm = self::normalizeGeneratedDraftItem($item, $docId, $format, $defaultLevel);
+            if ($norm !== null) {
+                $normalizedItems[] = $norm;
+            }
+            if (count($normalizedItems) >= $count) {
+                break;
+            }
+        }
+
+        if (count($normalizedItems) === 0) {
+            throw new BadRequestException(
+                'AI đã phản hồi nhưng dữ liệu câu hỏi không đạt chuẩn cấu trúc QĐ 764; vui lòng thử lại hoặc điều chỉnh tài liệu nguồn.'
             );
         }
 
         $savedDrafts = UnitOfWork::withTransaction(static function (PDO $txPdo) use (
-            $generatedItems,
+            $normalizedItems,
             $topicId,
             $bankId,
-            $actorId
+            $actorId,
+            $docId,
+            $finalTier,
+            $engine
         ): array {
             $txRepo = new AIRepository($txPdo);
             $saved = [];
-            foreach ($generatedItems as $item) {
-                if (!is_array($item) || empty($item['noi_dung'])) {
-                    continue;
-                }
-                $saved[] = $txRepo->insertAiDraftQuestion($item, $topicId, $bankId, $actorId);
+            foreach ($normalizedItems as $item) {
+                $saved[] = $txRepo->insertAiDraftQuestion($item, $topicId, $bankId, $actorId, $docId, $finalTier);
             }
+            (new AuditLogRepository($txPdo))->record($actorId, 'AI_QUIZ_GENERATE', $docId, [
+                'generatedCount' => count($saved),
+                'topicId' => $topicId,
+                'bankId' => $bankId,
+                'tier' => $finalTier,
+                'engine' => $engine,
+            ]);
             return $saved;
         });
 
@@ -899,37 +1023,316 @@ final class AIService
     }
 
     /**
+     * Allows a teacher to edit an AI-generated draft question before approving it.
+     *
+     * @param array<string, mixed> $body
      * @return array<string, mixed>
      */
-    public function approveDraftQuestion(string $questionId): array
+    public function updateDraftQuestion(string $actorId, string $questionId, array $body): array
     {
-        $repo = new AIRepository(DatabaseConnection::getInstance());
-        $approved = $repo->approveDraftQuestion($questionId);
-        if (!$approved) {
-            throw new NotFoundException('Không tìm thấy câu hỏi nháp hợp lệ để phê duyệt');
-        }
-        return ['question' => $approved];
+        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $questionId, $body): array {
+            $repo = new AIRepository($pdo);
+            $existing = $repo->findAiDraftQuestionForUpdate($questionId);
+            if (!$existing) {
+                throw new NotFoundException('Không tìm thấy câu hỏi nháp do AI sinh để chỉnh sửa.');
+            }
+
+            $topicId = trim((string)($body['topicId'] ?? $body['ma_chu_de'] ?? $existing['ma_chu_de']));
+            $topic = $repo->findTopicById($topicId);
+            if (!$topic) {
+                throw new BadRequestException('Chủ đề không tồn tại.');
+            }
+
+            $bankIdRaw = array_key_exists('bankId', $body)
+                ? $body['bankId']
+                : (array_key_exists('ma_ngan_hang', $body) ? $body['ma_ngan_hang'] : $existing['ma_ngan_hang']);
+            $bankId = is_string($bankIdRaw) && trim($bankIdRaw) !== '' ? trim($bankIdRaw) : null;
+
+            $tier = strtolower(trim((string)($body['tier'] ?? $body['muc_truy_cap'] ?? $existing['muc_truy_cap'] ?? 'free')));
+            if (!in_array($tier, ['public', 'free', 'vip'], true)) {
+                throw new BadRequestException('Gói truy cập không hợp lệ (public/free/vip).');
+            }
+
+            if ($bankId !== null) {
+                $bank = $repo->findQuestionBankById($bankId);
+                if (!$bank) {
+                    throw new BadRequestException('Ngân hàng câu hỏi không tồn tại.');
+                }
+                if ((string)$bank['trang_thai'] !== 'active') {
+                    throw new BadRequestException('Không thể gán câu hỏi vào ngân hàng đang lưu trữ.');
+                }
+                if ($bank['ma_mon'] !== null && (string)$bank['ma_mon'] !== (string)$topic['ma_mon']) {
+                    throw new BadRequestException('Ngân hàng câu hỏi không cùng môn học với chủ đề đã chọn.');
+                }
+                if ($bank['ma_chu_de'] !== null && (string)$bank['ma_chu_de'] !== $topicId) {
+                    throw new BadRequestException('Ngân hàng câu hỏi giới hạn cho chủ đề khác.');
+                }
+                $bankTier = (string)($bank['muc_truy_cap'] ?? 'free');
+                if (QuestionBankService::tierRank($tier) < QuestionBankService::tierRank($bankTier)) {
+                    throw new BadRequestException("Gói truy cập câu hỏi ({$tier}) không được thấp hơn gói của ngân hàng ({$bankTier}).");
+                }
+            }
+
+            $format = (string)($body['format'] ?? $body['dinh_dang_cau'] ?? $existing['dinh_dang_cau']);
+            if (!in_array($format, ['nhieu_lua_chon', 'dung_sai', 'tra_loi_ngan'], true)) {
+                throw new BadRequestException('Định dạng câu hỏi không hợp lệ.');
+            }
+            $level = (string)($body['level'] ?? $body['muc_do'] ?? $existing['muc_do']);
+            if (!in_array($level, ['biet', 'hieu', 'van_dung'], true)) {
+                throw new BadRequestException('Mức độ câu hỏi không hợp lệ.');
+            }
+
+            $content = trim((string)($body['content'] ?? $body['noi_dung'] ?? $existing['noi_dung']));
+            if ($content === '') {
+                throw new BadRequestException('Nội dung câu hỏi không được để trống.');
+            }
+            $explanation = trim((string)($body['explanation'] ?? $body['loi_giai'] ?? ($existing['loi_giai'] ?? '')));
+
+            $existingData = DatabaseConnection::decodeJson($existing['du_lieu_cau_hoi'] ?? '{}', []);
+            $existingAns = DatabaseConnection::decodeJson($existing['dap_an_dung'] ?? '{}', []);
+            $duLieu = is_array($body['du_lieu_cau_hoi'] ?? null) ? $body['du_lieu_cau_hoi'] : (is_array($existingData) ? $existingData : []);
+            $dapAn = is_array($body['dap_an_dung'] ?? null) ? $body['dap_an_dung'] : (is_array($existingAns) ? $existingAns : []);
+            $tolerance = array_key_exists('tolerance', $body)
+                ? (is_numeric($body['tolerance']) ? (float)$body['tolerance'] : null)
+                : (array_key_exists('sai_so_cho_phep', $body)
+                    ? (is_numeric($body['sai_so_cho_phep']) ? (float)$body['sai_so_cho_phep'] : null)
+                    : ($existing['sai_so_cho_phep'] !== null ? (float)$existing['sai_so_cho_phep'] : null));
+
+            if ($format === 'nhieu_lua_chon') {
+                $rawOpts = is_array($body['options'] ?? null) ? $body['options'] : ($duLieu['phuong_an'] ?? []);
+                $opts = is_array($rawOpts) ? array_values(array_map(static fn($x) => trim((string)$x), $rawOpts)) : [];
+                $normOpts = array_map(static fn(string $s) => mb_strtolower((string)preg_replace('/\s+/u', ' ', $s), 'UTF-8'), $opts);
+                if (count($opts) !== 4 || in_array('', $opts, true) || count(array_unique($normOpts)) !== 4) {
+                    throw new BadRequestException('Câu Phần I phải có đủ 4 phương án không trống và không trùng nhau.');
+                }
+                $idx = $body['answer'] ?? $dapAn['index'] ?? null;
+                if (!is_numeric($idx) || (int)$idx < 0 || (int)$idx > 3) {
+                    throw new BadRequestException('Đáp án đúng Phần I phải nằm trong khoảng 0..3 (A..D).');
+                }
+                $idxInt = (int)$idx;
+                $letters = ['A', 'B', 'C', 'D'];
+                $duLieu = ['phuong_an' => $opts];
+                $dapAn = ['index' => $idxInt, 'dap_an' => $letters[$idxInt]];
+                $tolerance = null;
+            } elseif ($format === 'dung_sai') {
+                $rawStmts = is_array($body['options'] ?? null) ? $body['options'] : ($duLieu['menh_de'] ?? []);
+                $texts = [];
+                if (is_array($rawStmts)) {
+                    foreach ($rawStmts as $st) {
+                        $texts[] = trim((string)(is_array($st) ? ($st['text'] ?? '') : $st));
+                    }
+                }
+                $normTexts = array_map(static fn(string $s) => mb_strtolower((string)preg_replace('/\s+/u', ' ', $s), 'UTF-8'), $texts);
+                if (count($texts) !== 4 || in_array('', $texts, true) || count(array_unique($normTexts)) !== 4) {
+                    throw new BadRequestException('Câu Phần II phải có đủ 4 mệnh đề không trống và không trùng nhau.');
+                }
+                $rawAns = is_array($body['answer'] ?? null) ? $body['answer'] : ($dapAn['menh_de'] ?? []);
+                $keys = ['a', 'b', 'c', 'd'];
+                $menhDe = [];
+                $ansMap = [];
+                foreach ($keys as $i => $k) {
+                    $menhDe[] = ['id' => $k, 'text' => $texts[$i]];
+                    $val = array_key_exists($k, $rawAns) ? $rawAns[$k] : ($rawAns[$i] ?? null);
+                    if (!is_bool($val)) {
+                        throw new BadRequestException('Đáp án Phần II phải có đủ 4 giá trị Đúng/Sai (a, b, c, d).');
+                    }
+                    $ansMap[$k] = $val;
+                }
+                $duLieu = ['menh_de' => $menhDe];
+                $dapAn = ['menh_de' => $ansMap];
+                $tolerance = null;
+            } else {
+                $val = trim((string)($body['answer'] ?? $dapAn['gia_tri'] ?? ''));
+                if ($val === '' || mb_strlen($val, 'UTF-8') > 200) {
+                    throw new BadRequestException('Câu Phần III phải có đáp án trả lời ngắn hợp lệ (1..200 ký tự).');
+                }
+                $unit = trim((string)($body['unit'] ?? $body['don_vi'] ?? ($duLieu['don_vi'] ?? '')));
+                $duLieu = $unit !== '' ? ['don_vi' => mb_substr($unit, 0, 80, 'UTF-8')] : [];
+                $dapAn = ['gia_tri' => $val];
+                if ($tolerance !== null && $tolerance < 0) {
+                    throw new BadRequestException('Sai số cho phép phải lớn hơn hoặc bằng 0.');
+                }
+            }
+
+            $updated = $repo->updateAiDraftQuestion($questionId, [
+                'ma_ngan_hang' => $bankId,
+                'ma_chu_de' => $topicId,
+                'noi_dung' => $content,
+                'dinh_dang_cau' => $format,
+                'muc_do' => $level,
+                'du_lieu_cau_hoi' => $duLieu,
+                'dap_an_dung' => $dapAn,
+                'loi_giai' => $explanation,
+                'sai_so_cho_phep' => $tolerance,
+                'muc_truy_cap' => $tier,
+            ]);
+            if (!$updated) {
+                throw new NotFoundException('Không thể cập nhật câu hỏi nháp AI.');
+            }
+
+            (new AuditLogRepository($pdo))->record($actorId, 'AI_DRAFT_UPDATE', $questionId, [
+                'bankId' => $bankId,
+                'topicId' => $topicId,
+                'tier' => $tier,
+            ]);
+
+            return ['question' => $updated];
+        });
+    }
+
+    /**
+     * Approves an AI-generated draft question after full canonical validation via QuestionBankService.
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    public function approveDraftQuestion(string $actorId, string $questionId, array $body = []): array
+    {
+        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $questionId, $body): array {
+            $repo = new AIRepository($pdo);
+            $row = $repo->findAiDraftQuestionForUpdate($questionId);
+            if (!$row) {
+                throw new NotFoundException('Không tìm thấy câu hỏi nháp do AI sinh để phê duyệt.');
+            }
+
+            $targetTopicId = trim((string)($body['topicId'] ?? $body['ma_chu_de'] ?? $row['ma_chu_de']));
+            $topic = $repo->findTopicById($targetTopicId);
+            if (!$topic) {
+                throw new BadRequestException('Chủ đề gắn với câu hỏi không tồn tại.');
+            }
+
+            $targetBankRaw = array_key_exists('bankId', $body)
+                ? $body['bankId']
+                : (array_key_exists('ma_ngan_hang', $body) ? $body['ma_ngan_hang'] : $row['ma_ngan_hang']);
+            $targetBankId = is_string($targetBankRaw) && trim($targetBankRaw) !== '' ? trim($targetBankRaw) : null;
+
+            $targetTier = strtolower(trim((string)($body['tier'] ?? $body['muc_truy_cap'] ?? $row['muc_truy_cap'] ?? 'free')));
+            if (!in_array($targetTier, ['public', 'free', 'vip'], true)) {
+                throw new BadRequestException('Gói truy cập câu hỏi không hợp lệ.');
+            }
+
+            if ($targetBankId !== null) {
+                $bank = $repo->findQuestionBankById($targetBankId);
+                if (!$bank) {
+                    throw new BadRequestException('Ngân hàng câu hỏi đích không tồn tại.');
+                }
+                if ((string)$bank['trang_thai'] !== 'active') {
+                    throw new BadRequestException('Ngân hàng câu hỏi đích đang lưu trữ; vui lòng chọn ngân hàng đang hoạt động trước khi phê duyệt.');
+                }
+                if ($bank['ma_mon'] !== null && (string)$bank['ma_mon'] !== (string)$topic['ma_mon']) {
+                    throw new BadRequestException('Ngân hàng câu hỏi đích không cùng môn học với chủ đề.');
+                }
+                if ($bank['ma_chu_de'] !== null && (string)$bank['ma_chu_de'] !== $targetTopicId) {
+                    throw new BadRequestException('Ngân hàng câu hỏi đích không khớp phạm vi chủ đề.');
+                }
+                $bankTier = (string)($bank['muc_truy_cap'] ?? 'free');
+                if (QuestionBankService::tierRank($targetTier) < QuestionBankService::tierRank($bankTier)) {
+                    throw new BadRequestException("Gói truy cập câu hỏi ({$targetTier}) thấp hơn gói ngân hàng ({$bankTier}).");
+                }
+            }
+
+            if (
+                $targetBankId !== ($row['ma_ngan_hang'] !== null ? (string)$row['ma_ngan_hang'] : null)
+                || $targetTopicId !== (string)$row['ma_chu_de']
+                || $targetTier !== (string)($row['muc_truy_cap'] ?? 'free')
+            ) {
+                $upd = $pdo->prepare(
+                    'UPDATE cau_hoi
+                     SET ma_ngan_hang = :bank, ma_chu_de = :topic, muc_truy_cap = :tier, updated_at = NOW()
+                     WHERE ma_cau_hoi = :id'
+                );
+                $upd->execute([
+                    ':bank' => $targetBankId,
+                    ':topic' => $targetTopicId,
+                    ':tier' => $targetTier,
+                    ':id' => $questionId,
+                ]);
+                $row['ma_ngan_hang'] = $targetBankId;
+                $row['ma_chu_de'] = $targetTopicId;
+                $row['muc_truy_cap'] = $targetTier;
+            }
+
+            (new QuestionBankService())->validateRowReadyForPublish((object)$row);
+
+            $approved = $repo->publishAiDraftQuestion($questionId);
+            if (!$approved) {
+                throw new NotFoundException('Không thể phê duyệt câu hỏi nháp AI.');
+            }
+
+            (new AuditLogRepository($pdo))->record($actorId, 'AI_DRAFT_APPROVE', $questionId, [
+                'bankId' => $targetBankId,
+                'topicId' => $targetTopicId,
+                'tier' => $targetTier,
+            ]);
+
+            return ['question' => $approved];
+        });
     }
 
     /**
      * @return array{ok: bool}
      */
-    public function rejectDraftQuestion(string $questionId): array
+    public function rejectDraftQuestion(string $actorId, string $questionId): array
     {
-        $repo = new AIRepository(DatabaseConnection::getInstance());
-        $deleted = $repo->deleteDraftQuestion($questionId);
-        if (!$deleted) {
-            throw new NotFoundException('Không tìm thấy câu hỏi nháp để xóa');
-        }
-        return ['ok' => true];
+        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $questionId): array {
+            $repo = new AIRepository($pdo);
+            $existing = $repo->findAiDraftQuestionForUpdate($questionId);
+            if (!$existing) {
+                throw new NotFoundException('Không tìm thấy câu hỏi nháp do AI sinh để xóa.');
+            }
+            if ($repo->isQuestionReferenced($questionId)) {
+                throw new AppError(
+                    'Câu hỏi đang được tham chiếu trong đề thi hoặc bài làm; không thể xóa.',
+                    409,
+                    'QUESTION_IN_USE'
+                );
+            }
+            $deleted = $repo->deleteDraftQuestion($questionId);
+            if (!$deleted) {
+                throw new NotFoundException('Không tìm thấy câu hỏi nháp do AI sinh để xóa.');
+            }
+            (new AuditLogRepository($pdo))->record($actorId, 'AI_DRAFT_REJECT', $questionId);
+            return ['ok' => true];
+        });
     }
 
     // -------------------------------------------------------------------------
-    // QTND Matrix Exam Assembly (`POST /api/ai/exam/generate-matrix`)
+    // QTND Quick QĐ 764 Exam Assembly & Availability
     // -------------------------------------------------------------------------
 
     /**
-     * Assembles a draft exam (`trang_thai = 'draft'`) from approved questions matching QĐ 764 matrix.
+     * @param array<string, mixed> $query
+     * @return array<string, mixed>
+     */
+    public function getQuickMatrixAvailability(array $query): array
+    {
+        $rawSubject = $query['subjectId'] ?? $query['ma_mon'] ?? 'TOAN';
+        $subjectId = CourseValidator::optionalSubjectId($rawSubject) ?? 'TOAN';
+        $tier = strtolower(trim((string)($query['tier'] ?? $query['muc_truy_cap'] ?? 'free')));
+        if (!in_array($tier, ['public', 'free', 'vip'], true)) {
+            $tier = 'free';
+        }
+        $allowedTiers = match ($tier) {
+            'public' => ['public'],
+            'vip' => ['public', 'free', 'vip'],
+            default => ['public', 'free'],
+        };
+
+        $repo = new AIRepository(DatabaseConnection::getInstance());
+        $available = $repo->countAvailableQuestionsForQuickMatrix($subjectId, $allowedTiers);
+        $preset = self::qd764PresetForSubject($subjectId);
+
+        return [
+            'subjectId' => $subjectId,
+            'tier' => $tier,
+            'preset' => $preset,
+            'available' => $available,
+        ];
+    }
+
+    /**
+     * Assembles a draft exam (`trang_thai = 'draft'`) strictly matching QĐ 764 counts & tier.
+     * Throws 409 MATRIX_SHORTAGE if the question bank does not have enough approved questions.
      *
      * @param array<string, mixed> $body
      * @return array<string, mixed>
@@ -938,15 +1341,50 @@ final class AIService
     {
         $rawSubject = $body['subjectId'] ?? $body['ma_mon'] ?? 'TOAN';
         $subjectId = CourseValidator::optionalSubjectId($rawSubject) ?? 'TOAN';
-        $title = trim((string)($body['title'] ?? $body['tieu_de'] ?? "Đề Thi Thử AI Theo Ma Trận - {$subjectId}"));
+        $preset = self::qd764PresetForSubject($subjectId);
+
+        $title = trim((string)($body['title'] ?? $body['tieu_de'] ?? "Đề Thi Nhanh QĐ 764 - {$subjectId}"));
+        if ($title === '') {
+            $title = "Đề Thi Nhanh QĐ 764 - {$subjectId}";
+        }
         $examType = in_array($body['loai_de'] ?? '', ['kiem_tra_dau_vao', 'luyen_de', 'thi_thu', 'chuyen_de'], true)
             ? (string)$body['loai_de']
             : 'thi_thu';
-        $durationMinutes = max(15, min(180, (int)($body['thoi_gian_phut'] ?? ($subjectId === 'TOAN' ? 90 : 50))));
+        $durationMinutes = max(15, min(180, (int)($body['thoi_gian_phut'] ?? $preset['duration'])));
 
-        $mcqCount = max(0, min(40, (int)($body['mcqCount'] ?? 12)));
-        $tfCount = max(0, min(12, (int)($body['trueFalseCount'] ?? 4)));
-        $saCount = max(0, min(12, (int)($body['shortAnswerCount'] ?? 6)));
+        $tier = strtolower(trim((string)($body['tier'] ?? $body['muc_truy_cap'] ?? 'free')));
+        if (!in_array($tier, ['public', 'free', 'vip'], true)) {
+            throw new BadRequestException('Gói truy cập đề thi không hợp lệ (public/free/vip).');
+        }
+        $allowedTiers = match ($tier) {
+            'public' => ['public'],
+            'vip' => ['public', 'free', 'vip'],
+            default => ['public', 'free'],
+        };
+
+        $mcqCount = array_key_exists('mcqCount', $body)
+            ? max(0, min(40, (int)$body['mcqCount']))
+            : $preset['mcqCount'];
+        $tfCount = array_key_exists('trueFalseCount', $body)
+            ? max(0, min(12, (int)$body['trueFalseCount']))
+            : $preset['trueFalseCount'];
+        $saCount = array_key_exists('shortAnswerCount', $body)
+            ? max(0, min(12, (int)$body['shortAnswerCount']))
+            : $preset['shortAnswerCount'];
+
+        $requestedTotal = $mcqCount + $tfCount + $saCount;
+        if ($requestedTotal <= 0) {
+            throw new BadRequestException('Tổng số câu yêu cầu phải lớn hơn 0.');
+        }
+
+        $saPointCents = $subjectId === 'TOAN' ? 50 : 25;
+        $totalScaleCents = ($mcqCount * 25) + ($tfCount * 100) + ($saCount * $saPointCents);
+        if ($examType === 'thi_thu' && $totalScaleCents !== 1000) {
+            $currentScore = sprintf('%d.%02d', intdiv($totalScaleCents, 100), $totalScaleCents % 100);
+            throw new BadRequestException(
+                "Đề Thi thử chuẩn QĐ 764 phải có tổng điểm đúng bằng 10.00 điểm (cấu trúc đang chọn có tổng {$currentScore} điểm)."
+            );
+        }
 
         return UnitOfWork::withTransaction(static function (PDO $pdo) use (
             $actorId,
@@ -954,25 +1392,30 @@ final class AIService
             $title,
             $examType,
             $durationMinutes,
+            $tier,
+            $allowedTiers,
             $mcqCount,
             $tfCount,
-            $saCount
+            $saCount,
+            $requestedTotal,
+            $totalScaleCents
         ): array {
             $repo = new AIRepository($pdo);
             $picked = [];
             $pickedIds = [];
+            $shortages = [];
 
             $specs = [
-                ['fmt' => 'nhieu_lua_chon', 'count' => $mcqCount],
-                ['fmt' => 'dung_sai', 'count' => $tfCount],
-                ['fmt' => 'tra_loi_ngan', 'count' => $saCount],
+                ['part' => 'phan_I', 'fmt' => 'nhieu_lua_chon', 'count' => $mcqCount],
+                ['part' => 'phan_II', 'fmt' => 'dung_sai', 'count' => $tfCount],
+                ['part' => 'phan_III', 'fmt' => 'tra_loi_ngan', 'count' => $saCount],
             ];
 
             foreach ($specs as $spec) {
                 if ($spec['count'] <= 0) {
                     continue;
                 }
-                // 40% biet, 30% hieu, 30% van_dung distribution, then fill from any level if short
+                $partPicked = [];
                 $bietTarget = (int)round($spec['count'] * 0.4);
                 $hieuTarget = (int)round($spec['count'] * 0.3);
                 $vdTarget = max(0, $spec['count'] - $bietTarget - $hieuTarget);
@@ -981,33 +1424,89 @@ final class AIService
                     if ($n <= 0) {
                         continue;
                     }
-                    $rows = $repo->selectApprovedQuestionsForMatrix($subjectId, $spec['fmt'], $lvl, $n, $pickedIds);
+                    $rows = $repo->selectApprovedQuestionsForMatrix(
+                        $subjectId,
+                        $spec['fmt'],
+                        $lvl,
+                        $n,
+                        $pickedIds,
+                        $allowedTiers
+                    );
                     foreach ($rows as $r) {
-                        $picked[] = $r;
+                        $partPicked[] = $r;
                         $pickedIds[] = (string)$r['ma_cau_hoi'];
                     }
                 }
 
-                $stillNeeded = $spec['count'] - count(array_filter($picked, static fn($x) => $x['dinh_dang_cau'] === $spec['fmt']));
+                $stillNeeded = $spec['count'] - count($partPicked);
                 if ($stillNeeded > 0) {
-                    $more = $repo->selectApprovedQuestionsForMatrix($subjectId, $spec['fmt'], null, $stillNeeded, $pickedIds);
+                    $more = $repo->selectApprovedQuestionsForMatrix(
+                        $subjectId,
+                        $spec['fmt'],
+                        null,
+                        $stillNeeded,
+                        $pickedIds,
+                        $allowedTiers
+                    );
                     foreach ($more as $r) {
-                        $picked[] = $r;
+                        $partPicked[] = $r;
                         $pickedIds[] = (string)$r['ma_cau_hoi'];
                     }
                 }
+
+                if (count($partPicked) < $spec['count']) {
+                    $shortages[] = [
+                        'part' => $spec['part'],
+                        'format' => $spec['fmt'],
+                        'required' => $spec['count'],
+                        'available' => count($partPicked),
+                        'shortBy' => $spec['count'] - count($partPicked),
+                    ];
+                }
+
+                foreach ($partPicked as $r) {
+                    $picked[] = $r;
+                }
             }
 
-            if (count($picked) === 0) {
-                throw new BadRequestException("Ngân hàng chưa có câu hỏi đã duyệt thuộc môn {$subjectId} để ráp đề theo ma trận.");
+            if ($shortages !== []) {
+                throw new AppError(
+                    'Kho câu hỏi hiện không đủ số lượng theo cấu trúc QĐ 764 đã chọn; hệ thống chưa tạo đề.',
+                    409,
+                    'MATRIX_SHORTAGE',
+                    [
+                        'subjectId' => $subjectId,
+                        'tier' => $tier,
+                        'criteria' => $shortages,
+                    ]
+                );
             }
 
-            $exam = $repo->insertMatrixDraftExam($subjectId, $title, $examType, $durationMinutes, $picked, $actorId);
+            $exam = $repo->insertMatrixDraftExam(
+                $subjectId,
+                $title,
+                $examType,
+                $durationMinutes,
+                $picked,
+                $actorId,
+                $tier,
+                $totalScaleCents
+            );
+
+            (new AuditLogRepository($pdo))->record($actorId, 'CMS_QUICK_MATRIX_GENERATE', (string)($exam['ma_de'] ?? ''), [
+                'subjectId' => $subjectId,
+                'tier' => $tier,
+                'mcqCount' => $mcqCount,
+                'trueFalseCount' => $tfCount,
+                'shortAnswerCount' => $saCount,
+                'totalScale' => $totalScaleCents / 100,
+            ]);
 
             return [
                 'exam' => $exam,
-                'requestedTotal' => $mcqCount + $tfCount + $saCount,
+                'requestedTotal' => $requestedTotal,
                 'matchedTotal' => count($picked),
+                'tier' => $tier,
                 'requiresApproval' => true,
             ];
         });
@@ -1049,7 +1548,7 @@ final class AIService
         if (!in_array($provider, ['gemini', 'openai'], true)) {
             throw new BadRequestException('Nhà cung cấp AI chỉ hỗ trợ gemini hoặc openai');
         }
-        $model = trim((string)($body['model'] ?? ($provider === 'openai' ? 'gpt-4o-mini' : 'gemini-3.5-flash-lite')));
+        $model = trim((string)($body['model'] ?? ($provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash')));
         $apiKey = trim((string)($body['apiKey'] ?? ''));
 
         UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $provider, $model, $apiKey): void {
@@ -1212,17 +1711,178 @@ final class AIService
     }
 
     /**
+     * Chuẩn hóa câu hỏi sinh bởi AI về đúng schema QĐ 764 trước khi lưu nháp.
+     *
+     * @param array<string, mixed> $item
+     * @return array<string, mixed>|null
+     */
+    private static function normalizeGeneratedDraftItem(
+        array $item,
+        string $docId,
+        string $requestedFormat,
+        string $defaultLevel
+    ): ?array {
+        $content = trim((string)($item['noi_dung'] ?? ''));
+        if ($content === '') {
+            return null;
+        }
+        $fmt = (string)($item['dinh_dang_cau'] ?? ($requestedFormat === 'mixed' ? 'nhieu_lua_chon' : $requestedFormat));
+        if (!in_array($fmt, ['nhieu_lua_chon', 'dung_sai', 'tra_loi_ngan'], true)) {
+            $fmt = $requestedFormat === 'mixed' ? 'nhieu_lua_chon' : $requestedFormat;
+        }
+        $level = strtolower(trim((string)($item['muc_do'] ?? $defaultLevel)));
+        if (!in_array($level, ['biet', 'hieu', 'van_dung'], true)) {
+            $level = $defaultLevel;
+        }
+        $explanation = trim((string)($item['loi_giai'] ?? ''));
+        $chunk = trim((string)($item['nguon_chunk'] ?? "{$docId}#0"));
+        $data = is_array($item['du_lieu_cau_hoi'] ?? null) ? $item['du_lieu_cau_hoi'] : [];
+        $ans = is_array($item['dap_an_dung'] ?? null) ? $item['dap_an_dung'] : [];
+
+        if ($fmt === 'nhieu_lua_chon') {
+            $rawOpts = $data['phuong_an'] ?? $item['phuong_an'] ?? [];
+            if (!is_array($rawOpts) || count($rawOpts) < 4) {
+                return null;
+            }
+            $opts = array_values(array_map(static fn($x) => trim((string)$x), array_slice($rawOpts, 0, 4)));
+            $normOpts = array_map(static fn(string $s) => mb_strtolower((string)preg_replace('/\s+/u', ' ', $s), 'UTF-8'), $opts);
+            if (in_array('', $opts, true) || count(array_unique($normOpts)) !== 4) {
+                return null;
+            }
+            $letters = ['A', 'B', 'C', 'D'];
+            $idx = $ans['index'] ?? null;
+            if (!is_numeric($idx)) {
+                $letter = strtoupper(substr(trim((string)($ans['dap_an'] ?? $item['dap_an'] ?? 'A')), 0, 1));
+                $pos = array_search($letter, $letters, true);
+                $idx = $pos === false ? 0 : $pos;
+            }
+            $idxInt = max(0, min(3, (int)$idx));
+            return [
+                'noi_dung' => $content,
+                'dinh_dang_cau' => 'nhieu_lua_chon',
+                'muc_do' => $level,
+                'du_lieu_cau_hoi' => ['phuong_an' => $opts],
+                'dap_an_dung' => ['index' => $idxInt, 'dap_an' => $letters[$idxInt]],
+                'loi_giai' => $explanation,
+                'sai_so_cho_phep' => null,
+                'nguon_chunk' => $chunk,
+                'ma_tai_lieu' => $docId,
+            ];
+        }
+
+        if ($fmt === 'dung_sai') {
+            $rawStmts = $data['menh_de'] ?? $item['menh_de'] ?? [];
+            $rawAns = $ans['menh_de'] ?? $item['dap_an_menh_de'] ?? [];
+            if (!is_array($rawStmts) || count($rawStmts) < 4 || !is_array($rawAns)) {
+                return null;
+            }
+            $keys = ['a', 'b', 'c', 'd'];
+            $menhDe = [];
+            $ansMap = [];
+            $seen = [];
+            foreach ($keys as $i => $k) {
+                $st = $rawStmts[$i] ?? null;
+                $text = trim((string)(is_array($st) ? ($st['text'] ?? '') : $st));
+                $norm = mb_strtolower((string)preg_replace('/\s+/u', ' ', $text), 'UTF-8');
+                if ($text === '' || isset($seen[$norm])) {
+                    return null;
+                }
+                $seen[$norm] = true;
+                $rawBool = $rawAns[$k] ?? ($rawAns[$i] ?? null);
+                $parsedBool = self::parseStrictBool($rawBool);
+                if ($parsedBool === null) {
+                    return null;
+                }
+                $menhDe[] = ['id' => $k, 'text' => $text];
+                $ansMap[$k] = $parsedBool;
+            }
+            return [
+                'noi_dung' => $content,
+                'dinh_dang_cau' => 'dung_sai',
+                'muc_do' => $level,
+                'du_lieu_cau_hoi' => ['menh_de' => $menhDe],
+                'dap_an_dung' => ['menh_de' => $ansMap],
+                'loi_giai' => $explanation,
+                'sai_so_cho_phep' => null,
+                'nguon_chunk' => $chunk,
+                'ma_tai_lieu' => $docId,
+            ];
+        }
+
+        $val = trim((string)($ans['gia_tri'] ?? $item['gia_tri'] ?? $item['dap_an'] ?? ''));
+        if ($val === '') {
+            return null;
+        }
+        $unit = trim((string)($data['don_vi'] ?? $item['don_vi'] ?? ''));
+        $tol = $item['sai_so_cho_phep'] ?? null;
+        return [
+            'noi_dung' => $content,
+            'dinh_dang_cau' => 'tra_loi_ngan',
+            'muc_do' => $level,
+            'du_lieu_cau_hoi' => $unit !== '' ? ['don_vi' => mb_substr($unit, 0, 80, 'UTF-8')] : [],
+            'dap_an_dung' => ['gia_tri' => mb_substr($val, 0, 200, 'UTF-8')],
+            'loi_giai' => $explanation,
+            'sai_so_cho_phep' => is_numeric($tol) && (float)$tol >= 0 ? (float)$tol : 0.01,
+            'nguon_chunk' => $chunk,
+            'ma_tai_lieu' => $docId,
+        ];
+    }
+
+    private static function parseStrictBool(mixed $value): ?bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+        if (is_int($value) || is_float($value)) {
+            if ((int)$value === 1 && (float)$value === 1.0) {
+                return true;
+            }
+            if ((int)$value === 0 && (float)$value === 0.0) {
+                return false;
+            }
+            return null;
+        }
+        if (is_string($value)) {
+            $norm = mb_strtolower(trim($value), 'UTF-8');
+            if (in_array($norm, ['true', '1', 'yes', 'đúng', 'dung', 'đ', 'd'], true)) {
+                return true;
+            }
+            if (in_array($norm, ['false', '0', 'no', 'sai', 's'], true)) {
+                return false;
+            }
+        }
+        return null;
+    }
+
+    /**
      * @param array{provider: string, apiKey: string, model: string, baseUrl: string} $cfg
      * @param array<string, mixed> $doc
+     * @param array<int, array{thu_tu_doan: int, noi_dung_doan: string}> $chunks
      * @return array<int, array<string, mixed>>
      */
-    private function generateQuestionsWithLlmFallback(array $cfg, array $doc, int $count, string $format, string $level): array
-    {
-        $content = mb_substr((string)($doc['noi_dung'] ?? ''), 0, 5000, 'UTF-8');
+    private function generateQuestionsWithLlmFallback(
+        array $cfg,
+        array $doc,
+        int $count,
+        string $format,
+        string $level,
+        array $chunks = []
+    ): array {
+        $rawContent = trim((string)($doc['noi_dung'] ?? ''));
+        if ($rawContent === '' && $chunks !== []) {
+            $rawContent = implode("\n\n", array_map(
+                static fn(array $c): string => "[Đoạn {$c['thu_tu_doan']}] " . (string)($c['noi_dung_doan'] ?? ''),
+                $chunks
+            ));
+        }
+        if ($rawContent === '') {
+            return [];
+        }
+        $content = mb_substr($rawContent, 0, 5000, 'UTF-8');
         $prompt = sprintf(
             "Tạo ĐÚNG %d câu hỏi tiếng Việt chuẩn đề thi THPT (dạng '%s', mức '%s') dựa trên tài liệu '%s'. "
             . "CHỈ trả về một JSON array hợp lệ, mỗi phần tử gồm: dinh_dang_cau, muc_do, noi_dung, loi_giai, và:\n"
-            . "- Nếu nhieu_lua_chon: du_lieu_cau_hoi: {\"phuong_an\":[4 chuỗi]}, dap_an_dung: {\"index\":0..3,\"dap_an\":\"A|B|C|D\"}\n"
+            . "- Nếu nhieu_lua_chon: du_lieu_cau_hoi: {\"phuong_an\":[4 chuỗi không trùng]}, dap_an_dung: {\"index\":0..3,\"dap_an\":\"A|B|C|D\"}\n"
             . "- Nếu dung_sai: du_lieu_cau_hoi: {\"menh_de\":[{\"id\":\"a\",\"text\":\"...\"},{\"id\":\"b\",\"text\":\"...\"},{\"id\":\"c\",\"text\":\"...\"},{\"id\":\"d\",\"text\":\"...\"}]}, dap_an_dung: {\"menh_de\":{\"a\":true,\"b\":false,\"c\":true,\"d\":false}}\n"
             . "- Nếu tra_loi_ngan: du_lieu_cau_hoi: {\"don_vi\":\"\"}, dap_an_dung: {\"gia_tri\":\"...\"}\n\nTÀI LIỆU:\n%s",
             $count,
@@ -1311,7 +1971,7 @@ final class AIService
             $contents[] = ['role' => $role, 'parts' => [['text' => (string)($m['content'] ?? '')]]];
         }
 
-        $modelsToTry = array_values(array_unique([$cfg['model'] ?: 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-flash-latest']));
+        $modelsToTry = array_values(array_unique([$cfg['model'] ?: 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest']));
         foreach ($modelsToTry as $model) {
             $url = sprintf(
                 'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s',

@@ -104,6 +104,144 @@ export const STATUS_META: Record<string, { label: string; cls: string }> = {
   },
 };
 
+export const RAG_JOB_STATE_LABELS: Record<string, string> = {
+  ready: 'Sẵn sàng tra cứu',
+  running: 'Đang lập chỉ mục',
+  stale: 'Cần lập chỉ mục lại',
+  failed: 'Lập chỉ mục lỗi',
+  idle: 'Chưa lập chỉ mục',
+};
+
+export interface Qd764SubjectPreset {
+  duration: number;
+  mcqCount: number;
+  trueFalseCount: number;
+  shortAnswerCount: number;
+  shortAnswerPointCents: number;
+  label: string;
+}
+
+export function normalizeSubjectCodeForPreset(subjectId: string): string {
+  const norm = subjectId.trim().toUpperCase();
+  if (norm === 'TOAN' || norm === 'TOÁN') return 'TOAN';
+  if (norm === 'TIENG_ANH' || norm === 'ANH') return 'TIENG_ANH';
+  if (norm === 'LICH_SU' || norm === 'SU') return 'LICH_SU';
+  if (norm === 'VAT_LI' || norm === 'LY' || norm === 'LI') return 'VAT_LI';
+  if (norm === 'HOA_HOC' || norm === 'HOA') return 'HOA_HOC';
+  if (norm === 'SINH_HOC' || norm === 'SINH') return 'SINH_HOC';
+  if (norm === 'DIA_LI' || norm === 'DIA') return 'DIA_LI';
+  if (norm === 'KTPL' || norm === 'GDKT_PL') return 'KTPL';
+  return norm || 'TOAN';
+}
+
+export function getQd764Preset(subjectId: string): Qd764SubjectPreset {
+  const code = normalizeSubjectCodeForPreset(subjectId);
+  if (code === 'TOAN') {
+    return {
+      duration: 90,
+      mcqCount: 12,
+      trueFalseCount: 4,
+      shortAnswerCount: 6,
+      shortAnswerPointCents: 50,
+      label: 'Toán (90 phút · 12 / 4 / 6 = 10.00đ)',
+    };
+  }
+  if (code === 'TIENG_ANH') {
+    return {
+      duration: 50,
+      mcqCount: 40,
+      trueFalseCount: 0,
+      shortAnswerCount: 0,
+      shortAnswerPointCents: 25,
+      label: 'Tiếng Anh (50 phút · 40 / 0 / 0 = 10.00đ)',
+    };
+  }
+  if (code === 'LICH_SU') {
+    return {
+      duration: 50,
+      mcqCount: 24,
+      trueFalseCount: 4,
+      shortAnswerCount: 0,
+      shortAnswerPointCents: 25,
+      label: 'Lịch sử (50 phút · 24 / 4 / 0 = 10.00đ)',
+    };
+  }
+  return {
+    duration: 50,
+    mcqCount: 18,
+    trueFalseCount: 4,
+    shortAnswerCount: 6,
+    shortAnswerPointCents: 25,
+    label: 'KHTN / Địa lí / KTPL (50 phút · 18 / 4 / 6 = 10.00đ)',
+  };
+}
+
+export function buildQd764MatrixCriteria(subjectId: string): Array<{
+  topicId: string | null;
+  format: QtndQuestionFormat;
+  level: QtndQuestionLevel;
+  count: number;
+  pointCents: number;
+}> {
+  const code = normalizeSubjectCodeForPreset(subjectId);
+  if (code === 'TOAN') {
+    return [
+      { topicId: null, format: 'nhieu_lua_chon', level: 'biet', count: 4, pointCents: 25 },
+      { topicId: null, format: 'nhieu_lua_chon', level: 'hieu', count: 5, pointCents: 25 },
+      { topicId: null, format: 'nhieu_lua_chon', level: 'van_dung', count: 3, pointCents: 25 },
+      { topicId: null, format: 'dung_sai', level: 'biet', count: 1, pointCents: 100 },
+      { topicId: null, format: 'dung_sai', level: 'hieu', count: 1, pointCents: 100 },
+      { topicId: null, format: 'dung_sai', level: 'van_dung', count: 2, pointCents: 100 },
+      { topicId: null, format: 'tra_loi_ngan', level: 'biet', count: 2, pointCents: 50 },
+      { topicId: null, format: 'tra_loi_ngan', level: 'hieu', count: 2, pointCents: 50 },
+      { topicId: null, format: 'tra_loi_ngan', level: 'van_dung', count: 2, pointCents: 50 },
+    ];
+  }
+  if (code === 'TIENG_ANH') {
+    return [
+      { topicId: null, format: 'nhieu_lua_chon', level: 'biet', count: 16, pointCents: 25 },
+      { topicId: null, format: 'nhieu_lua_chon', level: 'hieu', count: 14, pointCents: 25 },
+      { topicId: null, format: 'nhieu_lua_chon', level: 'van_dung', count: 10, pointCents: 25 },
+    ];
+  }
+  if (code === 'LICH_SU') {
+    return [
+      { topicId: null, format: 'nhieu_lua_chon', level: 'biet', count: 10, pointCents: 25 },
+      { topicId: null, format: 'nhieu_lua_chon', level: 'hieu', count: 8, pointCents: 25 },
+      { topicId: null, format: 'nhieu_lua_chon', level: 'van_dung', count: 6, pointCents: 25 },
+      { topicId: null, format: 'dung_sai', level: 'biet', count: 1, pointCents: 100 },
+      { topicId: null, format: 'dung_sai', level: 'hieu', count: 1, pointCents: 100 },
+      { topicId: null, format: 'dung_sai', level: 'van_dung', count: 2, pointCents: 100 },
+    ];
+  }
+  return [
+    { topicId: null, format: 'nhieu_lua_chon', level: 'biet', count: 7, pointCents: 25 },
+    { topicId: null, format: 'nhieu_lua_chon', level: 'hieu', count: 6, pointCents: 25 },
+    { topicId: null, format: 'nhieu_lua_chon', level: 'van_dung', count: 5, pointCents: 25 },
+    { topicId: null, format: 'dung_sai', level: 'biet', count: 1, pointCents: 100 },
+    { topicId: null, format: 'dung_sai', level: 'hieu', count: 1, pointCents: 100 },
+    { topicId: null, format: 'dung_sai', level: 'van_dung', count: 2, pointCents: 100 },
+    { topicId: null, format: 'tra_loi_ngan', level: 'biet', count: 2, pointCents: 25 },
+    { topicId: null, format: 'tra_loi_ngan', level: 'hieu', count: 2, pointCents: 25 },
+    { topicId: null, format: 'tra_loi_ngan', level: 'van_dung', count: 2, pointCents: 25 },
+  ];
+}
+
+/** Parses a decimal string accepting both Vietnamese comma (",") and dot ("."). */
+export function parseDecimalInput(raw: string): number | null {
+  const normalized = raw.trim().replace(/\s+/g, '').replace(/,/g, '.');
+  if (normalized === '' || !/^-?\d*(\.\d*)?$/.test(normalized) || normalized === '.' || normalized === '-' || normalized === '-.') {
+    return null;
+  }
+  const n = Number(normalized);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function formatCentsDisplay(cents: number): string {
+  const safe = Number.isFinite(cents) ? cents : 0;
+  return (safe / 100).toFixed(2);
+}
+
 export const inputCls = 'qtnd-input w-full';
 export const btnSecondary =
   'rounded-lg border border-slate-700 bg-[#0b1120] hover:border-emerald-500/60 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-200 hover:text-white disabled:opacity-45 disabled:cursor-not-allowed transition cursor-pointer';
@@ -358,7 +496,7 @@ export function questionDraftToPayload(
 
   const parsedTol =
     draft.format === 'tra_loi_ngan' && draft.tolerance.trim() !== ''
-      ? Number(draft.tolerance.trim())
+      ? parseDecimalInput(draft.tolerance)
       : null;
 
   const payload: QtndQuestionPayload = {
@@ -535,9 +673,9 @@ export function validateQuestionDraft(
       errs.push('Vui lòng nhập đáp án chuẩn cho câu Phần III.');
     }
     if (draft.tolerance.trim() !== '') {
-      const n = Number(draft.tolerance.trim());
-      if (!Number.isFinite(n) || n < 0) {
-        errs.push('Sai số cho phép (tolerance) phải là số thực không âm.');
+      const n = parseDecimalInput(draft.tolerance);
+      if (n === null || n < 0) {
+        errs.push('Sai số cho phép phải là số thực không âm (hỗ trợ cả dấu phẩy và dấu chấm).');
       }
     }
   }
