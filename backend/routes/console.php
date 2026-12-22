@@ -61,3 +61,69 @@ Artisan::command('scholyx:cms-prune-video-versions {--apply : Actually remove ex
     });
     $this->info('Retired versions removed: ' . $removed);
 })->purpose('Clean up expired, no-longer-addressable video versions');
+
+Artisan::command('rag:pgvector-sync {--dim=768 : Target vector dimension (768/1536 -> vector, >2000 -> halfvec)}', function (): int {
+    $dim = max(64, min(4000, (int) $this->option('dim')));
+    $db = \Illuminate\Support\Facades\DB::connection('pgsql');
+
+    $available = $db->selectOne("SELECT name, default_version, installed_version FROM pg_available_extensions WHERE name = 'vector'");
+    if ($available === null) {
+        $this->warn('Extension `vector` (pgvector) chưa được cài trên instance PostgreSQL hiện tại. Hệ thống tiếp tục chạy Dual-Mode (NumPy L2-norm fallback).');
+        return 0;
+    }
+
+    $useHalfvec = $dim > 2000;
+    $colType = $useHalfvec ? "halfvec({$dim})" : "vector({$dim})";
+    $opsClass = $useHalfvec ? 'halfvec_cosine_ops' : 'vector_cosine_ops';
+
+    $db->unprepared('CREATE EXTENSION IF NOT EXISTS vector;');
+
+    $existingCol = $db->selectOne(
+        "SELECT udt_name, format_type(a.atttypid, a.atttypmod) AS formatted_type
+         FROM pg_attribute a
+         JOIN pg_class c ON c.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         JOIN information_schema.columns ic
+           ON ic.table_schema = n.nspname AND ic.table_name = c.relname AND ic.column_name = a.attname
+         WHERE n.nspname = 'public' AND c.relname = 'tai_lieu_tri_thuc_doan' AND a.attname = 'embedding_vec'"
+    );
+
+    if ($existingCol === null) {
+        $db->unprepared("ALTER TABLE tai_lieu_tri_thuc_doan ADD COLUMN embedding_vec {$colType};");
+        $this->info("Đã tạo cột embedding_vec ({$colType}).");
+    } else {
+        $this->line("Cột embedding_vec đã tồn tại: {$existingCol->formatted_type}.");
+        $colType = (string) $existingCol->formatted_type;
+        $opsClass = str_starts_with($colType, 'halfvec') ? 'halfvec_cosine_ops' : 'vector_cosine_ops';
+    }
+
+    $db->unprepared(
+        "CREATE INDEX IF NOT EXISTS tai_lieu_tri_thuc_doan_embedding_hnsw_idx
+         ON tai_lieu_tri_thuc_doan USING hnsw (embedding_vec {$opsClass})
+         WITH (m = 16, ef_construction = 64);"
+    );
+
+    if (preg_match('/\((\d+)\)/', $colType, $m)) {
+        $targetDim = (int) $m[1];
+        $updated = $db->affectingStatement(
+            "UPDATE tai_lieu_tri_thuc_doan
+             SET embedding_vec = (embedding::text)::{$colType}
+             WHERE embedding_vec IS NULL
+               AND embedding IS NOT NULL
+               AND jsonb_typeof(embedding) = 'array'
+               AND jsonb_array_length(embedding) = ?",
+            [$targetDim]
+        );
+        $this->info("pgvector HNSW sẵn sàng ({$colType}). Đã backfill {$updated} đoạn từ embedding JSONB.");
+    }
+
+    return 0;
+})->purpose('Enable pgvector HNSW column/index when extension is available and backfill from JSONB embeddings');
+
+Artisan::command('rag:sync-lessons {--index : Trigger immediate RAG indexing for synced lessons} {--limit=0 : Optional limit of lessons to process}', function (): int {
+    $triggerIndex = (bool) $this->option('index');
+    $limit = max(0, (int) $this->option('limit'));
+    $stats = (new \Scholyx\Modules\AI\Services\LessonRagSyncService())->syncAllLessons($triggerIndex, $limit);
+    $this->line(json_encode($stats, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    return 0;
+})->purpose('One-way controlled sync of published lessons (bai_giang) into RAG knowledge base (tai_lieu_tri_thuc)');

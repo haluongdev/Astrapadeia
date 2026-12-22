@@ -92,7 +92,7 @@ final class CurriculumService
         }
         $clean = self::normalizeLessonKeyPoints($lessonId, $items);
         if ($this->usesPublishedProjection()) {
-            return \Illuminate\Support\Facades\DB::connection('pgsql')->transaction(function () use ($lessonId, $clean): array {
+            $result = \Illuminate\Support\Facades\DB::connection('pgsql')->transaction(function () use ($lessonId, $clean): array {
                 $row = $this->keyPointQuery($lessonId)->lockForUpdate()->first();
                 if ($row?->cms_published_key_points !== null) {
                     $this->keyPointQuery($lessonId)->update([
@@ -109,6 +109,14 @@ final class CurriculumService
                 }
                 return $saved;
             });
+
+            try {
+                (new \Scholyx\Modules\AI\Services\LessonRagSyncService())->syncLesson($lessonId, null, triggerIndexing: true);
+            } catch (\Throwable) {
+                // Non-fatal: lưu kiến thức trọng tâm không bị chặn bởi AI service
+            }
+
+            return $result;
         }
         return $this->saveLegacyLessonKeyPoints($lessonId, $clean);
     }

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use PDO;
+use Scholyx\Modules\AI\Services\LessonRagSyncService;
 use Scholyx\Modules\Cms\Repositories\AssetRepository;
 use Scholyx\Modules\Cms\Repositories\CmsRepository;
 use Scholyx\Modules\Curriculum\Services\CurriculumService;
@@ -26,7 +27,7 @@ final class LessonRevisionService
         if (!preg_match('/^[a-zA-Z0-9_-]{1,120}$/D', $id)) {
             throw new BadRequestException('Mã bài giảng không hợp lệ');
         }
-        return UnitOfWork::withTransaction(function (PDO $pdo) use ($action, $id, $actor, $input): array {
+        $result = UnitOfWork::withTransaction(function (PDO $pdo) use ($action, $id, $actor, $input): array {
             $db = DB::connection('pgsql');
             UnitOfWork::acquireAdvisoryLock($pdo, 20261208, UnitOfWork::hashStringToInt($id));
             $lessonQuery = $db->table('bai_giang')->where('ma_bai_giang', $id);
@@ -122,7 +123,14 @@ final class LessonRevisionService
                     ]);
                 }
                 // This nested transaction uses the same pgsql connection and remains inside the outer transaction.
-                (new CmsService())->upsert($actor, 'lessons', $id, $doc + ['status' => 'published', 'expectedVersion' => $base, 'assetLinks' => $snapshot['assetLinks']]);
+                // Tắt syncLessonRag ở lời gọi lồng bên trong; chỉ đồng bộ 1 lần duy nhất SAU KHI lưu cms_published_key_points & commit xong.
+                (new CmsService())->upsert(
+                    $actor,
+                    'lessons',
+                    $id,
+                    $doc + ['status' => 'published', 'expectedVersion' => $base, 'assetLinks' => $snapshot['assetLinks']],
+                    syncLessonRag: false
+                );
                 $lessonQuery->update([
                     'cms_published_key_points' => $this->json($snapshot['keyPoints']),
                 ]);
@@ -138,6 +146,16 @@ final class LessonRevisionService
             $audit->record($actor, 'CMS_REVISION_' . strtoupper($action), $id, ['revisionId' => $draft->id, 'publishedVersion' => $base]);
             return ['draft' => null, 'publishedVersion' => $base];
         });
+
+        if ($action === 'publish') {
+            try {
+                (new LessonRagSyncService())->syncLesson($id, $actor, triggerIndexing: true);
+            } catch (\Throwable) {
+                // Non-fatal: xuất bản bài giảng đã commit xong, không để lỗi AI service chặn publish
+            }
+        }
+
+        return $result;
     }
 
     private function capture(CmsRepository $repo, object $lesson, string $id, bool $strict = true): array

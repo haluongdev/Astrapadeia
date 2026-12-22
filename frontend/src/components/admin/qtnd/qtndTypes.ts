@@ -112,6 +112,33 @@ export const RAG_JOB_STATE_LABELS: Record<string, string> = {
   idle: 'Chưa lập chỉ mục',
 };
 
+export const RAG_JOB_STATE_META: Record<string, { label: string; cls: string }> = {
+  ready: {
+    label: 'Sẵn sàng tra cứu',
+    cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+  },
+  running: {
+    label: 'Đang lập chỉ mục…',
+    cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35',
+  },
+  stale: {
+    label: 'Cần lập chỉ mục lại',
+    cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
+  },
+  failed: {
+    label: 'Lập chỉ mục lỗi',
+    cls: 'bg-rose-500/15 text-rose-300 border-rose-500/35',
+  },
+  idle: {
+    label: 'Chưa lập chỉ mục',
+    cls: 'bg-slate-500/15 text-slate-300 border-slate-500/35',
+  },
+};
+
+export const RAG_ALLOWED_EXTENSIONS = ['pdf', 'docx', 'pptx', 'txt', 'csv'] as const;
+export const RAG_ACCEPT_ATTR = '.pdf,.docx,.pptx,.txt,.csv';
+export const RAG_MAX_FILE_BYTES = 20 * 1024 * 1024;
+
 export interface Qd764SubjectPreset {
   duration: number;
   mcqCount: number;

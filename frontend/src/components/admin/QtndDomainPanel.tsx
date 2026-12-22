@@ -3,8 +3,12 @@ import {
   AlertTriangle,
   Archive,
   ArrowRight,
+  BookMarked,
   CheckCircle2,
   Copy,
+  Eye,
+  FileText,
+  Loader2,
   Lock,
   Pencil,
   Plus,
@@ -14,7 +18,12 @@ import {
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
-import { aiApi } from '../../services/aiApi';
+import {
+  aiApi,
+  QTND_PREFILL_RAG_STORAGE_KEY,
+  type AiObservabilitySummary,
+  type QtndRagPrefillPayload,
+} from '../../services/aiApi';
 import { ApiError, formatApiError } from '../../services/http/apiClient';
 import { lessonCms, type CmsCatalog } from '../../services/lessonCmsApi';
 import {
@@ -48,7 +57,7 @@ import {
   LEVEL_LABELS,
   questionDraftToPayload,
   questionRowToDraft,
-  RAG_JOB_STATE_LABELS,
+  RAG_JOB_STATE_META,
   STATUS_META,
   str,
   TIER_LABELS,
@@ -90,10 +99,18 @@ const EMPTY_MATRIX: Row = {
 const EMPTY_RAG: Row = {
   title: '',
   content: '',
+  subjectId: '',
+  topicId: '',
   source: '',
   license: '',
   grade: 12,
+  accessTier: 'free',
   fileType: 'txt',
+  filePath: '',
+  fileName: '',
+  sourceKind: 'manual',
+  sourceLessonId: '',
+  ragJobState: 'idle',
   status: 'draft',
 };
 
@@ -143,6 +160,7 @@ export function QtndDomainPanel({
   const [bankDraft, setBankDraft] = useState<BankDraft>(EMPTY_BANK_DRAFT);
   const [questionDraft, setQuestionDraft] = useState<QuestionDraft>(EMPTY_QUESTION_DRAFT);
   const [otherDraft, setOtherDraft] = useState<Row>({});
+  const [pendingRagFile, setPendingRagFile] = useState<File | null>(null);
   const [showPreview, setShowPreview] = useState(false);
 
   // Matrix generation
@@ -159,6 +177,7 @@ export function QtndDomainPanel({
   } | null>(null);
   const [shortageItems, setShortageItems] = useState<Row[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [ragObsSummary, setRagObsSummary] = useState<AiObservabilitySummary | null>(null);
 
   const mathEditor = useMathEditor();
 
@@ -289,6 +308,82 @@ export function QtndDomainPanel({
     levelFilter,
   ]);
 
+  // Tự động poll nhẹ mỗi 3s khi tab RAG có tài liệu đang chạy lập chỉ mục bất đồng bộ (`running`)
+  const hasRunningRagJob =
+    mode === 'rag' && otherRows.some((r) => str(r.rag_job_state) === 'running');
+  useEffect(() => {
+    if (!hasRunningRagJob) return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      void aiApi
+        .listRagDocuments()
+        .then((res) => {
+          if (!active) return;
+          const items = (res.items ?? []) as unknown as Row[];
+          setOtherRows(items);
+          if (selectedId) {
+            const fresh = items.find((r) => str(r.ma_tai_lieu) === selectedId);
+            if (fresh) {
+              setOtherDraft((prev) => ({
+                ...prev,
+                ragJobState: str(fresh.rag_job_state) || prev.ragJobState,
+                filePath: str(fresh.duong_dan_tep) || prev.filePath,
+                fileName: str(fresh.ten_tep_goc) || prev.fileName,
+              }));
+            }
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [hasRunningRagJob, selectedId]);
+
+  // Nạp thống kê Observability gọn & xử lý prefill từ Feedback Loop AI khi ở màn Quản lý RAG
+  useEffect(() => {
+    if (mode !== 'rag') return;
+    let active = true;
+    aiApi
+      .getObservabilitySummary({ days: 7 })
+      .then((res) => {
+        if (active) setRagObsSummary(res);
+      })
+      .catch(() => {});
+
+    try {
+      const raw = window.sessionStorage.getItem(QTND_PREFILL_RAG_STORAGE_KEY);
+      if (raw) {
+        window.sessionStorage.removeItem(QTND_PREFILL_RAG_STORAGE_KEY);
+        const parsed = JSON.parse(raw) as Partial<QtndRagPrefillPayload>;
+        setSelectedId('');
+        setExpectedVersion(undefined);
+        setPendingRagFile(null);
+        setOtherDraft({
+          ...EMPTY_RAG,
+          title: typeof parsed.title === 'string' ? parsed.title : '',
+          subjectId: typeof parsed.subjectId === 'string' ? parsed.subjectId : '',
+          topicId: typeof parsed.topicId === 'string' ? parsed.topicId : '',
+          status: 'draft',
+        });
+        setEditorOpen(true);
+        const detailHint = parsed.reportReason
+          ? ` — Lý do báo sai: "${parsed.reportReason}"`
+          : '';
+        setNotice(
+          `Đang tạo tài liệu bổ sung từ phản hồi AI #${parsed.messageId ?? ''}: "${parsed.question ?? ''}"${detailHint}. Hãy nhập nội dung hoặc tải tệp PDF/DOCX rồi duyệt & lập chỉ mục.`,
+        );
+      }
+    } catch {
+      // ignore invalid sessionStorage payload
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [mode, revision]);
+
   const act = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     setError('');
     setVersionConflict(null);
@@ -342,6 +437,7 @@ export function QtndDomainPanel({
     setExpectedVersion(undefined);
     setSelectedBankRow(null);
     setSelectedQuestionRow(null);
+    setPendingRagFile(null);
     setShowPreview(false);
     setVersionConflict(null);
     setGenerationToken('');
@@ -386,7 +482,8 @@ export function QtndDomainPanel({
     } else if (mode === 'matrices') {
       setOtherDraft({ ...EMPTY_MATRIX });
     } else {
-      setOtherDraft({ ...EMPTY_RAG });
+      setPendingRagFile(null);
+      setOtherDraft({ ...EMPTY_RAG, subjectId: subjectFilter || '' });
     }
     setEditorOpen(true);
   };
@@ -435,6 +532,7 @@ export function QtndDomainPanel({
         const r = ragFallback ?? {};
         setSelectedId(id);
         setExpectedVersion(undefined);
+        setPendingRagFile(null);
         setOtherDraft({
           id: r.ma_tai_lieu,
           title: r.ten_tai_lieu,
@@ -442,9 +540,15 @@ export function QtndDomainPanel({
           subjectId: r.ma_mon,
           topicId: r.ma_chu_de,
           grade: r.khoi_lop,
+          accessTier: r.muc_truy_cap ?? 'free',
           source: r.nguon,
           license: r.giay_phep,
           fileType: r.loai_tep,
+          filePath: r.duong_dan_tep,
+          fileName: r.ten_tep_goc,
+          sourceKind: r.nguon_loai ?? 'manual',
+          sourceLessonId: r.ma_bai_giang_nguon,
+          ragJobState: r.rag_job_state ?? 'idle',
           status: r.trang_thai,
         });
         setEditorOpen(true);
@@ -581,15 +685,87 @@ export function QtndDomainPanel({
           id: str(otherDraft.id) || undefined,
           title: str(otherDraft.title),
           subjectId: str(otherDraft.subjectId) || undefined,
+          topicId: str(otherDraft.topicId) || undefined,
           grade: Number(otherDraft.grade) || 12,
+          accessTier: ((str(otherDraft.accessTier) || 'free') as AccessTier),
           source: str(otherDraft.source) || undefined,
           license: str(otherDraft.license) || undefined,
           content: str(otherDraft.content) || undefined,
           status: str(otherDraft.status) || 'draft',
         });
-        setSelectedId(str(res.document?.ma_tai_lieu));
-        setNotice('Đã lưu tài liệu tri thức RAG thành công.');
+        const savedDocId = str(res.document?.ma_tai_lieu);
+        setSelectedId(savedDocId);
+        let finalDoc = res.document;
+        let finalIdx = res.index;
+
+        if (pendingRagFile && savedDocId) {
+          const uploadRes = await aiApi.uploadRagDocumentFile(savedDocId, pendingRagFile);
+          finalDoc = uploadRes.document;
+          finalIdx = uploadRes.index;
+          setPendingRagFile(null);
+        }
+
+        if (finalDoc) {
+          setOtherDraft((prev) => ({
+            ...prev,
+            id: finalDoc.ma_tai_lieu,
+            fileType: finalDoc.loai_tep ?? prev.fileType,
+            filePath: finalDoc.duong_dan_tep ?? prev.filePath,
+            fileName: finalDoc.ten_tep_goc ?? prev.fileName,
+            ragJobState: finalDoc.rag_job_state ?? finalIdx?.rag_job_state ?? prev.ragJobState,
+            accessTier: finalDoc.muc_truy_cap ?? prev.accessTier,
+            status: finalDoc.trang_thai ?? prev.status,
+          }));
+        }
+
+        setNotice(
+          finalIdx?.queued
+            ? 'Đã lưu tài liệu RAG và đưa vào hàng đợi lập chỉ mục bất đồng bộ.'
+            : 'Đã lưu tài liệu tri thức RAG thành công.',
+        );
       }
+      setRevision((v) => v + 1);
+      onMutated?.();
+    });
+
+  const handleUploadRagFile = (file: File) =>
+    void act(async () => {
+      if (!selectedId) return;
+      const res = await aiApi.uploadRagDocumentFile(selectedId, file);
+      setOtherDraft((prev) => ({
+        ...prev,
+        fileType: res.document.loai_tep ?? res.file.loai_tep,
+        filePath: res.document.duong_dan_tep ?? res.file.duong_dan_tep,
+        fileName: res.document.ten_tep_goc ?? res.file.ten_tep_goc,
+        ragJobState: res.document.rag_job_state ?? res.index?.rag_job_state ?? 'stale',
+      }));
+      if (res.index?.queued) {
+        setNotice(`Đã tải lên "${res.file.ten_tep_goc}" và đưa vào hàng đợi lập chỉ mục.`);
+      } else if (res.index?.warning) {
+        setNotice(`Đã lưu tệp "${res.file.ten_tep_goc}". Lưu ý lập chỉ mục: ${res.index.warning}`);
+      } else {
+        setNotice(
+          `Đã tải lên "${res.file.ten_tep_goc}" (${res.index?.so_doan ?? res.document.so_doan ?? 0} đoạn sẵn sàng).`,
+        );
+      }
+      setRevision((v) => v + 1);
+      onMutated?.();
+    });
+
+  const handleQuickReindexRag = (docId: string) =>
+    void act(async () => {
+      const res = await aiApi.indexRagDocument(docId);
+      if (selectedId === docId) {
+        setOtherDraft((prev) => ({
+          ...prev,
+          ragJobState: res.rag_job_state ?? (res.queued ? 'running' : 'ready'),
+        }));
+      }
+      setNotice(
+        res.queued
+          ? `Đã đưa tài liệu ${docId} vào hàng đợi lập chỉ mục bất đồng bộ.`
+          : `Đã lập chỉ mục xong tài liệu ${docId} (${res.so_doan} đoạn nội dung sẵn sàng tra cứu).`,
+      );
       setRevision((v) => v + 1);
       onMutated?.();
     });
@@ -644,10 +820,22 @@ export function QtndDomainPanel({
       if (!selectedId) return;
       if (action === 'index') {
         const res = await aiApi.indexRagDocument(selectedId);
-        setNotice(`Đã lập chỉ mục xong tài liệu (${res.so_doan} đoạn nội dung sẵn sàng tra cứu).`);
+        setOtherDraft((prev) => ({
+          ...prev,
+          ragJobState: res.rag_job_state ?? (res.queued ? 'running' : 'ready'),
+        }));
+        setNotice(
+          res.queued
+            ? 'Đã đưa tài liệu vào hàng đợi lập chỉ mục bất đồng bộ.'
+            : `Đã lập chỉ mục xong tài liệu (${res.so_doan} đoạn nội dung sẵn sàng tra cứu).`,
+        );
       } else {
         const res = await aiApi.updateRagStatus(selectedId, action);
-        setOtherDraft((prev) => ({ ...prev, status: res.document.trang_thai }));
+        setOtherDraft((prev) => ({
+          ...prev,
+          status: res.document.trang_thai,
+          ragJobState: res.document.rag_job_state ?? prev.ragJobState,
+        }));
         setNotice(
           `Đã cập nhật trạng thái tài liệu sang "${STATUS_META[action]?.label ?? action}".`,
         );
@@ -703,6 +891,23 @@ export function QtndDomainPanel({
           <h3 className="text-lg sm:text-xl font-bold text-white">{labels[mode]}</h3>
           <p className="text-xs sm:text-sm text-slate-400 mt-0.5">{subtitles[mode]}</p>
         </div>
+
+        {mode === 'rag' && ragObsSummary && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200">
+              7 ngày: <strong>{ragObsSummary.totals.queries}</strong> truy vấn
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+              Grounded: <strong>{(ragObsSummary.totals.groundedRate * 100).toFixed(1)}%</strong>
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300">
+              Tier 2/3 &amp; IDK: <strong>{(ragObsSummary.totals.fallbackOrIdkRate * 100).toFixed(1)}%</strong>
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300">
+              Báo sai chờ xử lý: <strong>{ragObsSummary.feedback.openIssues}</strong>
+            </span>
+          </div>
+        )}
 
         {section === 'questions' && (
           <div className="flex flex-wrap items-center gap-2">
@@ -1299,7 +1504,11 @@ export function QtndDomainPanel({
                     const rowStatus = str(r.trang_thai);
                     const rowVersion = Number(r.phien_ban ?? 1);
                     const stMeta = STATUS_META[rowStatus] ?? STATUS_META.draft;
-                    const ragState = str(r.rag_job_state) || 'ready';
+                    const ragState = str(r.rag_job_state) || 'idle';
+                    const ragJobMeta = RAG_JOB_STATE_META[ragState] ?? RAG_JOB_STATE_META.idle;
+                    const isLessonSyncedRow = mode === 'rag' && str(r.nguon_loai) === 'lesson_sync';
+                    const rowTier = str(r.muc_truy_cap) || 'free';
+                    const rowFileName = str(r.ten_tep_goc) || str(r.duong_dan_tep);
                     return (
                       <tr
                         key={rowId}
@@ -1315,10 +1524,31 @@ export function QtndDomainPanel({
                             <div className="font-semibold text-white group-hover:text-emerald-300 transition line-clamp-2">
                               {rowTitle || rowId}
                             </div>
-                            <div className="text-xs text-slate-400 mt-0.5">
-                              {mode === 'matrices'
-                                ? `${Number(r.tong_so_cau ?? 0)} câu · ${Number(r.so_de_da_sinh ?? 0)} đề đã sinh`
-                                : `${Number(r.so_doan ?? 0)} đoạn nội dung`}
+                            <div className="text-xs text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
+                              {mode === 'matrices' ? (
+                                <span>
+                                  {Number(r.tong_so_cau ?? 0)} câu · {Number(r.so_de_da_sinh ?? 0)} đề đã sinh
+                                </span>
+                              ) : (
+                                <>
+                                  {isLessonSyncedRow ? (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-200 border border-indigo-400/35 text-[10px] font-semibold">
+                                      <BookMarked className="w-2.5 h-2.5" />
+                                      <span>Bài giảng đồng bộ</span>
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-700/60 text-slate-300 text-[10px] font-medium">
+                                      QTND nạp tay
+                                    </span>
+                                  )}
+                                  {rowFileName && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] text-cyan-300 truncate max-w-[190px]">
+                                      <FileText className="w-3 h-3 shrink-0" />
+                                      <span className="truncate">{rowFileName}</span>
+                                    </span>
+                                  )}
+                                </>
+                              )}
                             </div>
                           </button>
                         </td>
@@ -1328,9 +1558,20 @@ export function QtndDomainPanel({
                             {mode === 'rag' && r.khoi_lop ? ` · Lớp ${String(r.khoi_lop)}` : ''}
                           </div>
                           <div className="text-slate-400">
-                            {mode === 'matrices'
-                              ? EXAM_TYPE_LABELS[str(r.loai_de)] || str(r.loai_de)
-                              : str(r.nguon) || 'Nội bộ'}
+                            {mode === 'matrices' ? (
+                              EXAM_TYPE_LABELS[str(r.loai_de)] || str(r.loai_de)
+                            ) : (
+                              <>
+                                {r.ma_chu_de ? `${resolveTopicName(r.ma_chu_de)} · ` : ''}
+                                <span
+                                  className={`font-semibold uppercase ${
+                                    rowTier === 'vip' ? 'text-amber-300' : 'text-cyan-300'
+                                  }`}
+                                >
+                                  {rowTier}
+                                </span>
+                              </>
+                            )}
                           </div>
                         </td>
                         <td className="text-xs">
@@ -1345,11 +1586,18 @@ export function QtndDomainPanel({
                               </div>
                             </>
                           ) : (
-                            <div className="text-slate-300">
-                              <div>{String(r.so_doan ?? 0)} đoạn</div>
-                              <div className="text-[11px] text-slate-400">
-                                {RAG_JOB_STATE_LABELS[ragState] ?? 'Sẵn sàng tra cứu'}
+                            <div className="space-y-1">
+                              <div className="text-slate-200 font-medium">
+                                {String(r.so_doan ?? 0)} đoạn
                               </div>
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${ragJobMeta.cls}`}
+                              >
+                                {ragState === 'running' && (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                )}
+                                <span>{ragJobMeta.label}</span>
+                              </span>
                             </div>
                           )}
                         </td>
@@ -1410,10 +1658,38 @@ export function QtndDomainPanel({
                                 disabled={busy}
                                 onClick={() => openEditById('rag', rowId, r)}
                                 className="px-2.5 py-1 rounded-md border border-slate-700 bg-[#0b1120] hover:border-emerald-500/60 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                                title={
+                                  isLessonSyncedRow
+                                    ? 'Xem chi tiết (chỉnh sửa tại Quản lý Bài giảng)'
+                                    : 'Chỉnh sửa tài liệu RAG'
+                                }
                               >
-                                <Pencil className="w-3 h-3" />
-                                <span>Sửa</span>
+                                {isLessonSyncedRow ? (
+                                  <>
+                                    <Eye className="w-3 h-3 text-indigo-300" />
+                                    <span>Xem</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Pencil className="w-3 h-3" />
+                                    <span>Sửa</span>
+                                  </>
+                                )}
                               </button>
+                              {rowStatus !== 'revoked' && rowStatus !== 'archived' && (
+                                <button
+                                  type="button"
+                                  disabled={busy || ragState === 'running'}
+                                  onClick={() => handleQuickReindexRag(rowId)}
+                                  className="px-2.5 py-1 rounded-md border border-emerald-500/40 bg-emerald-600/15 hover:bg-emerald-600/30 text-xs font-semibold text-emerald-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                                  title="Lập chỉ mục lại tài liệu RAG"
+                                >
+                                  <RefreshCw
+                                    className={`w-3 h-3 ${ragState === 'running' ? 'animate-spin' : ''}`}
+                                  />
+                                  <span>Chỉ mục</span>
+                                </button>
+                              )}
                               {rowStatus === 'approved' && onOpenAiGenerateFromDoc && (
                                 <button
                                   type="button"
@@ -1499,6 +1775,9 @@ export function QtndDomainPanel({
           }
           onGenerate={handleGenerateMatrix}
           onRagAction={handleRagAction}
+          pendingRagFile={pendingRagFile}
+          onPendingRagFileChange={setPendingRagFile}
+          onUploadRagFile={handleUploadRagFile}
           onOpenAiGenerateFromDoc={onOpenAiGenerateFromDoc}
           onClose={closeEditor}
         />

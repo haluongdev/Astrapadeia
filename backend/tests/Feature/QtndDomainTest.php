@@ -100,6 +100,8 @@ final class QtndDomainTest extends TestCaseHelper
         self::assertSame('revoked',$doc->trang_thai);
         self::assertSame(2,$doc->rag_version);
         self::assertFalse($db->table('tai_lieu_tri_thuc_doan')->where('ma_tai_lieu',$id)->where('rag_version',2)->exists());
+        // Trigger/cleanup Bước 3: toàn bộ chunk mồ côi của tài liệu đã thu hồi phải bị xóa sạch
+        self::assertSame(0,$db->table('tai_lieu_tri_thuc_doan')->where('ma_tai_lieu',$id)->count());
         $this->api('POST',"$base/index/$id",[],status:400);
     }
 }

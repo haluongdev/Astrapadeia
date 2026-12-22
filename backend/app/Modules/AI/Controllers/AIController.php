@@ -8,6 +8,7 @@ use App\Http\Support\ScholyxJsonResponse;
 use App\Http\Support\ScholyxRequestInput;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Scholyx\Modules\AI\Services\AIService;
 
 final class AIController
@@ -71,10 +72,23 @@ final class AIController
         );
     }
 
+    public function uploadRagDocumentFile(Request $req): JsonResponse
+    {
+        $docId = (string)ScholyxRequestInput::route($req, 'docId', '');
+        return ScholyxJsonResponse::make(
+            $this->service->uploadRagDocumentFile(
+                ScholyxRequestInput::actorId($req),
+                $docId,
+                $req->file('file')
+            )
+        );
+    }
+
     public function indexRagDocument(Request $req): JsonResponse
     {
         $docId = (string)ScholyxRequestInput::route($req, 'docId', '');
-        return ScholyxJsonResponse::make($this->service->indexRagDocument($docId));
+        $result = $this->service->enqueueRagIndexing($docId);
+        return ScholyxJsonResponse::make($result, !empty($result['queued']) ? 202 : 200);
     }
 
     public function generateDraftQuestions(Request $req): JsonResponse
@@ -144,5 +158,68 @@ final class AIController
     public function testAiConnection(Request $req): JsonResponse
     {
         return ScholyxJsonResponse::noStore($this->service->testAiConnection(ScholyxRequestInput::body($req)));
+    }
+
+    public function observabilitySummary(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->getObservabilitySummary($req->query()));
+    }
+
+    public function observabilityLogs(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->listRagQueryLogs($req->query()));
+    }
+
+    public function observabilityFeedback(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->listAiFeedbackIssues($req->query()));
+    }
+
+    public function resolveObservabilityFeedback(Request $req): JsonResponse
+    {
+        $messageId = (int)ScholyxRequestInput::route($req, 'messageId', '0');
+        return ScholyxJsonResponse::make(
+            $this->service->resolveAiFeedbackIssue(
+                ScholyxRequestInput::actorId($req),
+                $messageId,
+                ScholyxRequestInput::body($req)
+            )
+        );
+    }
+
+    public function exportObservabilityFeedbackJsonl(Request $req): Response
+    {
+        $jsonl = $this->service->exportAiFeedbackJsonl($req->query());
+        return new Response($jsonl, 200, [
+            'Content-Type' => 'application/x-ndjson; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="ai-feedback-golden-qa.jsonl"',
+            'Cache-Control' => 'no-store',
+        ]);
+    }
+
+    public function ragHealth(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore(
+            $this->service->getRagHealth(ScholyxRequestInput::actorId($req))
+        );
+    }
+
+    public function clearSemanticCache(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::make(
+            $this->service->clearSemanticCache(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req))
+        );
+    }
+
+    public function triggerRagReindex(Request $req): JsonResponse
+    {
+        $res = $this->service->triggerRagReindex(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req));
+        return ScholyxJsonResponse::make($res, !empty($res['queued']) ? 202 : 200);
+    }
+
+    public function getRagReindexRun(Request $req): JsonResponse
+    {
+        $runUuid = (string)ScholyxRequestInput::route($req, 'runUuid', '');
+        return ScholyxJsonResponse::noStore($this->service->getRagReindexRun($runUuid));
     }
 }

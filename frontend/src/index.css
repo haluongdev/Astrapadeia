@@ -572,8 +572,8 @@ html[data-theme="day"] .cosmic-card {
 }
 
 /* Header thanh điều hướng trên cùng chế độ Ban đêm: giữ tông công nghệ tối hài hòa + chữ trắng */
-body > #root > div > header,
-body > #root > div > header.cosmic-glass {
+body > #root > div:not(.qtnd-shell) > header,
+body > #root > div:not(.qtnd-shell) > header.cosmic-glass {
   background: linear-gradient(105deg, #071330 0%, #0b2254 45%, #0e3a78 82%, #0a4d8c 100%) !important;
   border-color: rgba(56, 189, 248, 0.35) !important;
   box-shadow:
@@ -583,9 +583,9 @@ body > #root > div > header.cosmic-glass {
 }
 
 /* Header trên cùng & Footer chế độ Ban ngày: màu xanh dương nhạt tươi sáng + chữ đậm sắc nét */
-html[data-theme="day"] body > #root > div > header,
-html[data-theme="day"] body > #root > div > header.cosmic-glass,
-html[data-theme="day"] body > #root > div > footer {
+html[data-theme="day"] body > #root > div:not(.qtnd-shell) > header,
+html[data-theme="day"] body > #root > div:not(.qtnd-shell) > header.cosmic-glass,
+html[data-theme="day"] body > #root > div:not(.qtnd-shell) > footer {
   background: linear-gradient(105deg, #bfdbfe 0%, #93c5fd 52%, #bae6fd 100%) !important;
   border-color: rgba(59, 130, 246, 0.32) !important;
   box-shadow:
@@ -633,9 +633,9 @@ html[data-theme="day"] header .scholyx-theme-toggle svg {
   color: #0c2d57 !important;
 }
 
-html[data-theme="day"] header > div > div:first-child button,
-html[data-theme="day"] header > div > div:first-child span,
-html[data-theme="day"] header > div > div:first-child p,
+html[data-theme="day"] header:not(.qtnd-topbar) > div > div:first-child button,
+html[data-theme="day"] header:not(.qtnd-topbar) > div > div:first-child span,
+html[data-theme="day"] header:not(.qtnd-topbar) > div > div:first-child p,
 html[data-theme="day"] footer,
 html[data-theme="day"] footer * {
   color: #0c2d57 !important;
@@ -1342,11 +1342,31 @@ html[data-theme="day"] .astr-3d-stage .astr-cube-face {
    Đồng bộ nền Ngày & Đêm vũ trụ (day-cosmos-bg.jpg / night-cosmos-bg.jpg)
    và thẻ kính glassmorphism giống giao diện trang học sinh.
    ========================================================================== */
+html:has(.qtnd-shell),
+body:has(.qtnd-shell),
+#root:has(.qtnd-shell) {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .qtnd-shell {
   background-color: transparent !important;
   background-image: none !important;
   color: #e2e8f0;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.qtnd-shell main.qtnd-workspace,
+.qtnd-sidebar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+html[data-theme="day"] .qtnd-shell main.qtnd-workspace,
+html[data-theme="day"] .qtnd-sidebar {
+  scrollbar-color: rgba(100, 116, 139, 0.4) transparent;
 }
 
 html[data-theme="day"] .qtnd-shell {
@@ -1424,12 +1444,26 @@ html[data-theme="day"] .qtnd-topbar nav[aria-label="Breadcrumb"] svg {
 }
 
 html[data-theme="day"] .qtnd-topbar .qtnd-topbar-btn {
+  background-color: transparent !important;
+  border-color: transparent !important;
   color: #0c2d57 !important;
 }
 
 html[data-theme="day"] .qtnd-topbar .qtnd-topbar-btn:hover {
   background-color: rgba(12, 45, 87, 0.11) !important;
   color: #071b36 !important;
+}
+
+html[data-theme="day"] .qtnd-topbar .qtnd-brand-title {
+  color: #0c2d57 !important;
+}
+
+html[data-theme="day"] .qtnd-topbar .qtnd-brand-subtitle {
+  color: #047857 !important;
+}
+
+html[data-theme="day"] .qtnd-topbar .qtnd-topbar-divider {
+  background-color: rgba(12, 45, 87, 0.22);
 }
 
 .qtnd-topbar .qtnd-topbar-user {

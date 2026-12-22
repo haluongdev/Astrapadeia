@@ -20,12 +20,15 @@ import {
   FileQuestion,
   X,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Target,
+  PenTool,
+  ChevronRight,
+  ScanText
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { aiApi, AIStatusResponse } from '../services/aiApi';
-import { API_BASE_URL } from '../services/http/apiClient';
-import { findStrictRagMatches, generateFastNaturalAiReply, normalizeStudentQuery } from '../services/fastAiEngine';
+import { aiApi, AIChatRequestBody, AIChatResponse, AIHistoryItem, AIStatusResponse } from '../services/aiApi';
+import { ApiError, formatApiError } from '../services/http/apiClient';
 import { RichLessonContent } from './common/RichLessonContent';
 import { InfoTooltip } from './common/InfoTooltip';
 import { AIChatMessage, AIChatTaskSession, Question } from '../types';
@@ -73,10 +76,164 @@ const WELCOME_MSG: AIChatMessage = {
   id: 'welcome-astrapeidia',
   role: 'assistant',
   content:
-    'Xin chào! Mình là **Trợ lý AI Astrapeidia** (vận hành trên nền tảng **Gemini 4 Hydrogen**). Bạn có thể nhập câu hỏi tự nhiên, **tải ảnh bài tập** hoặc **ghi âm giọng nói** (hỗ trợ cả luyện nói Tiếng Anh). Mình ưu tiên tra cứu kho tri thức đã duyệt và tự động tìm nguồn giáo dục chính thống khi cần mở rộng.',
+    'Xin chào! Mình là **Trợ lý AI Astrapeidia**. Bạn có thể nhập câu hỏi tự nhiên, **tải ảnh bài tập** hoặc **ghi âm giọng nói** (hỗ trợ cả luyện nói Tiếng Anh). Mình ưu tiên tra cứu kho tài liệu đã kiểm duyệt của hệ thống và ghi rõ nguồn trích dẫn minh bạch.',
   timestamp: 'Sẵn sàng',
   sourceTier: 'internal_rag'
 };
+
+/**
+ * Ổn định Markdown + LaTeX đang stream dở để tránh crash hoặc nháy lỗi đỏ KaTeX
+ * khi một biểu thức `$ ... $`, `$$ ... $$`, inline code `` `...` `` hoặc code fence đang mở dở.
+ */
+function stabilizeStreamingMarkdown(raw: string): string {
+  if (!raw) return '';
+  let inFence: '```' | '~~~' | null = null;
+  let inInlineCode = false;
+  let mathMode: '$' | '$$' | null = null;
+  let mathOpenPos = -1;
+
+  const len = raw.length;
+  for (let i = 0; i < len; i++) {
+    const ch = raw[i];
+    const atLineStart = i === 0 || raw[i - 1] === '\n';
+
+    if (!inInlineCode && atLineStart) {
+      if (raw.startsWith('```', i)) {
+        inFence = inFence === '```' ? null : inFence === null ? '```' : inFence;
+        i += 2;
+        continue;
+      }
+      if (raw.startsWith('~~~', i)) {
+        inFence = inFence === '~~~' ? null : inFence === null ? '~~~' : inFence;
+        i += 2;
+        continue;
+      }
+    }
+
+    if (inFence !== null) {
+      continue;
+    }
+
+    if (ch === '`') {
+      inInlineCode = !inInlineCode;
+      continue;
+    }
+
+    if (inInlineCode) {
+      continue;
+    }
+
+    if (ch === '\\' && i + 1 < len) {
+      i += 1;
+      continue;
+    }
+
+    if (mathMode === '$' && ch === '\n' && raw[i + 1] === '\n') {
+      mathMode = null;
+      mathOpenPos = -1;
+      continue;
+    }
+
+    if (ch === '$') {
+      if (raw[i + 1] === '$') {
+        if (mathMode === '$$') {
+          mathMode = null;
+          mathOpenPos = -1;
+        } else if (mathMode === null) {
+          mathMode = '$$';
+          mathOpenPos = i;
+        }
+        i += 1;
+      } else {
+        if (mathMode === '$') {
+          mathMode = null;
+          mathOpenPos = -1;
+        } else if (mathMode === null) {
+          mathMode = '$';
+          mathOpenPos = i;
+        }
+      }
+    }
+  }
+
+  if (inFence !== null) {
+    return `${raw}\n${inFence}`;
+  }
+  if (inInlineCode) {
+    return `${raw}\``;
+  }
+  if (mathMode !== null && mathOpenPos >= 0) {
+    const escaped = mathMode === '$$' ? '\\$\\$' : '\\$';
+    return `${raw.slice(0, mathOpenPos)}${escaped}${raw.slice(mathOpenPos + mathMode.length)}`;
+  }
+  return raw;
+}
+
+function formatCitationPageLabel(pageStart?: number | null, pageEnd?: number | null): string | null {
+  if (typeof pageStart !== 'number' || !Number.isFinite(pageStart) || pageStart < 1) {
+    return null;
+  }
+  if (typeof pageEnd === 'number' && Number.isFinite(pageEnd) && pageEnd > pageStart) {
+    return `Trang ${pageStart}–${pageEnd}`;
+  }
+  return `Trang ${pageStart}`;
+}
+
+function formatHistoryTimestamp(raw?: string): string {
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+}
+
+function buildSessionsFromServerHistory(items: AIHistoryItem[]): AIChatTaskSession[] {
+  const bySession = new Map<string, AIChatMessage[]>();
+  const firstUserTitle = new Map<string, string>();
+  const firstTs = new Map<string, string>();
+  const lastTs = new Map<string, string>();
+
+  for (const row of items) {
+    const sid = String(row.ma_phien || '').trim();
+    if (!sid) continue;
+    const ts = formatHistoryTimestamp(row.tao_luc);
+    if (!firstTs.has(sid)) firstTs.set(sid, ts);
+    lastTs.set(sid, ts);
+
+    const isUser = row.ben_gui === 'hoc_sinh';
+    if (isUser && !firstUserTitle.has(sid)) {
+      const txt = String(row.noi_dung || '').trim();
+      firstUserTitle.set(sid, txt.slice(0, 38) + (txt.length > 38 ? '...' : ''));
+    }
+
+    const msg: AIChatMessage = {
+      id: `${isUser ? 'usr' : 'ai'}-${row.ma_tin_nhan}`,
+      serverMessageId: row.ma_tin_nhan,
+      role: isUser ? 'user' : 'assistant',
+      content: String(row.noi_dung || ''),
+      timestamp: ts,
+      sources: Array.isArray(row.nguon_trich_dan) ? row.nguon_trich_dan : [],
+      feedback: row.huu_ich === true ? 'helpful' : row.huu_ich === false ? 'not_helpful' : undefined,
+      reported: Boolean(row.bao_cao_sai),
+    };
+    const list = bySession.get(sid) || [];
+    list.push(msg);
+    bySession.set(sid, list);
+  }
+
+  const built: AIChatTaskSession[] = [];
+  for (const [sid, msgs] of bySession.entries()) {
+    built.push({
+      id: `srv-${sid}`,
+      serverSessionId: sid,
+      title: firstUserTitle.get(sid) || 'Phiên hỏi đáp đã lưu',
+      category: 'general',
+      createdAt: firstTs.get(sid) || '',
+      updatedAt: lastTs.get(sid) || '',
+      messages: [WELCOME_MSG, ...msgs],
+    });
+  }
+  return built.reverse();
+}
 
 /** Nén ảnh phía client về tối đa 800px (chất lượng 0.68, < 120KB) để xử lý siêu nhanh, không quá tải */
 async function compressImageToBase64(file: File): Promise<{ base64: string; mime: string }> {
@@ -119,13 +276,12 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
 }) => {
   const {
     currentUser,
-    chapters,
-    lessons,
-    questions,
     aiDailyUsage,
     maxAIDailyUsage,
+    syncAiQuota,
     rateAIMessage,
-    reportAIMessage
+    reportAIMessage,
+    navigateTo
   } = useApp();
 
   const storageKey = `astrapeidia_ai_tasks_${currentUser.id}`;
@@ -175,19 +331,41 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const streamFlushTimerRef = useRef<number | null>(null);
 
   const activeSession = sessions.find(s => s.id === activeSessionId) || sessions[0];
   const isLimitReached = aiDailyUsage >= maxAIDailyUsage;
 
-  // Lưu lịch sử phiên chat cục bộ (loại bỏ chuỗi base64 ảnh/âm thanh để không bao giờ quá tải localStorage)
+  // Dọn sạch luồng SSE & timer nếu rời màn hình hoặc unmount để tránh rò rỉ bộ nhớ
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort();
+      streamAbortRef.current = null;
+      if (streamFlushTimerRef.current !== null) {
+        window.clearTimeout(streamFlushTimerRef.current);
+        streamFlushTimerRef.current = null;
+      }
+      if (recordTimerRef.current !== null) {
+        window.clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Lưu lịch sử phiên chat cục bộ (loại bỏ chuỗi base64 ảnh/âm thanh và cờ isStreaming tạm thời)
   useEffect(() => {
     try {
       const lightweight = sessions.slice(0, 15).map(s => ({
         ...s,
-        messages: s.messages.slice(-40).map(m => ({
-          ...m,
-          attachmentPreviewUrl: m.attachmentPreviewUrl?.startsWith('data:') ? null : m.attachmentPreviewUrl,
-        })),
+        messages: s.messages
+          .filter(m => !m.isStreaming || m.content.trim().length > 0)
+          .slice(-40)
+          .map(m => ({
+            ...m,
+            isStreaming: false,
+            attachmentPreviewUrl: m.attachmentPreviewUrl?.startsWith('data:') ? null : m.attachmentPreviewUrl,
+          })),
       }));
       localStorage.setItem(storageKey, JSON.stringify(lightweight));
     } catch {
@@ -200,16 +378,48 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeSession?.messages.length, isGenerating]);
 
-  // Kiểm tra trạng thái AI Service từ backend
+  // Kiểm tra trạng thái AI Service & đồng bộ lịch sử hội thoại + hạn mức từ PostgreSQL
   useEffect(() => {
-    if (currentUser.id === 'guest') return;
+    if (currentUser.id === 'guest') {
+      setAiStatus(null);
+      return;
+    }
     let active = true;
+
     void aiApi
       .status()
       .then(res => {
-        if (active) setAiStatus(res);
+        if (!active) return;
+        setAiStatus(res);
+        if (res.quota) {
+          syncAiQuota(res.quota.usedToday, res.quota.dailyLimit);
+        }
       })
       .catch(() => {});
+
+    void aiApi
+      .history()
+      .then(res => {
+        if (!active) return;
+        if (res.quota) {
+          syncAiQuota(res.quota.usedToday, res.quota.dailyLimit);
+        }
+        if (Array.isArray(res.items) && res.items.length > 0) {
+          const serverSessions = buildSessionsFromServerHistory(res.items);
+          if (serverSessions.length > 0) {
+            setSessions(prev => {
+              const serverIds = new Set(serverSessions.map(s => s.serverSessionId));
+              const localDrafts = prev.filter(
+                s => !s.serverSessionId || !serverIds.has(s.serverSessionId)
+              );
+              const merged = [...serverSessions, ...localDrafts].slice(0, 15);
+              return merged.length > 0 ? merged : prev;
+            });
+          }
+        }
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
     };
@@ -369,11 +579,21 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     }
   };
 
-  // Gửi tin nhắn (văn bản / hình ảnh / âm thanh) tới Gemini 4 Hydrogen
+  const handleStopStreaming = () => {
+    streamAbortRef.current?.abort();
+  };
+
+  // Gửi tin nhắn (văn bản / hình ảnh / âm thanh) qua True SSE Streaming (`POST /api/ai/chat/stream`),
+  // tự động fallback sang `POST /api/ai/chat` nếu lỗi kết nối/5xx trước khi server lưu tin.
   const handleSend = async (overrideText?: string) => {
     const text = (overrideText ?? inputPrompt).trim();
     const hasMedia = Boolean(attachedImage || attachedAudio);
     if ((!text && !hasMedia) || isGenerating) return;
+
+    if (currentUser.id === 'guest') {
+      setAiNotice('Vui lòng đăng nhập tài khoản học sinh để sử dụng Trợ lý AI và lưu lịch sử học tập.');
+      return;
+    }
 
     if (isLimitReached) {
       onOpenVIPModal();
@@ -381,6 +601,8 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     }
 
     const now = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    const targetSessionId = activeSession.id;
+    const existingServerSessionId = activeSession.serverSessionId || undefined;
     const userMsg: AIChatMessage = {
       id: `usr-${Date.now()}`,
       role: 'user',
@@ -390,18 +612,28 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
       attachmentPreviewUrl: attachedImage?.base64 || attachedAudio?.previewUrl || null,
       attachmentName: attachedImage?.name || (attachedAudio ? `Ghi âm (${attachedAudio.durationSec}s)` : null)
     };
+    const streamMsgId = `ai-stream-${Date.now()}`;
+    const placeholderMsg: AIChatMessage = {
+      id: streamMsgId,
+      role: 'assistant',
+      content: '',
+      timestamp: now,
+      isStreaming: true,
+      sources: [],
+      citations: [],
+    };
 
     const currentImg = attachedImage;
     const currentAud = attachedAudio;
 
     setSessions(prev =>
       prev.map(s =>
-        s.id === activeSession.id
+        s.id === targetSessionId
           ? {
               ...s,
               title: s.messages.length <= 1 ? (userMsg.content.slice(0, 36) + (userMsg.content.length > 36 ? '...' : '')) : s.title,
               updatedAt: now,
-              messages: [...s.messages, userMsg]
+              messages: [...s.messages, userMsg, placeholderMsg]
             }
           : s
       )
@@ -411,120 +643,304 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     setAttachedImage(null);
     setAttachedAudio(null);
     setIsGenerating(true);
-    setThinkingProgress(18);
-    setThinkingStage('Đang phân tích câu hỏi & chuẩn hóa ngôn ngữ tự nhiên...');
+    setThinkingProgress(25);
+    setThinkingStage(
+      hasMedia
+        ? 'Đang đọc đề bài từ hình ảnh/âm thanh & truy xuất kho SGK GDPT 2018...'
+        : 'Đang truy xuất kho tri thức đã kiểm duyệt (RAG)...',
+    );
     setAiNotice(null);
 
-    const waitMs = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
+    streamAbortRef.current?.abort();
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
 
-    try {
-      let assistantMsg: AIChatMessage | null = null;
+    const combinedText = [text, currentAud?.transcript].filter(Boolean).join(' ').trim();
+    const requestBody: AIChatRequestBody = {
+      message: combinedText || userMsg.content,
+      sessionId: existingServerSessionId,
+      questionId: injectedQuestion?.id,
+      subjectId: injectedQuestion?.subjectId,
+      imageBase64: currentImg?.base64,
+      imageMime: currentImg?.mime,
+      audioBase64: currentAud?.base64,
+      audioMime: currentAud?.mime,
+      allowExternal: true,
+    };
 
-      await waitMs(140);
-      setThinkingProgress(35);
-      setThinkingStage('Đang phân tích toàn bộ ý định & ngữ nghĩa câu hỏi...');
+    let accumulatedText = '';
+    let receivedAnyDelta = false;
+    let receivedDone = false;
+    let receivedServerError = false;
 
-      const combinedText = [userMsg.content, currentAud?.transcript].filter(Boolean).join(' ').trim();
-      const normalized = normalizeStudentQuery(combinedText);
-      // Tra cứu chính xác Chương/Bài & kiến thức trọng tâm cùng môn (không bao giờ lấy nhầm môn khác)
-      const strictRag = !currentImg ? findStrictRagMatches(normalized, chapters, lessons) : { contextText: '', matchedTitles: [], topKps: [] };
+    const updatePlaceholder = (patch: Partial<AIChatMessage>) => {
+      setSessions(prev =>
+        prev.map(s =>
+          s.id === targetSessionId
+            ? {
+                ...s,
+                messages: s.messages.map(m => (m.id === streamMsgId ? { ...m, ...patch } : m)),
+              }
+            : s
+        )
+      );
+    };
 
-      setThinkingProgress(62);
-      setThinkingStage('Astrapeidia AI đang suy luận câu trả lời...');
+    const removePlaceholderIfEmpty = () => {
+      setSessions(prev =>
+        prev.map(s =>
+          s.id === targetSessionId
+            ? {
+                ...s,
+                messages: s.messages
+                  .filter(m => !(m.id === streamMsgId && !m.content.trim()))
+                  .map(m => (m.id === streamMsgId ? { ...m, isStreaming: false } : m)),
+              }
+            : s
+        )
+      );
+    };
 
-      // 1. Ưu tiên gọi trực tiếp Fast AI LLM (Gemini API thật kèm lịch sử trò chuyện & Google Search Grounding)
-      try {
-        const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 16000);
-        const recentHistory = activeSession.messages
-          .slice(-6)
-          .map(m => ({ role: m.role, content: m.content }));
-        try {
-          const resp = await fetch(`${API_BASE_URL}/api/ai/fast-chat`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              message: combinedText || userMsg.content,
-              ragContext: strictRag.contextText,
-              imageBase64: currentImg?.base64 || '',
-              imageMime: currentImg?.mime || 'image/jpeg',
-              history: recentHistory,
-            }),
-          });
-          if (resp.ok) {
-            const data = await resp.json().catch(() => null);
-            if (data?.ok && data?.reply) {
-              setThinkingProgress(92);
-              setThinkingStage('Đang kiểm tra công thức & hoàn thiện lời giải...');
-              assistantMsg = {
-                id: `ai-llm-${Date.now()}`,
-                role: 'assistant',
-                content: String(data.reply),
-                timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-                sources: strictRag.matchedTitles,
-                externalSources: Array.isArray(data.externalSources) ? data.externalSources : [],
-                sourceTier: data.sourceTier || (strictRag.matchedTitles.length > 0 ? 'internal_rag' : 'official_edu'),
-                accuracyWarning: data.accuracyWarning || null,
-              };
-            }
-          }
-        } finally {
-          window.clearTimeout(timer);
-        }
-      } catch {
-        // Fallback sang bộ phân tích ý định toàn câu phía client
+    const applyFinalResponse = (res: AIChatResponse) => {
+      if (streamFlushTimerRef.current !== null) {
+        window.clearTimeout(streamFlushTimerRef.current);
+        streamFlushTimerRef.current = null;
       }
-
-      // 2. Fallback thông minh khi offline hoặc Gemini API đang bận
-      if (!assistantMsg) {
-        setThinkingProgress(88);
-        setThinkingStage('Đang tổng hợp lời giải & đối chiếu nguồn giáo dục chính thức...');
-        const fastRes = generateFastNaturalAiReply({
-          rawMessage: userMsg.content,
-          chapters,
-          lessons,
-          questions,
-          contextQuestion: injectedQuestion,
-          hasImage: Boolean(currentImg),
-          imageName: currentImg?.name,
-          hasAudio: Boolean(currentAud),
-          audioTranscript: currentAud?.transcript,
-        });
-        assistantMsg = {
-          id: `ai-fast-${Date.now()}`,
-          role: 'assistant',
-          content: fastRes.reply,
-          timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-          sources: fastRes.sources,
-          externalSources: fastRes.externalSources,
-          sourceTier: fastRes.sourceTier,
-          accuracyWarning: fastRes.accuracyWarning,
-        };
+      if (res.quota) {
+        syncAiQuota(res.quota.usedToday, res.quota.dailyLimit);
       }
+      const doneTs = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      const finalAssistantMsg: AIChatMessage = {
+        id: `ai-${res.aiMessageId}`,
+        serverMessageId: res.aiMessageId,
+        role: 'assistant',
+        content: String(res.reply || accumulatedText || ''),
+        timestamp: doneTs,
+        isStreaming: false,
+        sources: Array.isArray(res.sources) ? res.sources : [],
+        citations: Array.isArray(res.citations) ? res.citations : [],
+        externalSources: Array.isArray(res.externalSources) ? res.externalSources : [],
+        sourceTier: res.sourceTier,
+        accuracyWarning: res.accuracyWarning ?? null,
+        grounded: Boolean(res.grounded),
+        confidenceScore: typeof res.confidenceScore === 'number' ? res.confidenceScore : null,
+        isExamMode: Boolean(res.isExamMode),
+        mode: res.mode,
+        recommendations: res.recommendations ?? null,
+        mediaExtraction: res.mediaExtraction ?? null,
+        personalizationSummary: res.personalizationSummary ?? null,
+      };
 
       setThinkingProgress(100);
       setThinkingStage('Hoàn thành phân tích!');
-      await waitMs(100);
 
       setSessions(prev =>
         prev.map(s =>
-          s.id === activeSession.id
-            ? { ...s, updatedAt: assistantMsg!.timestamp, messages: [...s.messages, assistantMsg!] }
+          s.id === targetSessionId
+            ? {
+                ...s,
+                serverSessionId: res.sessionId || s.serverSessionId,
+                updatedAt: doneTs,
+                messages: s.messages.map(m => {
+                  if (m.id === userMsg.id && res.userMessageId) {
+                    return { ...m, serverMessageId: res.userMessageId };
+                  }
+                  if (m.id === streamMsgId) {
+                    return finalAssistantMsg;
+                  }
+                  return m;
+                }),
+              }
             : s
         )
       );
       if (onClearInjectedQuestion) onClearInjectedQuestion();
+    };
+
+    const scheduleDeltaFlush = () => {
+      if (streamFlushTimerRef.current !== null) return;
+      streamFlushTimerRef.current = window.setTimeout(() => {
+        streamFlushTimerRef.current = null;
+        updatePlaceholder({ content: accumulatedText, isStreaming: true });
+      }, 40);
+    };
+
+    const handleFatalError = (error: unknown) => {
+      removePlaceholderIfEmpty();
+      if (error instanceof ApiError) {
+        if (error.status === 401) {
+          setAiNotice('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục hỏi Trợ lý AI.');
+        } else if (error.status === 403 && error.code === 'AI_DAILY_QUOTA_EXCEEDED') {
+          syncAiQuota(maxAIDailyUsage, maxAIDailyUsage);
+          setAiNotice(error.message);
+          onOpenVIPModal();
+        } else {
+          setAiNotice(formatApiError(error, error.message));
+        }
+      } else {
+        setAiNotice(error instanceof Error ? error.message : 'Không thể xử lý yêu cầu AI. Vui lòng thử lại.');
+      }
+    };
+
+    try {
+      setThinkingProgress(45);
+      setThinkingStage('Đang kết nối luồng phản hồi thời gian thực (SSE)...');
+
+      await aiApi.streamChat(
+        requestBody,
+        {
+          onCitations: citPayload => {
+            setThinkingProgress(72);
+            setThinkingStage('Đang sinh lời giải kèm trích dẫn nguồn...');
+            updatePlaceholder({
+              sources: Array.isArray(citPayload.sources) ? citPayload.sources : [],
+              citations: Array.isArray(citPayload.citations) ? citPayload.citations : [],
+              externalSources: Array.isArray(citPayload.externalSources) ? citPayload.externalSources : [],
+              sourceTier: citPayload.sourceTier,
+              accuracyWarning: citPayload.accuracyWarning ?? null,
+              grounded: Boolean(citPayload.grounded),
+              confidenceScore: typeof citPayload.confidenceScore === 'number' ? citPayload.confidenceScore : null,
+              isExamMode: Boolean(citPayload.isExamMode),
+            });
+          },
+          onDelta: deltaText => {
+            if (!deltaText) return;
+            receivedAnyDelta = true;
+            accumulatedText += deltaText;
+            scheduleDeltaFlush();
+          },
+          onDone: donePayload => {
+            receivedDone = true;
+            applyFinalResponse(donePayload);
+          },
+          onError: errPayload => {
+            receivedServerError = true;
+            if (streamFlushTimerRef.current !== null) {
+              window.clearTimeout(streamFlushTimerRef.current);
+              streamFlushTimerRef.current = null;
+            }
+            if (accumulatedText.trim()) {
+              updatePlaceholder({ content: accumulatedText, isStreaming: false });
+            } else {
+              removePlaceholderIfEmpty();
+            }
+            setAiNotice(errPayload.message || 'Hệ thống AI gặp sự cố khi truyền dữ liệu.');
+          },
+        },
+        controller.signal,
+      );
+
+      // Nếu luồng kết thúc bất thường mà chưa nhận `done` lẫn `error`
+      if (!receivedDone && !receivedServerError && !controller.signal.aborted) {
+        if (!receivedAnyDelta) {
+          setThinkingProgress(65);
+          setThinkingStage('Đang chuyển sang chế độ đồng bộ dự phòng...');
+          const fallbackRes = await aiApi.chat(requestBody);
+          applyFinalResponse(fallbackRes);
+        } else {
+          if (streamFlushTimerRef.current !== null) {
+            window.clearTimeout(streamFlushTimerRef.current);
+            streamFlushTimerRef.current = null;
+          }
+          updatePlaceholder({ content: accumulatedText, isStreaming: false });
+          setAiNotice('Luồng phản hồi kết thúc sớm hơn dự kiến.');
+        }
+      }
     } catch (error) {
-      setAiNotice(error instanceof Error ? error.message : 'Không thể xử lý yêu cầu AI. Vui lòng thử lại.');
+      const isAborted =
+        controller.signal.aborted ||
+        (error instanceof DOMException && error.name === 'AbortError') ||
+        (error instanceof Error && error.name === 'AbortError');
+      if (isAborted) {
+        if (streamFlushTimerRef.current !== null) {
+          window.clearTimeout(streamFlushTimerRef.current);
+          streamFlushTimerRef.current = null;
+        }
+        if (accumulatedText.trim()) {
+          updatePlaceholder({ content: accumulatedText, isStreaming: false });
+        } else {
+          removePlaceholderIfEmpty();
+        }
+        return;
+      }
+
+      // Chỉ fallback sang POST /api/ai/chat khi lỗi kết nối/5xx TRƯỚC khi nhận token và không phải lỗi 400/401/403/422
+      const isNonRetryableClientError =
+        error instanceof ApiError &&
+        (error.status === 400 || error.status === 401 || error.status === 403 || error.status === 422);
+
+      if (!isNonRetryableClientError && !receivedAnyDelta && !receivedDone && !receivedServerError) {
+        try {
+          setThinkingProgress(65);
+          setThinkingStage('Luồng SSE gián đoạn — đang dùng chế độ dự phòng...');
+          const fallbackRes = await aiApi.chat(requestBody);
+          applyFinalResponse(fallbackRes);
+          return;
+        } catch (fallbackErr) {
+          handleFatalError(fallbackErr);
+          return;
+        }
+      }
+
+      if (accumulatedText.trim()) {
+        updatePlaceholder({ content: accumulatedText, isStreaming: false });
+        setAiNotice('Kết nối luồng phản hồi bị gián đoạn giữa chừng. Nội dung đã nhận được giữ lại phía trên.');
+      } else {
+        handleFatalError(error);
+      }
     } finally {
+      if (streamFlushTimerRef.current !== null) {
+        window.clearTimeout(streamFlushTimerRef.current);
+        streamFlushTimerRef.current = null;
+      }
+      if (streamAbortRef.current === controller) {
+        streamAbortRef.current = null;
+      }
       setIsGenerating(false);
       setThinkingProgress(0);
       setThinkingStage('');
     }
   };
 
-  const modelLabel = aiStatus?.model || 'gemini-4-hydrogen';
+  const handleMessageFeedback = async (msg: AIChatMessage, feedback: 'helpful' | 'not_helpful') => {
+    const serverId = msg.serverMessageId ?? undefined;
+    setSessions(prev =>
+      prev.map(s =>
+        s.id === activeSession.id
+          ? {
+              ...s,
+              messages: s.messages.map(m => (m.id === msg.id ? { ...m, feedback } : m)),
+            }
+          : s
+      )
+    );
+    const saved = await rateAIMessage(msg.id, feedback, serverId);
+    if (!saved && currentUser.id !== 'guest' && serverId) {
+      setAiNotice('Không thể lưu đánh giá lên máy chủ. Vui lòng thử lại.');
+    }
+  };
+
+  const handleMessageReport = async (msg: AIChatMessage) => {
+    const serverId = msg.serverMessageId ?? undefined;
+    setSessions(prev =>
+      prev.map(s =>
+        s.id === activeSession.id
+          ? {
+              ...s,
+              messages: s.messages.map(m => (m.id === msg.id ? { ...m, reported: true } : m)),
+            }
+          : s
+      )
+    );
+    const saved = await reportAIMessage(msg.id, serverId);
+    setAiNotice(
+      saved
+        ? 'Đã ghi nhận báo cáo nội dung vào hệ thống để ban biên tập QTND kiểm tra.'
+        : 'Đã đánh dấu báo cáo cục bộ (tin nhắn chưa gắn mã máy chủ).'
+    );
+  };
+
+  const modelLabel = aiStatus?.model || (aiStatus?.mode === 'rag_local_demo' ? 'Local RAG' : 'RAG AI Tutor');
 
   return (
     <div className="h-[calc(100dvh-5.5rem)] flex flex-col gap-3 overflow-hidden">
@@ -680,8 +1096,11 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
 
           {/* Danh sách tin nhắn cuộn nội bộ */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-            {activeSession.messages.map(msg => {
+            {activeSession.messages
+              .filter(msg => !(msg.isStreaming && !msg.content && (!msg.citations || msg.citations.length === 0)))
+              .map(msg => {
               const isUser = msg.role === 'user';
+              const renderedContent = msg.isStreaming ? stabilizeStreamingMarkdown(msg.content) : msg.content;
               return (
                 <div
                   key={msg.id}
@@ -719,7 +1138,62 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                     {isUser ? (
                       <div className="whitespace-pre-line">{msg.content}</div>
                     ) : (
-                      <RichLessonContent content={msg.content} />
+                      <div className="space-y-1">
+                        {renderedContent ? (
+                          <RichLessonContent content={renderedContent} />
+                        ) : msg.isStreaming ? (
+                          <span className="text-xs text-cyan-300/90 italic">Đang viết câu trả lời...</span>
+                        ) : null}
+                        {msg.isStreaming && (
+                          <span
+                            className="inline-block w-2 h-4 align-middle bg-cyan-400/90 animate-pulse rounded-[1px]"
+                            aria-label="Đang truyền nội dung"
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {/* Badge Chế độ Phòng thi Socratic */}
+                    {!isUser && msg.isExamMode && (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-violet-500/15 border border-violet-400/35 text-violet-200 text-[11px] font-semibold">
+                        <ShieldAlert className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+                        <span>Chế độ Phòng thi · Gợi ý Socratic (khóa nguồn ngoài)</span>
+                      </div>
+                    )}
+
+                    {/* Badge Cá nhân hóa theo điểm yếu tien_do_chu_de */}
+                    {!isUser && msg.personalizationSummary && (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-[11px] font-medium">
+                        <Target className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                        <span>Cá nhân hóa · {msg.personalizationSummary}</span>
+                      </div>
+                    )}
+
+                    {/* Hộp thu gọn đề bài AI đã trích xuất từ Ảnh / Âm thanh (Bước 1) */}
+                    {!isUser && msg.mediaExtraction && (msg.mediaExtraction.extractedText || msg.mediaExtraction.visualContext) && (
+                      <details className="rounded-lg bg-white/[0.04] border border-cyan-500/25 px-2.5 py-2 text-[11px] text-slate-300">
+                        <summary className="cursor-pointer select-none font-semibold text-cyan-300 flex items-center gap-1.5">
+                          <ScanText className="w-3.5 h-3.5 shrink-0" />
+                          <span>Đề bài AI đã đọc từ ảnh / âm thanh</span>
+                          {msg.mediaExtraction.detectedSubject && (
+                            <span className="ml-auto px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-200 font-mono text-[10px]">
+                              {msg.mediaExtraction.detectedSubject}
+                            </span>
+                          )}
+                        </summary>
+                        <div className="mt-2 pt-2 border-t border-white/10 space-y-1.5">
+                          {msg.mediaExtraction.extractedText && (
+                            <div className="text-slate-200">
+                              <RichLessonContent content={msg.mediaExtraction.extractedText} />
+                            </div>
+                          )}
+                          {msg.mediaExtraction.visualContext && (
+                            <p className="text-slate-400 italic">
+                              Mô tả hình ảnh/đồ thị: {msg.mediaExtraction.visualContext}
+                            </p>
+                          )}
+                        </div>
+                      </details>
                     )}
 
                     {/* Cảnh báo độ chính xác nếu tài liệu đến từ nguồn internet không chính thống */}
@@ -730,8 +1204,66 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                       </div>
                     )}
 
-                    {/* Nguồn kho tri thức nội bộ đã duyệt */}
-                    {!isUser && msg.sources && msg.sources.length > 0 && (
+                    {/* Trích dẫn chi tiết từ Kho tri thức RAG đã kiểm duyệt */}
+                    {!isUser && msg.citations && msg.citations.length > 0 ? (
+                      <div className="pt-2 border-t border-white/10 text-xs space-y-1.5">
+                        <div className="flex items-center gap-1.5 font-semibold text-cyan-300">
+                          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                          <span>Kho tri thức Astrapeidia ({msg.citations.length} trích dẫn):</span>
+                          {typeof msg.confidenceScore === 'number' && msg.confidenceScore > 0 && (
+                            <span className="ml-auto text-[10px] font-mono text-emerald-300 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/25">
+                              Độ khớp {Math.round(msg.confidenceScore * 100)}%
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          {msg.citations.map((cit, idx) => {
+                            const pageLabel = formatCitationPageLabel(cit.page_start, cit.page_end);
+                            const heading =
+                              typeof cit.section_heading === 'string' &&
+                              cit.section_heading.trim() &&
+                              cit.section_heading.trim().toLowerCase() !== 'general content'
+                                ? cit.section_heading.trim()
+                                : null;
+                            return (
+                              <div
+                                key={`${cit.ma_tai_lieu}-${cit.thu_tu_doan ?? idx}`}
+                                className="p-2 rounded-lg bg-white/5 border border-white/10 text-[11px] space-y-1"
+                              >
+                                <div className="flex items-center justify-between gap-2 text-cyan-200 font-semibold">
+                                  <span className="truncate">
+                                    [{idx + 1}] {cit.ten_tai_lieu || cit.ma_tai_lieu}
+                                    {typeof cit.thu_tu_doan === 'number' ? ` · Đoạn #${cit.thu_tu_doan + 1}` : ''}
+                                  </span>
+                                  {typeof cit.diem === 'number' && (
+                                    <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                                      {Math.round(cit.diem * 100)}%
+                                    </span>
+                                  )}
+                                </div>
+                                {(heading || pageLabel) && (
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                    {heading && (
+                                      <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 max-w-full truncate">
+                                        {heading}
+                                      </span>
+                                    )}
+                                    {pageLabel && (
+                                      <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/30 text-cyan-200 font-mono shrink-0">
+                                        {pageLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                {cit.trich_doan && (
+                                  <p className="text-slate-300/90 line-clamp-2">{cit.trich_doan}</p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : !isUser && msg.sources && msg.sources.length > 0 ? (
                       <div className="pt-2 border-t border-white/10 text-xs text-cyan-300 flex flex-wrap items-center gap-1.5">
                         <BookOpen className="w-3.5 h-3.5 shrink-0" />
                         <span className="font-semibold">Kho tri thức Astrapeidia:</span>
@@ -741,7 +1273,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                           </span>
                         ))}
                       </div>
-                    )}
+                    ) : null}
 
                     {/* Nguồn giáo dục chính thống / nguồn ngoài có URL cụ thể */}
                     {!isUser && msg.externalSources && msg.externalSources.length > 0 && (
@@ -771,38 +1303,128 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                       </div>
                     )}
 
-                    {!isUser && (
+                    {/* Gợi ý Bài giảng & Chủ đề luyện tập bám dữ liệu PostgreSQL thật (ẩn trong phòng thi) */}
+                    {!isUser &&
+                      !msg.isExamMode &&
+                      !msg.isStreaming &&
+                      msg.recommendations &&
+                      ((msg.recommendations.lessons?.length ?? 0) > 0 ||
+                        (msg.recommendations.practiceTopics?.length ?? 0) > 0) && (
+                        <div className="pt-2 border-t border-white/10 text-xs space-y-2">
+                          <div className="flex items-center gap-1.5 font-semibold text-indigo-300">
+                            <Target className="w-3.5 h-3.5 shrink-0" />
+                            <span>Gợi ý học tiếp &amp; luyện tập bám lộ trình của bạn:</span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {(msg.recommendations.lessons ?? []).map(lessonRec => (
+                              <button
+                                key={`rec-les-${lessonRec.lessonId}`}
+                                type="button"
+                                onClick={() =>
+                                  navigateTo('lesson-detail', {
+                                    lessonId: lessonRec.lessonId,
+                                  })
+                                }
+                                className="text-left p-2.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-400/25 transition flex items-start justify-between gap-2 cursor-pointer"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-indigo-300">
+                                    <BookOpen className="w-3 h-3 shrink-0" />
+                                    <span>Bài giảng · {lessonRec.subjectName}</span>
+                                    {lessonRec.durationMinutes ? (
+                                      <span className="text-slate-400 font-mono">
+                                        {lessonRec.durationMinutes}p
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <div className="text-xs font-semibold text-white line-clamp-1">
+                                    {lessonRec.title}
+                                  </div>
+                                  <div className="text-[11px] text-slate-400 line-clamp-1">
+                                    {lessonRec.reason}
+                                  </div>
+                                </div>
+                                <ChevronRight className="w-4 h-4 text-indigo-300 shrink-0 mt-1" />
+                              </button>
+                            ))}
+
+                            {(msg.recommendations.practiceTopics ?? []).map(pracRec => (
+                              <button
+                                key={`rec-prac-${pracRec.topicId}`}
+                                type="button"
+                                onClick={() =>
+                                  navigateTo('practice-setup', {
+                                    subjectId: pracRec.subjectId,
+                                    topicId: pracRec.topicId,
+                                  })
+                                }
+                                className="text-left p-2.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-400/25 transition flex items-start justify-between gap-2 cursor-pointer"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-300">
+                                    <PenTool className="w-3 h-3 shrink-0" />
+                                    <span>Luyện tập · {pracRec.subjectName}</span>
+                                    <span className="text-slate-400 font-mono">
+                                      {pracRec.availableQuestions} câu
+                                    </span>
+                                  </div>
+                                  <div className="text-xs font-semibold text-white line-clamp-1">
+                                    {pracRec.topicName}
+                                  </div>
+                                  <div className="text-[11px] text-slate-400 line-clamp-1">
+                                    {pracRec.reason}
+                                  </div>
+                                </div>
+                                <ChevronRight className="w-4 h-4 text-emerald-300 shrink-0 mt-1" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                    {!isUser && !msg.isStreaming && (
                       <div className="flex items-center justify-between pt-1 border-t border-white/5 text-[11px] text-slate-400">
                         <span>{msg.timestamp}</span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => rateAIMessage(msg.id, 'helpful')}
-                            className="p-1 rounded hover:text-emerald-400"
-                            title="Hữu ích"
-                          >
-                            <ThumbsUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => rateAIMessage(msg.id, 'not_helpful')}
-                            className="p-1 rounded hover:text-rose-400"
-                            title="Chưa hữu ích"
-                          >
-                            <ThumbsDown className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              reportAIMessage(msg.id);
-                              setAiNotice('Đã gửi báo cáo nội dung tới ban biên tập QTND.');
-                            }}
-                            className="p-1 rounded hover:text-amber-400"
-                            title="Báo cáo nội dung chưa chính xác"
-                          >
-                            <ShieldAlert className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        {msg.id !== WELCOME_MSG.id && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleMessageFeedback(msg, 'helpful')}
+                              className={`p-1 rounded transition ${
+                                msg.feedback === 'helpful'
+                                  ? 'text-emerald-400 bg-emerald-500/15'
+                                  : 'hover:text-emerald-400'
+                              }`}
+                              title="Hữu ích"
+                            >
+                              <ThumbsUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleMessageFeedback(msg, 'not_helpful')}
+                              className={`p-1 rounded transition ${
+                                msg.feedback === 'not_helpful'
+                                  ? 'text-rose-400 bg-rose-500/15'
+                                  : 'hover:text-rose-400'
+                              }`}
+                              title="Chưa hữu ích"
+                            >
+                              <ThumbsDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleMessageReport(msg)}
+                              className={`p-1 rounded transition ${
+                                msg.reported
+                                  ? 'text-amber-400 bg-amber-500/15'
+                                  : 'hover:text-amber-400'
+                              }`}
+                              title="Báo cáo nội dung chưa chính xác"
+                            >
+                              <ShieldAlert className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -810,7 +1432,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
               );
             })}
 
-            {isGenerating && (
+            {isGenerating && !activeSession.messages.some(m => m.isStreaming && m.content.trim().length > 0) && (
               <div className="flex items-start gap-3 max-w-lg animate-fadeIn">
                 <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 to-cyan-600 flex items-center justify-center shrink-0">
                   <Bot className="w-4 h-4 text-white animate-pulse" />
@@ -914,15 +1536,27 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                 className="flex-1 resize-none px-3.5 py-2.5 rounded-lg bg-[#0d132b] border border-white/15 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400 max-h-28"
               />
 
-              <button
-                type="button"
-                onClick={() => void handleSend()}
-                disabled={isGenerating || (!inputPrompt.trim() && !attachedImage && !attachedAudio)}
-                className="px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-sm font-semibold flex items-center gap-1.5 transition shrink-0"
-              >
-                <Send className="w-4 h-4" />
-                <span className="hidden sm:inline">Gửi</span>
-              </button>
+              {isGenerating ? (
+                <button
+                  type="button"
+                  onClick={handleStopStreaming}
+                  className="px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold flex items-center gap-1.5 transition shrink-0"
+                  title="Dừng luồng trả lời hiện tại"
+                >
+                  <Square className="w-4 h-4" />
+                  <span className="hidden sm:inline">Dừng</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleSend()}
+                  disabled={!inputPrompt.trim() && !attachedImage && !attachedAudio}
+                  className="px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-sm font-semibold flex items-center gap-1.5 transition shrink-0"
+                >
+                  <Send className="w-4 h-4" />
+                  <span className="hidden sm:inline">Gửi</span>
+                </button>
+              )}
             </div>
           </div>
         </section>

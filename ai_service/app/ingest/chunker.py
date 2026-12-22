@@ -104,9 +104,12 @@ def _get_embedder(model_name: str = os.getenv("CHUNK_EMBED_MODEL", "sentence-tra
 
 _HEADING_RE = re.compile(
     r"""^(?:
-        (?:Chapter|Section|Part|Unit|Module|Step|Lecture|Appendix)\s+[\dIVXivx]+
-        | (?:\d+\.)+\s*[A-Z]
-        | \d+\.\s+[A-Z][a-zA-Z]
+        \#{1,6}\s+\S
+        | (?:Chapter|Section|Part|Unit|Module|Step|Lecture|Appendix)\s+[\dIVXivx]+
+        | (?:Chương|Bài|Mục|Phần|Chuyên\s+đề|Chủ\s+đề|Định\s+lý|Định\s+lí|Định\s+nghĩa|Tính\s+chất|Hệ\s+quả|Ví\s+dụ)\s*[\dIVXivx]*[:.\s-]
+        | [IVX]+\.\s+[^\W\d_]
+        | (?:\d+\.)+\s*[^\W\d_]
+        | \d+\.\s+[^\W\d_]
     )""",
     re.VERBOSE | re.IGNORECASE,
 )
@@ -117,12 +120,29 @@ _NOISE_RE = re.compile(
     | (?:Siiee|BOPRNTETIEE|fentty|yaregtt|Pyeeneey)
     | (?:Asan\s*\||Wace\s*\||Tame\s+fa|NE\s+ft)
     | ^[\W\d_]{6,}$
-    | ^[=\-\+\*\.]{3,}
+    | ^[=\-\+\*\.]{3,}$
     """,
     re.VERBOSE | re.IGNORECASE,
 )
 
+_MATH_SIGNAL_RE = re.compile(
+    r"""(?:
+        \$\$[\s\S]+?\$\$
+        | \$[^$\n]{1,300}\$
+        | \\(?:frac|int|sqrt|sum|lim|left|right|cdot|times|le|ge|neq|infty|vec|omega|varphi|phi|pi|Delta|alpha|beta|sin|cos|tan|log|ln|begin|end)\b
+        | [A-Za-z0-9\)'\]]\s*(?:=|<=|>=|!=|≤|≥|≠|→|->|⇔|⟺|⇒)\s*[A-Za-z0-9\(\-\+\\]
+        | \b[A-Z][a-z]?\d+(?:[A-Z][a-z]?\d*)*\b
+    )""",
+    re.VERBOSE,
+)
+
 _PGNUM_RE = re.compile(r"__PGNUM_(\d+)__")
+_PGNUM_ONLY_RE = re.compile(r"^(?:__PGNUM_\d+__\s*)+$")
+_LATEX_PROTECT_RE = re.compile(r"\$\$[\s\S]+?\$\$|\$[^$\n]{1,400}\$")
+
+
+def _has_math(text: str) -> bool:
+    return bool(text and _MATH_SIGNAL_RE.search(text))
 
 
 def _extract_page_range(text: str):
@@ -134,12 +154,14 @@ def _extract_page_range(text: str):
 
 def _strip_page_placeholders(text: str) -> str:
     text = _PGNUM_RE.sub("", text)
-    return re.sub(r"\s{2,}", " ", text).strip()
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
 
 
 def _is_heading(text: str) -> bool:
-    t = text.strip()
-    return bool(t) and len(t) <= 120 and bool(_HEADING_RE.match(t))
+    t = _PGNUM_RE.sub("", text or "").strip()
+    return bool(t) and len(t) <= 160 and bool(_HEADING_RE.match(t))
 
 
 def _cosine(a: np.ndarray, b: np.ndarray) -> float:
@@ -161,18 +183,22 @@ def _window_avg(embs: np.ndarray, idx: int, w: int) -> np.ndarray:
 
 
 def _is_noise(sentence: str) -> bool:
-    s = sentence.strip()
+    s = _PGNUM_RE.sub("", sentence or "").strip()
     if not s:
         return True
+    if _has_math(s):
+        return False
     if _NOISE_RE.search(s):
         return True
     non_space = s.replace(" ", "")
-    if non_space and sum(c.isalpha() for c in non_space) / len(non_space) < 0.40:
+    if non_space and sum(c.isalpha() for c in non_space) / len(non_space) < 0.35:
         return True
     tokens = s.split()
-    if len(tokens) >= 5:
-        short = sum(1 for t in tokens if len(re.sub(r"[^a-zA-Z]", "", t)) <= 2)
-        if short / len(tokens) > 0.65:
+    if len(tokens) >= 6:
+        # Unicode-aware: only reject OCR scatter of mostly 0-1 alpha-char fragments.
+        # Vietnamese naturally has many valid 2-letter words (là, có, và, từ, số, độ...).
+        tiny = sum(1 for t in tokens if sum(1 for ch in t if ch.isalpha()) <= 1)
+        if tiny / len(tokens) > 0.75:
             return True
     return False
 
@@ -180,12 +206,12 @@ def _is_noise(sentence: str) -> bool:
 def _clean_heading(heading: Optional[str]) -> str:
     if not heading:
         return "General Content"
-    line = heading.split("\n")[0].strip()
-    if len(line) > 100 or len(line.split()) > 12:
+    line = _PGNUM_RE.sub("", heading).split("\n")[0].strip()
+    if len(line) > 120 or len(line.split()) > 18:
         return "General Content"
-    if len(re.findall(r"[a-zA-Z]{3,}", line)) < 2:
+    if len(re.findall(r"[^\W\d_]{2,}", line)) < 2:
         return "General Content"
-    if sum(c.isalpha() for c in line) / max(len(line), 1) < 0.50:
+    if sum(c.isalpha() for c in line) / max(len(line), 1) < 0.40:
         return "General Content"
     return line
 
@@ -234,32 +260,99 @@ class SemanticChunker:
     # ── sentence splitting ────────────────────────────────────────────────────
 
     def _split(self, text: str) -> Tuple[List[str], List[bool]]:
-        sentences, flags = [], []
+        sentences: List[str] = []
+        flags: List[bool] = []
+        pending_pgnums: List[str] = []
+
+        def _attach_pending(item: str) -> str:
+            nonlocal pending_pgnums
+            if not pending_pgnums:
+                return item
+            prefix = " ".join(pending_pgnums)
+            pending_pgnums = []
+            return f"{prefix} {item}"
+
         for para in re.split(r"\n\n+", text):
             para = para.strip()
             if not para:
                 continue
-            if _is_heading(para) and len(para.split()) <= 12:
-                sentences.append(para)
+            if _PGNUM_ONLY_RE.match(para):
+                pending_pgnums.extend(_PGNUM_RE.findall(para))
+                # Store formatted markers so _extract_page_range() can read them
+                pending_pgnums = [
+                    m if m.startswith("__PGNUM_") else f"__PGNUM_{m}__"
+                    for m in pending_pgnums
+                ]
+                continue
+
+            # Extract any leading __PGNUM_N__ markers inside the paragraph before heading detection
+            lines = [ln.strip() for ln in para.split("\n") if ln.strip()]
+            body_lines: List[str] = []
+            for ln in lines:
+                if _PGNUM_ONLY_RE.match(ln):
+                    for num in _PGNUM_RE.findall(ln):
+                        pending_pgnums.append(f"__PGNUM_{num}__")
+                else:
+                    body_lines.append(ln)
+            if not body_lines:
+                continue
+
+            # If first line is a heading followed by body lines in the same paragraph, split them cleanly
+            if _is_heading(body_lines[0]) and len(body_lines[0].split()) <= 18:
+                sentences.append(_attach_pending(body_lines[0]))
+                flags.append(True)
+                body_lines = body_lines[1:]
+                if not body_lines:
+                    continue
+
+            body_text = "\n".join(body_lines)
+            if _is_heading(body_text) and len(body_text.split()) <= 18:
+                sentences.append(_attach_pending(body_text))
                 flags.append(True)
                 continue
-            for s in self._regex_split(para):
+
+            for s in self._regex_split(body_text):
                 s = s.strip()
-                if len(s) < self.cfg.min_sentence_length:
+                plain = _PGNUM_RE.sub("", s).strip()
+                if not plain:
+                    for num in _PGNUM_RE.findall(s):
+                        pending_pgnums.append(f"__PGNUM_{num}__")
                     continue
-                sentences.append(s)
-                flags.append(False)
+                if len(plain) < self.cfg.min_sentence_length and not _has_math(plain) and not _is_heading(plain):
+                    continue
+                sentences.append(_attach_pending(s))
+                flags.append(_is_heading(plain))
+
+        if pending_pgnums and sentences:
+            sentences[-1] = f"{sentences[-1]} {' '.join(pending_pgnums)}"
         return sentences, flags
 
     @staticmethod
     def _regex_split(text: str) -> List[str]:
+        # Protect LaTeX formulas so dots/exclamation marks inside math never split a formula
+        math_tokens: List[str] = []
+
+        def _protect_math(m: re.Match) -> str:
+            idx = len(math_tokens)
+            math_tokens.append(m.group(0))
+            return f"__MATH_{idx}__"
+
+        text = _LATEX_PROTECT_RE.sub(_protect_math, text)
         text = re.sub(
-            r"\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|vs|etc|e\.g|i\.e|Fig|Eq|No|pp)\.",
+            r"\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|vs|etc|e\.g|i\.e|Fig|Eq|No|pp|vd|tr|NXB|QĐ|SGK|SBT|THPT|GDPT|TP|PGS|TS|ThS)\.",
             r"\1<DOT>", text, flags=re.IGNORECASE
         )
         text = re.sub(r"(\d)\.(\d)", r"\1<DOT>\2", text)
-        parts = re.split(r"(?<=[.!?])\s+(?=[^\W\da-z_]|[\"(•])", text)
-        return [p.replace("<DOT>", ".").strip() for p in parts if p.strip()]
+        parts = re.split(r"(?<=[.!?])\s+(?=[^\W\da-z_]|[\"(•\-*]|\$|__MATH_)", text)
+
+        restored: List[str] = []
+        for p in parts:
+            p = p.replace("<DOT>", ".").strip()
+            for idx, orig in enumerate(math_tokens):
+                p = p.replace(f"__MATH_{idx}__", orig)
+            if p:
+                restored.append(p)
+        return restored
 
     # ── embedding ─────────────────────────────────────────────────────────────
 
@@ -385,8 +478,8 @@ class SemanticChunker:
             if not text:
                 continue
             for s in sents:
-                if _is_heading(s.strip()):
-                    current_heading = s.strip()
+                if _is_heading(s):
+                    current_heading = _PGNUM_RE.sub("", s).strip()
             sub = embs[c["start"]: c["end"] + 1]
             score = (
                 float(np.mean([_cosine(sub[j], sub[j + 1]) for j in range(len(sub) - 1)]))
@@ -524,7 +617,7 @@ def chunk_text(text: str, source_type: str) -> List[Dict]:
 
         clean_sents = [
             s for s in chunk.sentences
-            if not _is_noise(s) and len(s.split()) >= 3
+            if not _is_noise(s) and (len(_PGNUM_RE.sub("", s).split()) >= 3 or _has_math(s) or _is_heading(_PGNUM_RE.sub("", s)))
         ]
         if not clean_sents:
             skipped_empty += 1
@@ -542,6 +635,7 @@ def chunk_text(text: str, source_type: str) -> List[Dict]:
             "source_type":    source_type,
             "page_start":     page_start,
             "page_end":       page_end,
+            "heading":        _clean_heading(chunk.heading),
             "text":           clean_text_str,
             "word_count":     word_count,
             "token_count":    chunk.token_count,

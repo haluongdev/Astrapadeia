@@ -1872,7 +1872,8 @@ function TopicAssets({
 }
 
 export const LessonCmsPanel: React.FC = () => {
-  const { notifyCmsContentChanged, screenParams } = useApp();
+  const { currentUser, notifyCmsContentChanged, screenParams } = useApp();
+  const isQtndWorkspace = currentUser.role === "qtnd";
   const [view, setView] = useState<"lessons" | "assets" | "topics">(() =>
     screenParams?.view === "assets" || screenParams?.view === "topics"
       ? screenParams.view
@@ -2340,7 +2341,11 @@ export const LessonCmsPanel: React.FC = () => {
             {/* Left Panel: Curriculum Subject & Topic Tree */}
             <aside
               aria-label="Cây chương mục môn học"
-              className={`${card} xl:sticky xl:top-20 max-h-[75vh] overflow-y-auto`}
+              className={`${card} min-w-0 max-h-[60vh] overflow-y-auto xl:sticky ${
+                isQtndWorkspace
+                  ? "xl:top-0 xl:max-h-[calc(100dvh-5.5rem)]"
+                  : "xl:top-20 xl:max-h-[calc(100dvh-6.5rem)]"
+              }`}
             >
               <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-400">

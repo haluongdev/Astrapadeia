@@ -189,6 +189,15 @@ final class CmsRepository
             $arch = $this->pdo->prepare("UPDATE de_thi SET trang_thai = 'archived' WHERE ma_de = :id");
             $arch->execute([':id' => $id]);
         } elseif ($kind === 'rag') {
+            $chk = $this->pdo->prepare("SELECT COALESCE(nguon_loai, 'manual') FROM tai_lieu_tri_thuc WHERE ma_tai_lieu = :id LIMIT 1");
+            $chk->execute([':id' => $id]);
+            if ($chk->fetchColumn() === 'lesson_sync') {
+                throw new AppError(
+                    'Không thể xóa/lưu trữ tài liệu đồng bộ từ Bài giảng qua mục RAG thủ công; hãy ẩn hoặc lưu trữ Bài giảng nguồn.',
+                    409,
+                    'RAG_LESSON_SYNC_READONLY'
+                );
+            }
             $arch = $this->pdo->prepare("UPDATE tai_lieu_tri_thuc SET trang_thai = 'archived', da_duyet = false WHERE ma_tai_lieu = :id");
             $arch->execute([':id' => $id]);
         }
@@ -287,6 +296,15 @@ final class CmsRepository
         }
 
         if ($kind === 'rag') {
+            $chk = $this->pdo->prepare("SELECT COALESCE(nguon_loai, 'manual') FROM tai_lieu_tri_thuc WHERE ma_tai_lieu = :id LIMIT 1");
+            $chk->execute([':id' => $id]);
+            if ($chk->fetchColumn() === 'lesson_sync') {
+                throw new AppError(
+                    'Tài liệu này được đồng bộ một chiều từ Bài giảng hệ thống; vui lòng chỉnh sửa tại Quản lý Bài giảng.',
+                    409,
+                    'RAG_LESSON_SYNC_READONLY'
+                );
+            }
             $tenTaiLieu = trim((string)($doc['title'] ?? $doc['ten_tai_lieu'] ?? $id));
             $noiDung = (string)($doc['contentSnippet'] ?? $doc['content'] ?? $doc['noi_dung'] ?? '');
             $rawSubject = isset($doc['subjectId'])
@@ -295,18 +313,21 @@ final class CmsRepository
             $maMon = $this->resolveSubjectId($rawSubject);
             $approved = ($doc['status'] ?? null) === 'approved' || ($doc['da_duyet'] ?? null) === true;
             $trangThai = $approved ? 'approved' : (($doc['status'] ?? null) === 'revoked' ? 'revoked' : 'draft');
+            $rawTier = strtolower(trim((string)($doc['accessTier'] ?? $doc['muc_truy_cap'] ?? 'free')));
+            $mucTruyCap = in_array($rawTier, ['public', 'free', 'vip'], true) ? $rawTier : 'free';
 
             $stmt = $this->pdo->prepare(
                 'INSERT INTO tai_lieu_tri_thuc (
-                   ma_tai_lieu, ten_tai_lieu, noi_dung, ma_mon, nguon, giay_phep, trang_thai, da_duyet, created_by
+                   ma_tai_lieu, ten_tai_lieu, noi_dung, ma_mon, nguon, giay_phep, trang_thai, da_duyet, muc_truy_cap, created_by
                  )
-                 VALUES (:id, :title, :content, :subject, :source, :license, :status, CAST(:approved AS boolean), :actor)
+                 VALUES (:id, :title, :content, :subject, :source, :license, :status, CAST(:approved AS boolean), :tier, :actor)
                  ON CONFLICT (ma_tai_lieu) DO UPDATE SET
                    ten_tai_lieu = EXCLUDED.ten_tai_lieu,
                    noi_dung = EXCLUDED.noi_dung,
                    ma_mon = EXCLUDED.ma_mon,
                    trang_thai = EXCLUDED.trang_thai,
                    da_duyet = EXCLUDED.da_duyet,
+                   muc_truy_cap = EXCLUDED.muc_truy_cap,
                    updated_at = NOW()'
             );
             $stmt->execute([
@@ -318,6 +339,7 @@ final class CmsRepository
                 ':license' => $doc['license'] ?? null,
                 ':status' => $trangThai,
                 ':approved' => $approved ? 'true' : 'false',
+                ':tier' => $mucTruyCap,
                 ':actor' => $actorId,
             ]);
             return;

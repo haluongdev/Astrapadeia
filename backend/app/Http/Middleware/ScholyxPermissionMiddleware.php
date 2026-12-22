@@ -19,9 +19,9 @@ final class ScholyxPermissionMiddleware
 {
     public function __construct(private readonly AccountRepository $accounts) {}
 
-    public function handle(Request $request, Closure $next, string $permission): Response
+    public function handle(Request $request, Closure $next, string ...$permissions): Response
     {
-        $this->authorize(ScholyxRequestInput::account($request), $permission);
+        $this->authorizeAny(ScholyxRequestInput::account($request), $permissions);
 
         return $next($request);
     }
@@ -29,11 +29,38 @@ final class ScholyxPermissionMiddleware
     /** Check the exact permission, without the global QTV Gate override. */
     public function authorize(?array $account, string $permission): void
     {
+        $this->authorizeAny($account, [$permission]);
+    }
+
+    /**
+     * Check that the account holds at least one of the specified permissions (any-of OR semantics).
+     * When a single permission is passed, behavior is 100% identical to exact permission matching.
+     *
+     * @param string[] $permissions
+     */
+    public function authorizeAny(?array $account, array $permissions): void
+    {
         if (empty($account['id'])) {
             throw new UnauthorizedException('Vui lòng đăng nhập để tiếp tục', 'UNAUTHORIZED');
         }
-        if (!$this->accounts->hasPermission((string) $account['id'], $permission)) {
-            throw new ForbiddenException('Không có quyền: ' . $permission, 'FORBIDDEN');
+        $clean = [];
+        foreach ($permissions as $raw) {
+            foreach (explode('|', $raw) as $part) {
+                $trimmed = trim($part);
+                if ($trimmed !== '') {
+                    $clean[] = $trimmed;
+                }
+            }
         }
+        if ($clean === []) {
+            throw new ForbiddenException('Không có quyền truy cập', 'FORBIDDEN');
+        }
+        $accountId = (string) $account['id'];
+        foreach ($clean as $perm) {
+            if ($this->accounts->hasPermission($accountId, $perm)) {
+                return;
+            }
+        }
+        throw new ForbiddenException('Không có quyền: ' . implode(' hoặc ', $clean), 'FORBIDDEN');
     }
 }

@@ -7,10 +7,13 @@ import {
   CheckCircle2,
   ExternalLink,
   AlertCircle,
+  Sparkles,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { feedbackApi, type FeedbackRow } from '../../services/adminApi';
+import { aiApi } from '../../services/aiApi';
 import { formatApiError } from '../../services/http/apiClient';
+import { AiFeedbackLoopPanel } from './AiFeedbackLoopPanel';
 
 const TYPE_META: Record<string, { label: string; cls: string }> = {
   question_error: {
@@ -49,6 +52,9 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 export const QtndFeedbackPanel: React.FC = () => {
   const { feedbacks, replyFeedback, navigateTo } = useApp();
 
+  const [activeSubTab, setActiveSubTab] = useState<'content' | 'ai'>('content');
+  const [aiOpenCount, setAiOpenCount] = useState<number>(0);
+
   const [items, setItems] = useState<FeedbackRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -62,6 +68,21 @@ export const QtndFeedbackPanel: React.FC = () => {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    aiApi
+      .listAiFeedback({ status: 'open', limit: 1 })
+      .then((res) => {
+        if (active && res?.counts) {
+          setAiOpenCount(res.counts.open);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -179,7 +200,52 @@ export const QtndFeedbackPanel: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Header & Summary Counters */}
+      {/* Sub-tab Switcher: Phản hồi học liệu vs Phản hồi Trợ lý AI / RAG */}
+      <div className="flex flex-wrap items-center gap-2 bg-[#0b1120] p-1.5 rounded-xl border border-slate-800 w-fit">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('content')}
+          className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition cursor-pointer ${
+            activeSubTab === 'content'
+              ? 'bg-emerald-600 text-white shadow'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <MessageSquareWarning className="w-4 h-4" />
+          <span>Phản hồi học liệu</span>
+          {pendingCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-200 border border-amber-500/40">
+              {pendingCount}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('ai')}
+          className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition cursor-pointer ${
+            activeSubTab === 'ai'
+              ? 'bg-violet-600 text-white shadow'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Sparkles className="w-4 h-4" />
+          <span>Phản hồi Trợ lý AI / RAG</span>
+          {aiOpenCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-rose-500 text-white">
+              {aiOpenCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeSubTab === 'ai' ? (
+        <AiFeedbackLoopPanel
+          variant="qtnd"
+          onCountsChange={(c) => setAiOpenCount(c.open)}
+        />
+      ) : (
+        <>
+          {/* Header & Summary Counters */}
       <div className="qtnd-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
@@ -445,6 +511,8 @@ export const QtndFeedbackPanel: React.FC = () => {
           )}
         </section>
       </div>
+        </>
+      )}
     </div>
   );
 };

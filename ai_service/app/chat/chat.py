@@ -1,7 +1,9 @@
-from typing import Any, Dict, List, Literal, Optional
+import json
+from typing import Any, Dict, Iterator, List, Literal, Optional
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from .chat_service import handle_chat
+from .chat_service import handle_chat, handle_chat_stream
 from ..core.llm import generate_answer
 
 router = APIRouter()
@@ -26,6 +28,8 @@ class ChatRequest(BaseModel):
     audio_base64: Optional[str] = None
     audio_mime: Optional[str] = None
     allow_external: bool = True
+    access_tier: Literal["public", "free", "vip"] = "free"
+    student_profile: Optional[Dict[str, Any]] = None
 
 
 class RoadmapAnalyzeRequest(BaseModel):
@@ -51,6 +55,7 @@ def chat(p: ChatRequest):
         raise HTTPException(422, "Vui lòng nhập câu hỏi hoặc đính kèm hình ảnh/âm thanh.")
     try:
         f = {k: v for k, v in {"ma_mon": p.ma_mon, "ma_chu_de": p.ma_chu_de, "khoi_lop": p.khoi_lop}.items() if v}
+        f["access_tier"] = p.access_tier
         return handle_chat(
             p.question,
             [t.model_dump() for t in p.history],
@@ -63,9 +68,57 @@ def chat(p: ChatRequest):
             audio_base64=p.audio_base64,
             audio_mime=p.audio_mime,
             allow_external=p.allow_external,
+            student_profile=p.student_profile,
         )
     except Exception as e:
         raise HTTPException(500, f"AI service error: {e}")
+
+
+def _format_sse_event(event_name: str, data: Dict[str, Any]) -> str:
+    return f"event: {event_name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@router.post("/stream")
+def chat_stream(p: ChatRequest):
+    if not (p.question.strip() or p.image_base64 or p.audio_base64):
+        raise HTTPException(422, "Vui lòng nhập câu hỏi hoặc đính kèm hình ảnh/âm thanh.")
+
+    filters = {k: v for k, v in {"ma_mon": p.ma_mon, "ma_chu_de": p.ma_chu_de, "khoi_lop": p.khoi_lop}.items() if v}
+    filters["access_tier"] = p.access_tier
+    history_dicts = [t.model_dump() for t in p.history]
+
+    def event_generator() -> Iterator[str]:
+        try:
+            for event_name, payload in handle_chat_stream(
+                p.question,
+                history_dicts,
+                p.top_k,
+                filters,
+                p.context_hint,
+                p.is_exam_mode,
+                image_base64=p.image_base64,
+                image_mime=p.image_mime,
+                audio_base64=p.audio_base64,
+                audio_mime=p.audio_mime,
+                allow_external=p.allow_external,
+                student_profile=p.student_profile,
+            ):
+                yield _format_sse_event(event_name, payload)
+        except Exception as exc:
+            yield _format_sse_event(
+                "error",
+                {"message": f"AI stream error: {exc}", "code": "AI_STREAM_ERROR"},
+            )
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache, no-store",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/explain-mistake")

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\AdminApiController;
 use App\Http\Controllers\Api\AIApiController;
-use App\Http\Controllers\Api\FastAiChatController;
 use App\Http\Controllers\Api\AnalyticsApiController;
 use App\Http\Controllers\Api\AttemptApiController;
 use App\Http\Controllers\Api\AuthApiController;
@@ -57,9 +56,6 @@ Route::prefix('auth')->group(static function (): void {
         Route::post('/logout', [AuthApiController::class, 'logout']);
     });
 });
-
-// 2b. Fast AI Chat trực tiếp không phụ thuộc DB (`/api/ai/fast-chat`)
-Route::post('/ai/fast-chat', [FastAiChatController::class, 'chat']);
 
 // 3. Profile (`/api/profile/*`)
 Route::prefix('profile')->middleware('auth:scholyx')->group(static function (): void {
@@ -224,6 +220,7 @@ Route::prefix('ai')->group(static function (): void {
         Route::middleware('scholyx.permission:cms.rag')->group(static function (): void {
             Route::get('/rag/documents', [AIApiController::class, 'listRagDocuments']);
             Route::post('/rag/documents', [AIApiController::class, 'saveRagDocument']);
+            Route::post('/rag/documents/{docId}/file', [AIApiController::class, 'uploadRagDocumentFile']);
             Route::patch('/rag/documents/{docId}/status', [AIApiController::class, 'updateRagDocumentStatus']);
             Route::post('/rag/index/{docId}', [AIApiController::class, 'indexRagDocument']);
         });
@@ -244,6 +241,26 @@ Route::prefix('ai')->group(static function (): void {
             Route::get('/config', [AIApiController::class, 'getAiConfig']);
             Route::put('/config', [AIApiController::class, 'updateAiConfig']);
             Route::post('/config/test', [AIApiController::class, 'testAiConnection']);
+        });
+
+        // Observability, Token Accounting, Feedback Loop, Semantic Cache & Auto-Reindex (QTND + QTV)
+        Route::prefix('observability')->group(static function (): void {
+            Route::middleware('scholyx.permission:cms.rag,system.stats')->group(static function (): void {
+                Route::get('/summary', [AIApiController::class, 'observabilitySummary']);
+                Route::get('/logs', [AIApiController::class, 'observabilityLogs']);
+                Route::get('/rag-health', [AIApiController::class, 'ragHealth']);
+                Route::get('/reindex/{runUuid}', [AIApiController::class, 'getRagReindexRun']);
+            });
+            Route::middleware('scholyx.permission:system.config')->group(static function (): void {
+                Route::post('/cache/clear', [AIApiController::class, 'clearSemanticCache']);
+                Route::post('/reindex', [AIApiController::class, 'triggerRagReindex']);
+            });
+            Route::middleware('scholyx.permission:cms.rag,feedback.manage,system.stats')->group(static function (): void {
+                Route::get('/feedback', [AIApiController::class, 'observabilityFeedback']);
+                // Route tĩnh `export.jsonl` BẮT BUỘC khai báo trước route tham số `{messageId}`
+                Route::get('/feedback/export.jsonl', [AIApiController::class, 'exportObservabilityFeedbackJsonl']);
+                Route::patch('/feedback/{messageId}', [AIApiController::class, 'resolveObservabilityFeedback']);
+            });
         });
     });
 });

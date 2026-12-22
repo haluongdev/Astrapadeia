@@ -100,9 +100,10 @@ class CleaningConfig:
     fix_hyphenation: bool = True
     normalize_whitespace: bool = True
     remove_boilerplate: bool = True
-    min_line_length: int = 20
+    min_line_length: int = 8
     preserve_tables: bool = True
-    language: str = "english"
+    preserve_math: bool = True
+    language: str = "vietnamese"
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -120,15 +121,29 @@ LIGATURE_MAP = str.maketrans({
 
 HEADING_RE = re.compile(
     r"""^(?:
-        (?:Chapter|Section|Part|Unit|Module|Step|Lecture|Appendix)\s+[\dIVXivx]+
-        | (?:\d+\.)+\s*[A-Z]
-        | \d+\.\s+[A-Z][a-zA-Z]
+        \#{1,6}\s+\S
+        | (?:Chapter|Section|Part|Unit|Module|Step|Lecture|Appendix)\s+[\dIVXivx]+
+        | (?:Chương|Bài|Mục|Phần|Chuyên\s+đề|Chủ\s+đề|Định\s+lý|Định\s+lí|Định\s+nghĩa|Tính\s+chất|Hệ\s+quả|Ví\s+dụ)\s*[\dIVXivx]*[:.\s-]
+        | [IVX]+\.\s+[^\W\d_]
+        | (?:\d+\.)+\s*[^\W\d_]
+        | \d+\.\s+[^\W\d_]
     )""",
     re.VERBOSE | re.IGNORECASE,
 )
 
 MATH_LINE_RE = re.compile(
-    r"""^[\s\d\+\-\*\/\=\(\)\[\]\{\}\^\_\.,;:σαβθ∑∫∂√∞≈≤≥±×÷<>|~%!?'"`@#&]+$"""
+    r"""^[\s\d\+\-\*\/\=\(\)\[\]\{\}\^\_\.,;:σαβθωφπΔ∑∫∂√∞≈≤≥±×÷<>|~%!?'"`@#&\\$]+$"""
+)
+
+MATH_SIGNAL_RE = re.compile(
+    r"""(?:
+        \$\$[\s\S]+?\$\$
+        | \$[^$\n]{1,300}\$
+        | \\(?:frac|int|sqrt|sum|lim|left|right|cdot|times|le|ge|neq|infty|vec|omega|varphi|phi|pi|Delta|alpha|beta|sin|cos|tan|log|ln|begin|end)\b
+        | [A-Za-z0-9\)'\]]\s*(?:=|<=|>=|!=|≤|≥|≠|→|->|⇔|⟺|⇒)\s*[A-Za-z0-9\(\-\+\\]
+        | \b[A-Z][a-z]?\d+(?:[A-Z][a-z]?\d*)*\b
+    )""",
+    re.VERBOSE,
 )
 
 INLINE_MATH_RE = [
@@ -139,7 +154,7 @@ INLINE_MATH_RE = [
 
 GARBAGE_PATTERNS = [
     re.compile(r"(.)\1{5,}"),
-    re.compile(r"^[^a-zA-Z0-9\s]{4,}$"),
+    re.compile(r"^[^\w\s]{4,}$"),
     re.compile(r"(?:aaa|eee|nnn|rrr){2,}", re.IGNORECASE),
     re.compile(r"(?:Siiee|BOPRNTETIEE|fentty|yaregtt|Pyeeneey|WNW\s+eae)", re.IGNORECASE),
     re.compile(r"(?:ieee\s+Oi|NE\s+ft|oii\s+Fe|NG\s+ae)", re.IGNORECASE),
@@ -151,6 +166,7 @@ GARBAGE_PATTERNS = [
 # Must be preserved through ALL line-filtering steps so chunker.py can
 # read page_start / page_end from it.
 _PGNUM_LINE_RE = re.compile(r"^__PGNUM_\d+__$")
+_BULLET_START_RE = re.compile(r"^(?:[-*•·▪▸◦‣⁃]|\d+[.)]|[a-d][.)])\s+", re.IGNORECASE)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -159,7 +175,33 @@ _PGNUM_LINE_RE = re.compile(r"^__PGNUM_\d+__$")
 
 def is_heading(text: str) -> bool:
     t = text.strip()
-    return bool(t) and len(t) <= 120 and bool(HEADING_RE.match(t))
+    return bool(t) and len(t) <= 160 and bool(HEADING_RE.match(t))
+
+
+def has_math_content(text: str) -> bool:
+    return bool(text and MATH_SIGNAL_RE.search(text))
+
+
+_STRUCTURAL_LABEL_RE = re.compile(
+    r"""^(?:
+        ví\s+dụ
+        | lời\s+giải
+        | hướng\s+dẫn
+        | đáp\s+án
+        | nhận\s+xét
+        | chú\s+ý
+        | ghi\s+nhớ
+        | lưu\s+ý
+        | kết\s+luận
+        | phương\s+pháp
+    )(?:\s+[\dIVXivx]+)?[\s:.\-–—]*$""",
+    re.VERBOSE | re.IGNORECASE,
+)
+
+
+def is_structural_label(text: str) -> bool:
+    s = re.sub(r"^[#*•\-_>\s]+|[*_\s]+$", "", (text or "").strip())
+    return bool(s) and len(s) <= 80 and bool(_STRUCTURAL_LABEL_RE.match(s))
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -225,10 +267,19 @@ class TextCleaner:
         lines = text.split("\n")
         freq = Counter(l.strip().lower() for l in lines if l.strip())
         repeated = {l for l, c in freq.items() if c >= 3 and len(l) < 100}
-        return "\n".join(
-            l for l in lines
-            if l.strip().lower() not in repeated or len(l.strip()) >= 100
-        )
+        kept = []
+        for l in lines:
+            s = l.strip()
+            if (
+                not s
+                or _PGNUM_LINE_RE.match(s)
+                or is_heading(s)
+                or is_structural_label(s)
+                or len(s) >= 100
+                or s.lower() not in repeated
+            ):
+                kept.append(l)
+        return "\n".join(kept)
 
     def _clean_lines(self, text: str) -> str:
         lines = text.split("\n")
@@ -238,18 +289,22 @@ class TextCleaner:
             if not s:
                 result.append("")
                 continue
-            # ── Always preserve page-number placeholders ──────────────────────
-            # __PGNUM_N__ is short (< min_line_length) but must not be
-            # dropped — chunker.py reads page numbers from these markers.
-            if _PGNUM_LINE_RE.match(s):
+            # ── Always preserve page-number placeholders, headings, structural labels ──
+            if _PGNUM_LINE_RE.match(s) or is_heading(s) or is_structural_label(s):
                 result.append(line)
                 continue
-            if is_heading(s):
+
+            math_line = self.cfg.preserve_math and (has_math_content(s) or bool(MATH_LINE_RE.match(s)))
+            if math_line:
+                # Still drop blatant repeated-char OCR garbage like "=======" or "aaaaaa"
+                if re.search(r"(.)\1{6,}", s):
+                    continue
                 result.append(line)
                 continue
+
             if any(p.search(s) for p in GARBAGE_PATTERNS):
                 continue
-            if MATH_LINE_RE.match(s) and len(s) > 5:
+            if not self.cfg.preserve_math and MATH_LINE_RE.match(s) and len(s) > 5:
                 continue
             non_space = s.replace(" ", "")
             if non_space:
@@ -257,21 +312,26 @@ class TextCleaner:
                 if alpha_r < 0.45 and len(s) > 12:
                     continue
             tokens = s.split()
-            if len(tokens) >= 5:
-                short = sum(1 for t in tokens if sum(1 for ch in t if ch.isalpha()) <= 2)
-                if short / len(tokens) > 0.60:
+            if len(tokens) >= 6:
+                # Only filter severe OCR scatter (mostly 0-1 alpha-char fragments);
+                # Vietnamese naturally uses many valid 2-char words (là, có, và, số, độ...).
+                tiny = sum(1 for t in tokens if sum(1 for ch in t if ch.isalpha()) <= 1)
+                if tiny / len(tokens) > 0.75:
                     continue
             if s.count("|") >= 2 and len(s) < 80:
                 s = s.replace("|", ", ")
-            if len(s) < self.cfg.min_line_length and not is_heading(s):
+            if len(s) < self.cfg.min_line_length and not _BULLET_START_RE.match(s):
                 continue
             result.append(line)
         return "\n".join(result)
 
     def _strip_inline_math(self, text: str) -> str:
+        if self.cfg.preserve_math:
+            text = text.replace("<<MATH_START>>", "").replace("<<MATH_END>>", "")
+            return re.sub(r"[ \t]{2,}", " ", text)
         for pattern in INLINE_MATH_RE:
             text = pattern.sub(" ", text)
-        return re.sub(r"\s{2,}", " ", text)
+        return re.sub(r"[ \t]{2,}", " ", text)
 
     def _normalize_bullets(self, text: str) -> str:
         text = re.sub(r"^[¢°•·▪▸◦‣⁃]\s*", "• ", text, flags=re.MULTILINE)

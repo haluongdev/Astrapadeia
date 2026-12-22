@@ -306,15 +306,79 @@ export interface ExternalSourceCitation {
   sourceTier: 'internal_rag' | 'official_edu' | 'external_general';
 }
 
+export interface AICitationItem {
+  ma_tai_lieu: string;
+  ten_tai_lieu: string;
+  ma_mon?: string | null;
+  ma_chu_de?: string | null;
+  thu_tu_doan?: number | null;
+  page_start?: number | null;
+  page_end?: number | null;
+  section_heading?: string | null;
+  chunk_id?: number;
+  rag_version?: number;
+  checksum?: string;
+  diem?: number;
+  trich_doan?: string;
+}
+
+export interface AIRecommendedLessonItem {
+  lessonId: string;
+  title: string;
+  topicId: string;
+  topicName: string;
+  subjectId: string;
+  subjectName: string;
+  durationMinutes?: number | null;
+  accessTier: 'public' | 'free' | 'vip';
+  completed: boolean;
+  reason: string;
+}
+
+export interface AIRecommendedPracticeTopicItem {
+  topicId: string;
+  topicName: string;
+  subjectId: string;
+  subjectName: string;
+  availableQuestions: number;
+  masteryLevel?: 'yeu' | 'trung_binh' | 'kha' | 'tot' | 'chua_du_du_lieu' | null;
+  masteryRatio?: number | null;
+  reason: string;
+}
+
+export interface AIChatRecommendations {
+  lessons: AIRecommendedLessonItem[];
+  practiceTopics: AIRecommendedPracticeTopicItem[];
+}
+
+export interface AIMediaExtractionMeta {
+  extractedText: string;
+  visualContext?: string;
+  detectedSubject?: string | null;
+  topicKeywords?: string[];
+  needsVisualReasoning?: boolean;
+  isEnglishSpeaking?: boolean;
+}
+
 export interface AIChatMessage {
   id: string;
+  serverMessageId?: number | null;
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
+  isStreaming?: boolean;
   sources?: string[];
+  citations?: AICitationItem[];
   externalSources?: ExternalSourceCitation[];
   accuracyWarning?: string | null;
   sourceTier?: 'internal_rag' | 'official_edu' | 'external_general';
+  grounded?: boolean;
+  confidenceScore?: number | null;
+  isExamMode?: boolean;
+  mode?: string;
+  recommendations?: AIChatRecommendations | null;
+  mediaExtraction?: AIMediaExtractionMeta | null;
+  personalizationSummary?: string | null;
   attachmentType?: 'image' | 'audio' | null;
   attachmentPreviewUrl?: string | null;
   attachmentName?: string | null;
@@ -324,6 +388,7 @@ export interface AIChatMessage {
 
 export interface AIChatTaskSession {
   id: string;
+  serverSessionId?: string | null;
   title: string;
   category: 'general' | 'homework' | 'english_speaking' | 'exam_prep' | 'image_solve';
   createdAt: string;

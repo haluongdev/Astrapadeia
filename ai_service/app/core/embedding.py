@@ -1,15 +1,37 @@
 """Embedding đa ngữ (hỗ trợ tiếng Việt).
 Hỗ trợ 2 chế độ:
-1) Local SentenceTransformer (`intfloat/multilingual-e5-base`) nếu đã cài `sentence-transformers` và EMBED_PROVIDER=local.
-2) API-key lightweight (`gemini-embedding-001` / `text-embedding-004`) qua HTTPS khi chưa cài PyTorch/sentence-transformers hoặc đặt EMBED_PROVIDER=gemini.
+1) Local SentenceTransformer (`intfloat/multilingual-e5-base`, 768 dims) nếu đã cài `sentence-transformers` và EMBED_PROVIDER=local.
+2) API-key lightweight (`gemini-embedding-001` với Matryoshka `outputDimensionality=768` + L2-normalize) qua HTTPS khi đặt EMBED_PROVIDER=gemini hoặc chưa cài PyTorch.
 """
+import math
 import os
+import time
 from typing import List
+from urllib.parse import quote
 import requests
 
 _PROVIDER = os.getenv("EMBED_PROVIDER", "auto").strip().lower()
 _LOCAL_MODEL = os.getenv("EMBED_MODEL", "intfloat/multilingual-e5-base")
 _GEMINI_EMBED_MODEL = os.getenv("GEMINI_EMBED_MODEL", "gemini-embedding-001")
+_GEMINI_EMBED_DIM = max(0, int(os.getenv("GEMINI_EMBED_DIM", "768")))
+_GEMINI_BATCH_SIZE = max(1, min(100, int(os.getenv("GEMINI_EMBED_BATCH_SIZE", "64"))))
+
+_HTTP_SESSION = requests.Session()
+_ADAPTER = requests.adapters.HTTPAdapter(pool_connections=8, pool_maxsize=16)
+_HTTP_SESSION.mount("https://", _ADAPTER)
+_HTTP_SESSION.mount("http://", _ADAPTER)
+
+
+def _l2_normalize_vec(vec: List[float]) -> List[float]:
+    norm = math.sqrt(sum(x * x for x in vec))
+    if norm <= 1e-12:
+        return [float(x) for x in vec]
+    return [float(x) / norm for x in vec]
+
+
+def _l2_normalize_batch(vecs: List[List[float]]) -> List[List[float]]:
+    return [_l2_normalize_vec(v) for v in vecs]
+
 
 def _has_sentence_transformers() -> bool:
     try:
@@ -17,6 +39,7 @@ def _has_sentence_transformers() -> bool:
         return True
     except ImportError:
         return False
+
 
 def _use_gemini_api() -> bool:
     if _PROVIDER == "gemini":
@@ -28,8 +51,37 @@ def _use_gemini_api() -> bool:
         return False
     return bool(os.getenv("GEMINI_API_KEY") or os.getenv("LLM_API_KEY"))
 
-MODEL_NAME = _GEMINI_EMBED_MODEL if _use_gemini_api() else _LOCAL_MODEL
+
+def _resolve_model_name() -> str:
+    if _use_gemini_api():
+        return f"{_GEMINI_EMBED_MODEL}:{_GEMINI_EMBED_DIM}" if _GEMINI_EMBED_DIM > 0 else _GEMINI_EMBED_MODEL
+    return _LOCAL_MODEL
+
+
+MODEL_NAME = _resolve_model_name()
+EMBED_DIM = _GEMINI_EMBED_DIM if (_use_gemini_api() and _GEMINI_EMBED_DIM > 0) else 768
 _model = None
+
+
+def get_embedding_runtime_info() -> dict:
+    """Trả về thông tin embedding runtime hiện hành cho Model Drift Detection & QTV dashboard."""
+    using_gemini = _use_gemini_api()
+    active_model = _resolve_model_name()
+    if using_gemini:
+        active_dim = _GEMINI_EMBED_DIM if _GEMINI_EMBED_DIM > 0 else 3072
+        provider = "gemini"
+    else:
+        active_dim = 768
+        provider = "local"
+    return {
+        "embedding_model": active_model,
+        "embedding_dim": active_dim,
+        "embed_provider": provider,
+        "configured_provider": _PROVIDER,
+        "local_model": _LOCAL_MODEL,
+        "gemini_model": _GEMINI_EMBED_MODEL,
+        "gemini_dim_override": _GEMINI_EMBED_DIM,
+    }
 
 
 def _get():
@@ -40,34 +92,125 @@ def _get():
     return _model
 
 
+def _build_gemini_embed_request(model_name: str, text_str: str, task_type: str, output_dim: int) -> dict:
+    payload = {
+        "model": f"models/{model_name}",
+        "content": {"parts": [{"text": text_str[:8000]}]},
+        "taskType": task_type,
+    }
+    if output_dim > 0:
+        payload["outputDimensionality"] = output_dim
+    return payload
+
+
+def _parse_retry_after(resp: requests.Response, attempt: int) -> float:
+    ra = (resp.headers.get("Retry-After") or "").strip()
+    if ra:
+        try:
+            return max(1.0, min(60.0, float(ra)))
+        except ValueError:
+            pass
+    return min(30.0, float(2.0 * (2 ** (attempt - 1))))
+
+
+def _post_embed_with_retry(url: str, headers: dict, payload: dict, timeout: int = 30, max_attempts: int = 5) -> requests.Response:
+    last_resp = None
+    for attempt in range(1, max(1, max_attempts) + 1):
+        resp = _HTTP_SESSION.post(url, headers=headers, json=payload, timeout=timeout)
+        last_resp = resp
+        if resp.status_code not in (429, 500, 502, 503, 504):
+            return resp
+        if attempt < max_attempts:
+            time.sleep(_parse_retry_after(resp, attempt))
+    return last_resp  # type: ignore[return-value]
+
+
+def _embed_via_gemini_single(
+    model_name: str,
+    api_key: str,
+    texts: List[str],
+    task_type: str,
+    output_dim: int = 0,
+) -> List[List[float]]:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:embedContent?key={quote(api_key, safe='')}"
+    headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+    vecs: List[List[float]] = []
+    for t in texts:
+        resp = _post_embed_with_retry(
+            url,
+            headers=headers,
+            payload=_build_gemini_embed_request(model_name, t, task_type, output_dim),
+            timeout=20,
+        )
+        if resp.status_code != 200:
+            return []
+        vals = resp.json().get("embedding", {}).get("values")
+        if not isinstance(vals, list) or not vals:
+            return []
+        vecs.append([float(x) for x in vals])
+    return _l2_normalize_batch(vecs) if len(vecs) == len(texts) else []
+
+
 def _embed_via_gemini(texts: List[str], is_query: bool) -> List[List[float]]:
+    if not texts:
+        return []
     api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("LLM_API_KEY") or "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY chưa được cấu hình cho embedding API")
     task_type = "RETRIEVAL_QUERY" if is_query else "RETRIEVAL_DOCUMENT"
-    out: List[List[float]] = []
-    for model_name in (_GEMINI_EMBED_MODEL, "gemini-embedding-001"):
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:embedContent?key={api_key}"
+    output_dim = max(0, int(_GEMINI_EMBED_DIM))
+
+    candidate_models: List[str] = []
+    for m in (_GEMINI_EMBED_MODEL, "gemini-embedding-001"):
+        m_clean = (m or "").strip()
+        if m_clean and m_clean not in candidate_models:
+            candidate_models.append(m_clean)
+
+    for model_name in candidate_models:
+        batch_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:batchEmbedContents?key={quote(api_key, safe='')}"
+        headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
         vecs: List[List[float]] = []
+        batch_unsupported = False
         failed = False
-        for t in texts:
-            resp = requests.post(
-                url,
-                json={"model": f"models/{model_name}", "content": {"parts": [{"text": t[:8000]}]}, "taskType": task_type},
-                timeout=20,
-            )
+
+        for start in range(0, len(texts), _GEMINI_BATCH_SIZE):
+            chunk_texts = texts[start:start + _GEMINI_BATCH_SIZE]
+            payload = {
+                "requests": [
+                    _build_gemini_embed_request(model_name, t, task_type, output_dim)
+                    for t in chunk_texts
+                ]
+            }
+            resp = _post_embed_with_retry(batch_url, headers=headers, payload=payload, timeout=30)
             if resp.status_code == 200:
-                vals = resp.json().get("embedding", {}).get("values")
-                if isinstance(vals, list) and vals:
-                    vecs.append([float(x) for x in vals])
-                    continue
+                raw_embs = resp.json().get("embeddings")
+                if isinstance(raw_embs, list) and len(raw_embs) == len(chunk_texts):
+                    batch_ok = True
+                    for item in raw_embs:
+                        vals = item.get("values") if isinstance(item, dict) else None
+                        if isinstance(vals, list) and vals:
+                            vecs.append([float(x) for x in vals])
+                        else:
+                            batch_ok = False
+                            break
+                    if batch_ok:
+                        continue
+                failed = True
+                break
+            if resp.status_code in (400, 404, 405, 501):
+                batch_unsupported = True
+                break
             failed = True
             break
-        if not failed and len(vecs) == len(texts):
-            return vecs
-        out = vecs
-    if len(out) == len(texts):
-        return out
+
+        if not failed and not batch_unsupported and len(vecs) == len(texts):
+            return _l2_normalize_batch(vecs)
+
+        if batch_unsupported:
+            single_vecs = _embed_via_gemini_single(model_name, api_key, texts, task_type, output_dim=output_dim)
+            if len(single_vecs) == len(texts):
+                return single_vecs
+
     raise RuntimeError("Không gọi được Gemini Embedding API")
 
 

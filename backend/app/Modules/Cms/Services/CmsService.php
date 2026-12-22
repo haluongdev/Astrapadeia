@@ -7,6 +7,7 @@ namespace Scholyx\Modules\Cms\Services;
 use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Modules\AI\Services\AIService;
+use Scholyx\Modules\AI\Services\LessonRagSyncService;
 use Scholyx\Modules\Cms\Repositories\AssetRepository;
 use Scholyx\Modules\Cms\Repositories\CmsRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
@@ -46,7 +47,7 @@ final class CmsService
      * @param array<string, mixed> $document
      * @return array{ok: bool, id: string}
      */
-    public function upsert(string $actorId, string $kind, string $id, array $document): array
+    public function upsert(string $actorId, string $kind, string $id, array $document, bool $syncLessonRag = true): array
     {
         $expectedVersion = $kind === 'lessons' ? ($document['expectedVersion'] ?? null) : null;
         if ($kind === 'lessons') {
@@ -98,6 +99,16 @@ final class CmsService
             }
         }
 
+        // Đồng bộ một chiều bài giảng vào kho RAG (ngoài DB transaction, non-fatal).
+        // Khi gọi lồng từ LessonRevisionService::publish(), cờ $syncLessonRag=false tránh double-sync trước khi lưu keyPoints.
+        if ($kind === 'lessons' && $syncLessonRag) {
+            try {
+                (new LessonRagSyncService())->syncLesson($id, $actorId, triggerIndexing: true);
+            } catch (\Throwable) {
+                // Non-fatal: xuất bản/cập nhật bài giảng không bao giờ bị lỗi do AI service
+            }
+        }
+
         return ['ok' => true, 'id' => $id];
     }
 
@@ -110,7 +121,7 @@ final class CmsService
             throw new BadRequestException('Invalid CMS id');
         }
 
-        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $kind, $id): array {
+        $result = UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $kind, $id): array {
             $deleted = (new CmsRepository($pdo))->deleteDocument($kind, $id);
             (new AuditLogRepository($pdo))->record($actorId, 'CMS_DELETE', "{$kind}:{$id}", [
                 'kind' => $kind,
@@ -118,5 +129,15 @@ final class CmsService
             ]);
             return ['ok' => true, 'deleted' => $deleted];
         });
+
+        if ($kind === 'lessons') {
+            try {
+                (new LessonRagSyncService())->syncLesson($id, $actorId, triggerIndexing: false);
+            } catch (\Throwable) {
+                // Non-fatal
+            }
+        }
+
+        return $result;
     }
 }

@@ -1,0 +1,148 @@
+name: RAG Quality Evaluation & AI Service CI
+
+on:
+  push:
+    branches:
+      - main
+      - minhver3
+    paths:
+      - "ai_service/**"
+      - "scripts/run-rag-eval.py"
+      - ".github/workflows/rag-eval.yml"
+  pull_request:
+    paths:
+      - "ai_service/**"
+      - "scripts/run-rag-eval.py"
+      - ".github/workflows/rag-eval.yml"
+  workflow_dispatch:
+    inputs:
+      run_live_judge:
+        description: "Chạy bổ sung LLM-as-a-Judge live (cần secret GEMINI_API_KEY và DATABASE_URL)"
+        type: boolean
+        default: false
+      report_only:
+        description: "Chạy ở chế độ --report-only (không fail gate khi đo baseline)"
+        type: boolean
+        default: false
+
+jobs:
+  rag-eval-offline:
+    name: Pytest & RAG Offline Regression Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: ai_service/requirements-lite.txt
+
+      - name: Install lightweight AI Service dependencies + pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r ai_service/requirements-lite.txt pytest httpx
+
+      - name: Run AI Service pytest suite
+        working-directory: ai_service
+        env:
+          DATABASE_URL: "sqlite://"
+          AI_INTERNAL_KEY: "ci-internal-test-key"
+          USE_RERANKER: "false"
+        run: |
+          python -m pytest -v
+
+      - name: Run RAG Evaluation Pipeline (Offline Retrieval & Guardrails Gate)
+        env:
+          DATABASE_URL: "sqlite://"
+          USE_RERANKER: "false"
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.report_only }}" = "true" ]; then
+            EXTRA_ARGS="--report-only"
+          fi
+          python scripts/run-rag-eval.py \
+            --mode offline \
+            --judge heuristic \
+            --output-json ai_service/eval/reports/offline-report.json \
+            --output-md ai_service/eval/reports/offline-report.md \
+            $EXTRA_ARGS
+
+      - name: Publish RAG Eval Summary to GitHub Step Summary
+        if: always()
+        run: |
+          if [ -f ai_service/eval/reports/offline-report.md ]; then
+            cat ai_service/eval/reports/offline-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload RAG Eval Report Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-eval-offline-report
+          path: ai_service/eval/reports/
+          if-no-files-found: ignore
+
+  rag-eval-live:
+    name: RAG Live Evaluation (LLM-as-a-Judge)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_live_judge == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: ai_service/requirements-lite.txt
+
+      - name: Install lightweight AI Service dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r ai_service/requirements-lite.txt
+
+      - name: Run Live RAG Evaluation with LLM-as-a-Judge
+        env:
+          DATABASE_URL: ${{ secrets.EVAL_DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+          EVAL_JUDGE_MODEL: ${{ secrets.EVAL_JUDGE_MODEL }}
+          EVAL_JUDGE_DELAY_SECONDS: "0.35"
+          EMBED_PROVIDER: "gemini"
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::Thiếu secret EVAL_DATABASE_URL hoặc GEMINI_API_KEY để chạy live judge."
+            exit 1
+          fi
+          EXTRA_ARGS=""
+          if [ "${{ inputs.report_only }}" = "true" ]; then
+            EXTRA_ARGS="--report-only"
+          fi
+          python scripts/run-rag-eval.py \
+            --mode live \
+            --judge llm \
+            --scope seed \
+            --output-json ai_service/eval/reports/live-report.json \
+            --output-md ai_service/eval/reports/live-report.md \
+            $EXTRA_ARGS
+
+      - name: Publish Live Eval Summary
+        if: always()
+        run: |
+          if [ -f ai_service/eval/reports/live-report.md ]; then
+            cat ai_service/eval/reports/live-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Live Eval Report Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-eval-live-report
+          path: ai_service/eval/reports/
+          if-no-files-found: ignore

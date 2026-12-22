@@ -2,6 +2,7 @@ import { SYSSettingsReal, SYSVipReal } from './SYSVipReal';
 import { SystemRealPanel } from './SystemRealPanels';
 import { RBACAdminReal } from './RBACAdminReal';
 import { AdminAccountsReal } from './AdminAccountsReal';
+import { AiObservabilityPanel } from './admin/AiObservabilityPanel';
 import React, { useState } from 'react';
 import {
   ShieldCheck,
@@ -25,7 +26,7 @@ import {
 import { useApp } from '../context/AppContext';
 
 interface SystemAdminModuleProps {
-  initialTab?: 'overview' | 'accounts' | 'roles' | 'config' | 'audit' | 'revenue';
+  initialTab?: 'overview' | 'accounts' | 'roles' | 'config' | 'audit' | 'revenue' | 'ai_observability';
 }
 
 export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab = 'overview' }) => {
@@ -33,7 +34,7 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
     lockUnlockUser,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'accounts' | 'roles' | 'config' | 'audit' | 'revenue'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'overview' | 'accounts' | 'roles' | 'config' | 'audit' | 'revenue' | 'ai_observability'>(initialTab);
 
   React.useEffect(() => {
     if (initialTab) {
@@ -87,7 +88,8 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
             { id: 'roles', label: 'Vai Trò & Quyền' },
             { id: 'config', label: 'Cấu Hình' },
             { id: 'audit', label: 'Audit Log' },
-            { id: 'revenue', label: 'Doanh Thu' }
+            { id: 'revenue', label: 'Doanh Thu' },
+            { id: 'ai_observability', label: 'AI & RAG' }
           ].map(t => (
             <button
               key={t.id}
@@ -132,6 +134,8 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
       {activeTab === 'audit' && <SystemRealPanel view="audit" />}
 
       {activeTab === 'revenue' && <SYSVipReal />}
+
+      {activeTab === 'ai_observability' && <AiObservabilityPanel />}
 
       {/* Lock/Unlock Dialog */}
       {selectedUserIdForAction && (

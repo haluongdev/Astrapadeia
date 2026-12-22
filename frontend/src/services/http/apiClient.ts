@@ -243,6 +243,104 @@ export async function requestBlob(path: string, options: Pick<RequestOptions, 'q
   return response.blob();
 }
 
+function dispatchRawSseFrame(rawFrame: string, onEvent: (event: string, data: string) => void): void {
+  let eventName = 'message';
+  const dataLines: string[] = [];
+  for (const line of rawFrame.split('\n')) {
+    if (!line || line.startsWith(':')) continue;
+    if (line.startsWith('event:')) {
+      eventName = line.slice(6).trim() || 'message';
+    } else if (line.startsWith('data:')) {
+      const val = line.slice(5);
+      dataLines.push(val.startsWith(' ') ? val.slice(1) : val);
+    }
+  }
+  if (dataLines.length > 0) {
+    onEvent(eventName, dataLines.join('\n'));
+  }
+}
+
+/**
+ * Performs a POST request expecting a `text/event-stream` (SSE) response, parsing complete frames
+ * incrementally with `ReadableStream` + `TextDecoder` while throwing `ApiError` for non-2xx responses.
+ */
+export async function requestSse(
+  path: string,
+  options: Pick<RequestOptions, 'body' | 'query' | 'headers' | 'signal'>,
+  onEvent: (event: string, data: string) => void,
+): Promise<void> {
+  const { body, query, headers = {}, signal } = options;
+  const response = await fetch(buildUrl(path, query), {
+    method: 'POST',
+    credentials: 'include',
+    signal,
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      ...headers,
+    },
+    body: JSON.stringify(body ?? {}),
+  });
+
+  if (!response.ok) {
+    const payload = await parseJsonSafe(response);
+    const msg =
+      (typeof payload.message === 'string' && payload.message) ||
+      (typeof payload.error === 'string' && payload.error) ||
+      DEFAULT_STATUS_MESSAGES[response.status] ||
+      `HTTP ${response.status}`;
+    throw new ApiError(
+      msg,
+      response.status,
+      typeof payload.code === 'string' ? payload.code : undefined,
+      payload.details,
+    );
+  }
+
+  if (!response.body) {
+    throw new ApiError('Trình duyệt không hỗ trợ luồng SSE.', 502, 'SSE_UNSUPPORTED');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  const flushCompleteFrames = (flushTrailing: boolean) => {
+    buffer = buffer.replace(/\r\n/g, '\n');
+    let sepIdx = buffer.indexOf('\n\n');
+    while (sepIdx !== -1) {
+      const rawFrame = buffer.slice(0, sepIdx);
+      buffer = buffer.slice(sepIdx + 2);
+      dispatchRawSseFrame(rawFrame, onEvent);
+      sepIdx = buffer.indexOf('\n\n');
+    }
+    if (flushTrailing && buffer.trim()) {
+      const trailing = buffer;
+      buffer = '';
+      dispatchRawSseFrame(trailing, onEvent);
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        buffer += decoder.decode(value, { stream: true });
+        flushCompleteFrames(false);
+      }
+    }
+    buffer += decoder.decode();
+    flushCompleteFrames(true);
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore release errors after abort
+    }
+  }
+}
+
 type ScopedOptions = Omit<RequestOptions, 'method' | 'body'>;
 
 /** Creates a client bound to a path prefix (e.g. `/api/admin`). */
@@ -255,6 +353,12 @@ export function createScopedClient(prefix: string) {
     patch: <T>(path: string, body?: unknown, options?: ScopedOptions) => request<T>(join(path), { ...options, method: 'PATCH', body }),
     delete: <T>(path: string, options?: ScopedOptions) => request<T>(join(path), { ...options, method: 'DELETE' }),
     blob: (path: string, options?: Pick<RequestOptions, 'query' | 'signal'>) => requestBlob(join(path), options),
+    streamPost: (
+      path: string,
+      body: unknown,
+      onEvent: (event: string, data: string) => void,
+      options?: Pick<RequestOptions, 'query' | 'headers' | 'signal'>,
+    ) => requestSse(join(path), { ...options, body: body ?? {} }, onEvent),
   };
 }
 

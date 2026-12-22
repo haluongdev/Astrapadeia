@@ -45,6 +45,23 @@ final class AssetUpload
         'video' => 200 * 1024 * 1024,
     ];
 
+    /** @var array<string, list<string>> */
+    public const RAG_DOCUMENT_MIMES = [
+        'pdf' => ['application/pdf'],
+        'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'],
+        'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/zip'],
+        'txt' => ['text/plain'],
+        'csv' => [
+            'text/csv',
+            'text/plain',
+            'application/csv',
+            'text/x-comma-separated-values',
+            'application/vnd.ms-excel',
+        ],
+    ];
+
+    public const RAG_MAX_BYTES = 20 * 1024 * 1024;
+
     public static function youtubeId(string $url): string
     {
         $parts = parse_url($url);
@@ -199,6 +216,122 @@ final class AssetUpload
             'storage_disk' => $targetDisk,
             'checksum_sha256' => $checksum,
         ];
+    }
+
+    /**
+     * Validates and persists a physical RAG knowledge document (PDF/DOCX/PPTX/TXT/CSV)
+     * into private `CmsStorage` (`documents/<uuid>.<ext>`), preventing path traversal & spoofed MIME types.
+     *
+     * @return array{
+     *   duong_dan_tep: string,
+     *   ten_tep_goc: string,
+     *   loai_tep: string,
+     *   mime_type: string,
+     *   dung_luong: int,
+     *   storage_disk: string,
+     *   checksum_sha256: string
+     * }
+     */
+    public function storeRagDocument(?UploadedFile $file, ?string $diskName = null): array
+    {
+        if (!$file?->isValid()) {
+            throw new BadRequestException('Không nhận được tệp hợp lệ hoặc tệp vượt giới hạn máy chủ');
+        }
+
+        $ext = strtolower(trim($file->getClientOriginalExtension()));
+        if (!array_key_exists($ext, self::RAG_DOCUMENT_MIMES)) {
+            throw new BadRequestException('Chỉ hỗ trợ tệp tài liệu RAG định dạng PDF, DOCX, PPTX, TXT hoặc CSV.');
+        }
+
+        $path = $file->getRealPath();
+        if (!is_string($path) || !is_file($path)) {
+            throw new BadRequestException('Không thể đọc tệp tạm sau khi tải lên');
+        }
+
+        $size = (int) $file->getSize();
+        if ($size < 1 || $size > self::RAG_MAX_BYTES) {
+            throw new BadRequestException('Tệp tài liệu RAG phải từ 1 byte đến tối đa 20 MB.');
+        }
+
+        $mime = strtolower((string) (new \finfo(FILEINFO_MIME_TYPE))->file($path));
+        if (!in_array($mime, self::RAG_DOCUMENT_MIMES[$ext], true)) {
+            throw new BadRequestException('Loại MIME thực tế của tệp không khớp với định dạng cho phép.');
+        }
+
+        $head = (string) file_get_contents($path, false, null, 0, min($size, 4096));
+        $valid = match ($ext) {
+            'pdf' => $this->pdfEnvelope($path, $head, $size),
+            'docx', 'pptx' => $this->officeZip($path, $ext),
+            'txt', 'csv' => $this->validatePlainTextDocument($path, $head),
+            default => false,
+        };
+        if (!$valid) {
+            throw new BadRequestException('Nội dung tệp không hợp lệ, bị hỏng hoặc chứa thành phần bị chặn.');
+        }
+
+        $folder = CmsStorage::folder('document', false);
+        $name = Str::uuid()->toString() . '.' . $ext;
+        $key = $folder . '/' . $name;
+        $original = self::sanitizeOriginalFilename($file->getClientOriginalName(), $name);
+        $checksum = hash_file('sha256', $path);
+        if ($checksum === false) {
+            throw new AppError('Không thể tính mã kiểm tra toàn vẹn SHA-256 cho tệp', 500, 'CHECKSUM_FAILED');
+        }
+
+        $targetDisk = $diskName ?? CmsStorage::activeDiskName();
+        try {
+            $disk = CmsStorage::disk($targetDisk);
+            $isLocal = CmsStorage::isLocalAdapter($disk);
+            if ($isLocal) {
+                CmsStorage::directory($disk, $folder);
+                $stored = $disk->putFileAs($folder, $file, $name, ['visibility' => 'private']);
+            } else {
+                $stored = $disk->putFileAs($folder, $file, $name);
+            }
+            if ($stored === false || !is_string($stored) || !CmsStorage::validKey($stored)) {
+                throw new \RuntimeException('CMS storage write failed for RAG document');
+            }
+            if ($isLocal) {
+                CmsStorage::assertContained($disk, $stored);
+            }
+        } catch (\Throwable $e) {
+            try {
+                CmsStorage::deleteSafely($key, $targetDisk);
+            } catch (\Throwable $cleanup) {
+                report($cleanup);
+            }
+            report($e);
+            throw new AppError('Kho tệp riêng tư không thể ghi tệp RAG. Vui lòng thử lại.', 503, 'CMS_STORAGE_UNAVAILABLE');
+        }
+
+        return [
+            'duong_dan_tep' => $stored,
+            'ten_tep_goc' => $original,
+            'loai_tep' => $ext,
+            'mime_type' => self::RAG_DOCUMENT_MIMES[$ext][0],
+            'dung_luong' => $size,
+            'storage_disk' => $targetDisk,
+            'checksum_sha256' => $checksum,
+        ];
+    }
+
+    private function validatePlainTextDocument(string $path, string $head): bool
+    {
+        if (str_contains($head, "\0")) {
+            return false;
+        }
+        // Chặn tệp nhị phân hoặc mã thực thi ngụy trang đuôi .txt / .csv
+        if (
+            str_starts_with($head, '%PDF-')
+            || str_starts_with($head, "PK\x03\x04")
+            || str_starts_with($head, "\x7fELF")
+            || str_starts_with($head, 'MZ')
+            || preg_match('/\A\s*<\?(?:php|=)/i', $head) === 1
+        ) {
+            return false;
+        }
+        $contents = (string) file_get_contents($path);
+        return trim($contents) !== '' && mb_check_encoding($contents, 'UTF-8');
     }
 
     /**

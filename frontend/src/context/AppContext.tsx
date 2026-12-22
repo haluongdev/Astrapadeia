@@ -187,8 +187,9 @@ interface AppContextType {
   cmsRevision: number;
   notifyCmsContentChanged: () => void;
   sendAIMessage: (text: string, contextQuestion?: Question) => Promise<void>;
-  rateAIMessage: (messageId: string, feedback: 'helpful' | 'not_helpful') => void;
-  reportAIMessage: (messageId: string) => void;
+  syncAiQuota: (usedToday: number, dailyLimit?: number) => void;
+  rateAIMessage: (messageId: string, feedback: 'helpful' | 'not_helpful', serverMessageId?: number) => Promise<boolean>;
+  reportAIMessage: (messageId: string, serverMessageId?: number, reason?: string) => Promise<boolean>;
   clearAIChat: () => void;
   purchaseVIP: (planId: string, method: 'vnpay' | 'momo' | 'zalopay' | 'vietqr', coupon?: string) => Promise<boolean>;
   updateProfile: (updates: Partial<UserProfile>) => void;
@@ -502,7 +503,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
   const [aiMessages, setAiMessages] = useState<AIChatMessage[]>([INITIAL_AI_WELCOME]);
   const [aiSessionId, setAiSessionId] = useState<string | null>(null);
-  const [aiDailyUsage, setAiDailyUsage] = useState<number>(3);
+  const [aiDailyUsage, setAiDailyUsage] = useState<number>(0);
+  const [serverAiDailyLimit, setServerAiDailyLimit] = useState<number | null>(null);
 
   // E-Commerce & Transactions
   const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
@@ -1480,24 +1482,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 700);
   };
 
-  const rateAIMessage = (messageId: string, feedback: 'helpful' | 'not_helpful') => {
-    setAiMessages(prev =>
-      prev.map(m => m.id === messageId ? { ...m, feedback } : m)
-    );
-    const numericId = Number(messageId.replace(/^ai-/, ''));
-    if (currentUser.id !== 'guest' && Number.isInteger(numericId) && numericId > 0 && numericId < 2147483647) {
-      void aiApi.feedback(numericId, { helpful: feedback === 'helpful' }).catch(() => {});
+  const syncAiQuota = (usedToday: number, dailyLimit?: number) => {
+    if (Number.isFinite(usedToday)) {
+      setAiDailyUsage(Math.max(0, usedToday));
+    }
+    if (typeof dailyLimit === 'number' && Number.isFinite(dailyLimit) && dailyLimit > 0) {
+      setServerAiDailyLimit(dailyLimit);
     }
   };
 
-  const reportAIMessage = (messageId: string) => {
+  const resolveNumericAiMessageId = (messageId: string, explicitId?: number): number | null => {
+    const candidate = typeof explicitId === 'number' ? explicitId : Number(messageId.replace(/^ai-/, ''));
+    if (Number.isInteger(candidate) && candidate > 0 && candidate < 2147483647) {
+      return candidate;
+    }
+    return null;
+  };
+
+  const rateAIMessage = async (
+    messageId: string,
+    feedback: 'helpful' | 'not_helpful',
+    serverMessageId?: number
+  ): Promise<boolean> => {
+    setAiMessages(prev =>
+      prev.map(m => m.id === messageId ? { ...m, feedback } : m)
+    );
+    const numericId = resolveNumericAiMessageId(messageId, serverMessageId);
+    if (currentUser.id !== 'guest' && numericId !== null) {
+      try {
+        const res = await aiApi.feedback(numericId, { helpful: feedback === 'helpful' });
+        return Boolean(res?.ok);
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  };
+
+  const reportAIMessage = async (
+    messageId: string,
+    serverMessageId?: number,
+    reason?: string
+  ): Promise<boolean> => {
     setAiMessages(prev =>
       prev.map(m => m.id === messageId ? { ...m, reported: true } : m)
     );
-    const numericId = Number(messageId.replace(/^ai-/, ''));
-    if (currentUser.id !== 'guest' && Number.isInteger(numericId) && numericId > 0 && numericId < 2147483647) {
-      void aiApi.feedback(numericId, { reportReason: 'Người dùng báo cáo câu trả lời chưa chính xác hoặc không phù hợp.' }).catch(() => {});
+    const numericId = resolveNumericAiMessageId(messageId, serverMessageId);
+    if (currentUser.id !== 'guest' && numericId !== null) {
+      try {
+        const res = await aiApi.feedback(numericId, {
+          reportReason: reason?.trim() || 'Người dùng báo cáo câu trả lời chưa chính xác hoặc không phù hợp.'
+        });
+        return Boolean(res?.ok);
+      } catch {
+        return false;
+      }
     }
+    return false;
   };
 
   const clearAIChat = () => {
@@ -2052,7 +2093,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const maxAIDailyUsage = currentUser.vipTier === 'vip' ? systemConfig.maxVIPAIQueriesDaily : systemConfig.maxFreeAIQueriesDaily;
+  const maxAIDailyUsage = serverAiDailyLimit ?? (currentUser.vipTier === 'vip' ? systemConfig.maxVIPAIQueriesDaily : systemConfig.maxFreeAIQueriesDaily);
 
   return (
     <AppContext.Provider
@@ -2137,6 +2178,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cmsRevision,
         notifyCmsContentChanged,
         sendAIMessage,
+        syncAiQuota,
         rateAIMessage,
         reportAIMessage,
         clearAIChat,

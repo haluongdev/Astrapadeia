@@ -55,6 +55,7 @@ backend/storage/uploads/*
 !backend/storage/app/curriculum/
 !backend/storage/app/curriculum/*.json
 ai_service/.venv/
+ai_service/eval/reports/
 .venv/
 **/__pycache__/
 *.pyc

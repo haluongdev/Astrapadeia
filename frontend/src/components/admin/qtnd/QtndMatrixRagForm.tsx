@@ -1,5 +1,18 @@
-import React, { useEffect, useState } from 'react';
-import { Archive, CheckCircle2, RotateCcw, Sparkles, Trash2, Wand2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Archive,
+  BookMarked,
+  CheckCircle2,
+  FileText,
+  Loader2,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wand2,
+} from 'lucide-react';
 import type { CmsCatalog } from '../../../services/lessonCmsApi';
 import type { AccessTier } from '../../../services/qtndApi';
 import {
@@ -12,6 +25,10 @@ import {
   getQd764Preset,
   inputCls,
   parseDecimalInput,
+  RAG_ACCEPT_ATTR,
+  RAG_ALLOWED_EXTENSIONS,
+  RAG_JOB_STATE_META,
+  RAG_MAX_FILE_BYTES,
   str,
   TIER_OPTIONS,
   type Row,
@@ -104,6 +121,9 @@ interface QtndMatrixRagFormProps {
   onToggleMatrixStatus?: () => void;
   onGenerate: () => void;
   onRagAction: (action: 'approved' | 'draft' | 'revoked' | 'archived' | 'index') => void;
+  pendingRagFile?: File | null;
+  onPendingRagFileChange?: (file: File | null) => void;
+  onUploadRagFile?: (file: File) => void;
   onOpenAiGenerateFromDoc?: (docId: string) => void;
   onClose: () => void;
 }
@@ -125,10 +145,48 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
   onToggleMatrixStatus,
   onGenerate,
   onRagAction,
+  pendingRagFile,
+  onPendingRagFileChange,
+  onUploadRagFile,
   onOpenAiGenerateFromDoc,
   onClose,
 }) => {
   const patch = (partial: Row) => onChange({ ...draft, ...partial });
+  const ragFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [fileValidationError, setFileValidationError] = useState<string>('');
+
+  const isLessonSync = mode === 'rag' && str(draft.sourceKind) === 'lesson_sync';
+  const ragJobState = str(draft.ragJobState) || 'idle';
+  const ragJobMeta = RAG_JOB_STATE_META[ragJobState] ?? RAG_JOB_STATE_META.idle;
+  const ragTopics = (catalog?.topics ?? []).filter(
+    (t) => !str(draft.subjectId) || t.ma_mon === str(draft.subjectId),
+  );
+
+  const handleRagFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (ragFileInputRef.current) {
+      ragFileInputRef.current.value = '';
+    }
+    if (!file) return;
+    setFileValidationError('');
+
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    if (!(RAG_ALLOWED_EXTENSIONS as readonly string[]).includes(ext)) {
+      setFileValidationError('Chỉ chấp nhận tệp định dạng PDF, DOCX, PPTX, TXT hoặc CSV.');
+      return;
+    }
+    if (file.size < 1 || file.size > RAG_MAX_FILE_BYTES) {
+      setFileValidationError('Dung lượng tệp phải nhỏ hơn hoặc bằng 20 MB.');
+      return;
+    }
+
+    if (selectedId && onUploadRagFile) {
+      onUploadRagFile(file);
+    } else if (onPendingRagFileChange) {
+      onPendingRagFileChange(file);
+      patch({ fileType: ext });
+    }
+  };
 
   const matrixCriteriaList: Row[] = Array.isArray(draft.criteria)
     ? draft.criteria.map((c) => asObject(c))
@@ -163,16 +221,34 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
   return (
     <div className="qtnd-subsurface p-4 sm:p-5 space-y-5 border border-emerald-500/30">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-        <div>
-          <h4 className="text-base font-bold text-white">
-            {selectedId
-              ? mode === 'matrices'
-                ? 'Chỉnh sửa khuôn mẫu ma trận đề thi'
-                : 'Chỉnh sửa tài liệu tri thức RAG'
-              : mode === 'matrices'
-                ? 'Tạo khuôn mẫu ma trận đề thi mới'
-                : 'Thêm tài liệu tri thức RAG mới'}
-          </h4>
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h4 className="text-base font-bold text-white">
+              {selectedId
+                ? mode === 'matrices'
+                  ? 'Chỉnh sửa khuôn mẫu ma trận đề thi'
+                  : isLessonSync
+                    ? 'Chi tiết tài liệu RAG (Bài giảng đồng bộ)'
+                    : 'Chỉnh sửa tài liệu tri thức RAG'
+                : mode === 'matrices'
+                  ? 'Tạo khuôn mẫu ma trận đề thi mới'
+                  : 'Thêm tài liệu tri thức RAG mới'}
+            </h4>
+            {mode === 'rag' && selectedId && (
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${ragJobMeta.cls}`}
+              >
+                {ragJobState === 'running' && <Loader2 className="w-3 h-3 animate-spin" />}
+                <span>{ragJobMeta.label}</span>
+              </span>
+            )}
+            {isLessonSync && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-indigo-500/15 text-indigo-200 border-indigo-400/35">
+                <BookMarked className="w-3 h-3" />
+                <span>Bài giảng đồng bộ</span>
+              </span>
+            )}
+          </div>
           {expectedVersion !== undefined && (
             <span className="text-xs text-slate-400">
               Phiên bản hiện tại: lần cập nhật #{expectedVersion}
@@ -481,94 +557,226 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
       )}
 
       {mode === 'rag' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
-          <label className="grid gap-1.5 sm:col-span-2">
-            <span className="text-xs font-semibold text-slate-300">Tên tài liệu tri thức *</span>
-            <input
-              type="text"
-              className={inputCls}
-              placeholder="Ví dụ: SGK Toán 12 Tập 1 — Kết nối tri thức"
-              value={str(draft.title)}
-              onChange={(e) => patch({ title: e.target.value })}
-            />
-          </label>
+        <div className="space-y-4 text-sm">
+          {isLessonSync && (
+            <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-400/35 text-xs text-indigo-100 flex items-start gap-2.5">
+              <Lock className="w-4 h-4 text-indigo-300 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-bold text-indigo-200">
+                  Tài liệu đồng bộ một chiều từ Bài giảng hệ thống
+                  {str(draft.sourceLessonId) ? ` (${str(draft.sourceLessonId)})` : ''}
+                </div>
+                <p className="text-indigo-200/85">
+                  Để tránh xung đột dữ liệu, nội dung, phân quyền gói và trạng thái xuất bản của bản ghi này chỉ được chỉnh sửa tại mục <strong>Quản lý Bài giảng</strong>. Bạn vẫn có thể bấm <strong>Lập chỉ mục lại</strong> bên dưới.
+                </p>
+              </div>
+            </div>
+          )}
 
-          <label className="grid gap-1.5">
-            <span className="text-xs font-semibold text-slate-300">Môn học</span>
-            <select
-              className={inputCls}
-              value={str(draft.subjectId)}
-              onChange={(e) => patch({ subjectId: e.target.value })}
-            >
-              <option value="">-- Chọn môn học --</option>
-              {(catalog?.subjects ?? []).map((s) => (
-                <option key={s.ma_mon} value={s.ma_mon}>
-                  {s.ten_mon}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <label className="grid gap-1.5 sm:col-span-2">
+              <span className="text-xs font-semibold text-slate-300">Tên tài liệu tri thức *</span>
+              <input
+                type="text"
+                disabled={isLessonSync}
+                className={inputCls}
+                placeholder="Ví dụ: SGK Toán 12 Tập 1 — Kết nối tri thức"
+                value={str(draft.title)}
+                onChange={(e) => patch({ title: e.target.value })}
+              />
+            </label>
 
-          <label className="grid gap-1.5">
-            <span className="text-xs font-semibold text-slate-300">Khối lớp</span>
-            <select
-              className={inputCls}
-              value={String(draft.grade ?? 12)}
-              onChange={(e) => patch({ grade: Number(e.target.value) || 12 })}
-            >
-              <option value="10">Lớp 10</option>
-              <option value="11">Lớp 11</option>
-              <option value="12">Lớp 12</option>
-            </select>
-          </label>
+            <label className="grid gap-1.5">
+              <span className="text-xs font-semibold text-slate-300">Môn học</span>
+              <select
+                disabled={isLessonSync}
+                className={inputCls}
+                value={str(draft.subjectId)}
+                onChange={(e) => patch({ subjectId: e.target.value, topicId: '' })}
+              >
+                <option value="">-- Chọn môn học --</option>
+                {(catalog?.subjects ?? []).map((s) => (
+                  <option key={s.ma_mon} value={s.ma_mon}>
+                    {s.ten_mon}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label className="grid gap-1.5">
-            <span className="text-xs font-semibold text-slate-300">Nguồn trích dẫn</span>
-            <input
-              type="text"
-              className={inputCls}
-              placeholder="Ví dụ: NXB Giáo dục Việt Nam"
-              value={str(draft.source)}
-              onChange={(e) => patch({ source: e.target.value })}
-            />
-          </label>
+            <label className="grid gap-1.5">
+              <span className="text-xs font-semibold text-slate-300">Chủ đề kiến thức</span>
+              <select
+                disabled={isLessonSync}
+                aria-label="Chủ đề kiến thức RAG"
+                className={inputCls}
+                value={str(draft.topicId)}
+                onChange={(e) => patch({ topicId: e.target.value })}
+              >
+                <option value="">-- Toàn bộ môn học --</option>
+                {ragTopics.map((t) => (
+                  <option key={t.ma_chu_de} value={t.ma_chu_de}>
+                    {t.ten_chu_de}
+                  </option>
+                ))}
+                {str(draft.topicId) &&
+                  !ragTopics.some((t) => t.ma_chu_de === str(draft.topicId)) && (
+                    <option value={str(draft.topicId)}>{str(draft.topicId)}</option>
+                  )}
+              </select>
+            </label>
 
-          <label className="grid gap-1.5">
-            <span className="text-xs font-semibold text-slate-300">Giấy phép bản quyền</span>
-            <input
-              type="text"
-              className={inputCls}
-              placeholder="Ví dụ: Tài liệu học tập nội bộ THPT"
-              value={str(draft.license)}
-              onChange={(e) => patch({ license: e.target.value })}
-            />
-          </label>
+            <label className="grid gap-1.5">
+              <span className="text-xs font-semibold text-slate-300">Khối lớp</span>
+              <select
+                disabled={isLessonSync}
+                className={inputCls}
+                value={String(draft.grade ?? 12)}
+                onChange={(e) => patch({ grade: Number(e.target.value) || 12 })}
+              >
+                <option value="10">Lớp 10</option>
+                <option value="11">Lớp 11</option>
+                <option value="12">Lớp 12</option>
+              </select>
+            </label>
 
-          <label className="grid gap-1.5 sm:col-span-2">
-            <span className="text-xs font-semibold text-slate-300">
-              Nội dung kiến thức nguồn phục vụ AI tra cứu và sinh câu hỏi
-            </span>
-            <textarea
-              rows={5}
-              className={inputCls}
-              placeholder="Dán nội dung lý thuyết, định lý, công thức chuẩn sách giáo khoa tại đây..."
-              value={str(draft.content)}
-              onChange={(e) => patch({ content: e.target.value })}
-            />
-          </label>
+            <label className="grid gap-1.5">
+              <span className="text-xs font-semibold text-slate-300">Phân quyền gói truy cập</span>
+              <select
+                disabled={isLessonSync}
+                aria-label="Phân quyền gói truy cập RAG"
+                className={inputCls}
+                value={str(draft.accessTier) || 'free'}
+                onChange={(e) => patch({ accessTier: e.target.value })}
+              >
+                {TIER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="grid gap-1.5">
+              <span className="text-xs font-semibold text-slate-300">Nguồn trích dẫn</span>
+              <input
+                type="text"
+                disabled={isLessonSync}
+                className={inputCls}
+                placeholder="Ví dụ: NXB Giáo dục Việt Nam"
+                value={str(draft.source)}
+                onChange={(e) => patch({ source: e.target.value })}
+              />
+            </label>
+
+            <label className="grid gap-1.5">
+              <span className="text-xs font-semibold text-slate-300">Giấy phép bản quyền</span>
+              <input
+                type="text"
+                disabled={isLessonSync}
+                className={inputCls}
+                placeholder="Ví dụ: Tài liệu học tập nội bộ THPT"
+                value={str(draft.license)}
+                onChange={(e) => patch({ license: e.target.value })}
+              />
+            </label>
+
+            {/* Upload tệp vật lý PDF / DOCX / PPTX / TXT / CSV */}
+            <div className="sm:col-span-2 p-3.5 rounded-xl bg-[#0b1120] border border-slate-800 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Tệp tài liệu vật lý (PDF, DOCX, PPTX, TXT, CSV · tối đa 20 MB)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Tệp được lưu riêng tư qua CmsStorage và tự động đưa vào hàng đợi lập chỉ mục RAG (hỗ trợ trích xuất trang &amp; OCR).
+                  </p>
+                </div>
+                {!isLessonSync && (
+                  <div>
+                    <input
+                      ref={ragFileInputRef}
+                      type="file"
+                      accept={RAG_ACCEPT_ATTR}
+                      onChange={handleRagFilePicked}
+                      className="hidden"
+                      aria-label="Chọn tệp tài liệu RAG"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => ragFileInputRef.current?.click()}
+                      className={`${btnSecondary} inline-flex items-center gap-1.5 border-cyan-500/40 text-cyan-200 hover:border-cyan-400`}
+                    >
+                      <Upload className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>{str(draft.filePath) ? 'Thay tệp mới' : 'Tải tệp lên'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {(str(draft.fileName) || str(draft.filePath) || pendingRagFile) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-700/80 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono uppercase text-[10px]">
+                      {pendingRagFile
+                        ? pendingRagFile.name.split('.').pop()?.toUpperCase() || 'FILE'
+                        : (str(draft.fileType) || 'TXT').toUpperCase()}
+                    </span>
+                    <span className="text-slate-200 truncate font-medium">
+                      {pendingRagFile
+                        ? `${pendingRagFile.name} (sẽ tự động tải lên khi bấm Tạo mới)`
+                        : str(draft.fileName) || str(draft.filePath)}
+                    </span>
+                  </div>
+                  {pendingRagFile && onPendingRagFileChange && (
+                    <button
+                      type="button"
+                      onClick={() => onPendingRagFileChange(null)}
+                      className="text-rose-300 hover:text-rose-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Gỡ tệp chờ
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {fileValidationError && (
+                <p role="alert" className="text-xs text-rose-300 font-medium">
+                  {fileValidationError}
+                </p>
+              )}
+            </div>
+
+            <label className="grid gap-1.5 sm:col-span-2">
+              <span className="text-xs font-semibold text-slate-300">
+                Nội dung kiến thức nguồn phục vụ AI tra cứu và sinh câu hỏi
+              </span>
+              <textarea
+                rows={5}
+                disabled={isLessonSync}
+                className={inputCls}
+                placeholder="Dán nội dung lý thuyết, định lý, công thức chuẩn sách giáo khoa tại đây (hoặc tải tệp vật lý ở trên)..."
+                value={str(draft.content)}
+                onChange={(e) => patch({ content: e.target.value })}
+              />
+            </label>
+          </div>
         </div>
       )}
 
       {/* Primary Actions */}
       <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-800/80">
-        <button
-          type="button"
-          className={btnPrimary}
-          disabled={busy || (mode === 'matrices' && !isMockScoreValid)}
-          onClick={onSave}
-        >
-          {selectedId ? 'Lưu thay đổi' : 'Tạo mới'}
-        </button>
+        {!isLessonSync && (
+          <button
+            type="button"
+            className={btnPrimary}
+            disabled={busy || (mode === 'matrices' && !isMockScoreValid)}
+            onClick={onSave}
+          >
+            {selectedId ? 'Lưu thay đổi' : 'Tạo mới'}
+          </button>
+        )}
 
         {mode === 'matrices' && selectedId && onToggleMatrixStatus && (
           <button
@@ -593,7 +801,8 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
 
         {mode === 'rag' &&
           selectedId &&
-          (['approved', 'draft', 'revoked', 'archived', 'index'] as const).map((action, i) => (
+          !isLessonSync &&
+          (['approved', 'draft', 'revoked', 'archived'] as const).map((action, i) => (
             <button
               key={action}
               type="button"
@@ -601,9 +810,21 @@ export const QtndMatrixRagForm: React.FC<QtndMatrixRagFormProps> = ({
               disabled={busy}
               onClick={() => onRagAction(action)}
             >
-              {['Phê duyệt tài liệu', 'Trả về nháp', 'Thu hồi', 'Lưu trữ', 'Lập chỉ mục lại'][i]}
+              {['Phê duyệt tài liệu', 'Trả về nháp', 'Thu hồi', 'Lưu trữ'][i]}
             </button>
           ))}
+
+        {mode === 'rag' && selectedId && (
+          <button
+            type="button"
+            className={`${btnSecondary} inline-flex items-center gap-1.5 border-emerald-500/40 text-emerald-200 hover:border-emerald-400`}
+            disabled={busy || str(draft.status) === 'revoked' || str(draft.status) === 'archived'}
+            onClick={() => onRagAction('index')}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${ragJobState === 'running' ? 'animate-spin' : ''}`} />
+            <span>Lập chỉ mục lại</span>
+          </button>
+        )}
 
         {mode === 'rag' &&
           selectedId &&
