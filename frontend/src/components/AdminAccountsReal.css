@@ -1,0 +1,119 @@
+/* Scoped styles for QTV Accounts module only — WCAG 2.2 AA contrast in both Light (day) and Dark (night) modes */
+
+.qtv-accounts-root {
+  --qtv-surface: #0f172a;
+  --qtv-surface-alt: #1e293b;
+  --qtv-surface-hover: #26354d;
+  --qtv-border: #475569;
+  --qtv-input-bg: #0b1120;
+  --qtv-input-border: #64748b;
+  --qtv-text-primary: #f8fafc;
+  --qtv-text-secondary: #e2e8f0;
+  --qtv-text-muted: #cbd5e1;
+  --qtv-placeholder: #94a3b8;
+  --qtv-focus: #818cf8;
+  --qtv-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--qtv-text-primary);
+}
+
+html[data-theme="day"] .qtv-accounts-root {
+  --qtv-surface: #ffffff;
+  --qtv-surface-alt: #f8fafc;
+  --qtv-surface-hover: #f1f5f9;
+  --qtv-border: #cbd5e1;
+  --qtv-input-bg: #ffffff;
+  --qtv-input-border: #64748b;
+  --qtv-text-primary: #0f172a;
+  --qtv-text-secondary: #334155;
+  --qtv-text-muted: #475569;
+  --qtv-placeholder: #475569;
+  --qtv-focus: #4338ca;
+  --qtv-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+.qtv-card {
+  background-color: var(--qtv-surface);
+  border: 1px solid var(--qtv-border);
+  box-shadow: var(--qtv-shadow);
+  color: var(--qtv-text-primary);
+}
+
+.qtv-card-alt {
+  background-color: var(--qtv-surface-alt);
+  border: 1px solid var(--qtv-border);
+  color: var(--qtv-text-primary);
+}
+
+.qtv-input {
+  background-color: var(--qtv-input-bg);
+  border: 1px solid var(--qtv-input-border);
+  color: var(--qtv-text-primary);
+}
+
+.qtv-input::placeholder {
+  color: var(--qtv-placeholder);
+  opacity: 1;
+}
+
+.qtv-input:focus-visible,
+.qtv-btn:focus-visible {
+  outline: 2px solid var(--qtv-focus);
+  outline-offset: 2px;
+}
+
+.qtv-table-head {
+  background-color: var(--qtv-surface-alt);
+  color: var(--qtv-text-primary);
+  border-bottom: 2px solid var(--qtv-border);
+}
+
+.qtv-table-row {
+  border-bottom: 1px solid var(--qtv-border);
+  transition: background-color 0.15s ease;
+}
+
+.qtv-table-row:hover {
+  background-color: var(--qtv-surface-hover);
+}
+
+.qtv-text-primary { color: var(--qtv-text-primary); }
+.qtv-text-secondary { color: var(--qtv-text-secondary); }
+.qtv-text-muted { color: var(--qtv-text-muted); }
+
+/* Status Badges — > 6.5:1 contrast in both Light and Dark modes */
+.qtv-badge-active { background-color: #064e3b; color: #d1fae5; border: 1px solid #10b981; }
+.qtv-badge-locked { background-color: #7f1d1d; color: #fecaca; border: 1px solid #f87171; }
+.qtv-badge-pending { background-color: #78350f; color: #fde68a; border: 1px solid #fbbf24; }
+.qtv-badge-disabled { background-color: #334155; color: #f1f5f9; border: 1px solid #94a3b8; }
+.qtv-badge-anonymized { background-color: #581c87; color: #f3e8ff; border: 1px solid #c084fc; }
+.qtv-badge-role { background-color: #1e3a8a; color: #dbeafe; border: 1px solid #60a5fa; }
+
+html[data-theme="day"] .qtv-badge-active { background-color: #dcfce7; color: #14532d; border-color: #16a34a; }
+html[data-theme="day"] .qtv-badge-locked { background-color: #fee2e2; color: #7f1d1d; border-color: #dc2626; }
+html[data-theme="day"] .qtv-badge-pending { background-color: #fef3c7; color: #78350f; border-color: #d97706; }
+html[data-theme="day"] .qtv-badge-disabled { background-color: #e2e8f0; color: #0f172a; border-color: #64748b; }
+html[data-theme="day"] .qtv-badge-anonymized { background-color: #f3e8ff; color: #581c87; border-color: #9333ea; }
+html[data-theme="day"] .qtv-badge-role { background-color: #dbeafe; color: #1e3a8a; border-color: #2563eb; }
+
+/* Alert Banners */
+.qtv-alert-error { background-color: #7f1d1d; color: #fef2f2; border: 1px solid #f87171; }
+.qtv-alert-success { background-color: #064e3b; color: #ecfdf5; border: 1px solid #34d399; }
+.qtv-alert-warning { background-color: #78350f; color: #fffbeb; border: 1px solid #fbbf24; }
+
+html[data-theme="day"] .qtv-alert-error { background-color: #fef2f2; color: #7f1d1d; border-color: #dc2626; }
+html[data-theme="day"] .qtv-alert-success { background-color: #ecfdf5; color: #064e3b; border-color: #059669; }
+html[data-theme="day"] .qtv-alert-warning { background-color: #fffbeb; color: #78350f; border-color: #d97706; }
+
+/* WCAG AA (>= 4.5:1) solid action buttons */
+html[data-theme="day"] .qtv-accounts-root button.bg-indigo-600,
+html:not([data-theme="day"]) .qtv-accounts-root button.bg-indigo-600 { background-color: #3730a3 !important; color: #ffffff !important; }
+html[data-theme="day"] .qtv-accounts-root button.bg-indigo-600:hover,
+html:not([data-theme="day"]) .qtv-accounts-root button.bg-indigo-600:hover { background-color: #312e81 !important; }
+html[data-theme="day"] .qtv-accounts-root button.bg-emerald-700,
+html:not([data-theme="day"]) .qtv-accounts-root button.bg-emerald-700 { background-color: #065f46 !important; color: #ffffff !important; }
+html[data-theme="day"] .qtv-accounts-root button.bg-emerald-700:hover,
+html:not([data-theme="day"]) .qtv-accounts-root button.bg-emerald-700:hover { background-color: #064e3b !important; }
+html[data-theme="day"] .qtv-accounts-root button.bg-rose-700,
+html:not([data-theme="day"]) .qtv-accounts-root button.bg-rose-700 { background-color: #9f1239 !important; color: #ffffff !important; }
+html[data-theme="day"] .qtv-accounts-root button.bg-rose-700:hover,
+html:not([data-theme="day"]) .qtv-accounts-root button.bg-rose-700:hover { background-color: #881337 !important; }

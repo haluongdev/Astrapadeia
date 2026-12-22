@@ -17,13 +17,30 @@ final class AdminAccountRepository
     }
 
     /**
-     * @return array{items: array<int, array<string, mixed>>, total: int, page: int, limit: int}
+     * @return array{items: array<int, array<string, mixed>>, total: int, page: int, limit: int, summary: array<string, int>}
      */
-    public function listAccounts(string $q, string $role, string $status, int $page, int $limit): array
-    {
+    public function listAccounts(
+        string $q,
+        string $role,
+        string $status,
+        int $page,
+        int $limit,
+        string $sort = 'created_at',
+        string $direction = 'desc'
+    ): array {
         $offset = ($page - 1) * $limit;
+        $orderDir = $direction === 'asc' ? 'ASC' : 'DESC';
+        $orderExpr = match ($sort) {
+            'full_name' => "LOWER(a.full_name) {$orderDir}, a.id ASC",
+            'email' => "LOWER(COALESCE(a.email, '')) {$orderDir}, a.id ASC",
+            'status' => "a.status {$orderDir}, a.created_at DESC, a.id ASC",
+            'last_login_at' => "a.last_login_at {$orderDir} NULLS LAST, a.created_at DESC, a.id ASC",
+            default => "a.created_at {$orderDir}, a.id ASC",
+        };
+
         $stmt = $this->pdo->prepare(
-            "SELECT a.id, a.full_name, a.email, a.phone, a.grade, a.status, a.created_at,
+            "SELECT a.id, a.full_name, a.email, a.phone, a.grade, a.status,
+                    a.lock_reason, a.last_login_at, a.anonymized_at, a.created_at,
                     COALESCE(array_agg(ar.role_id) FILTER (WHERE ar.role_id IS NOT NULL), ARRAY[]::text[]) AS roles,
                     COUNT(*) OVER()::int AS total
              FROM accounts a
@@ -32,7 +49,7 @@ final class AdminAccountRepository
                AND (CAST(? AS text) = '' OR EXISTS (SELECT 1 FROM account_roles r WHERE r.account_id = a.id AND r.role_id = ?))
                AND (CAST(? AS text) = '' OR a.status = ?)
              GROUP BY a.id
-             ORDER BY a.created_at DESC, a.id
+             ORDER BY {$orderExpr}
              LIMIT ? OFFSET ?"
         );
         $stmt->bindValue(1, $q);
@@ -55,11 +72,29 @@ final class AdminAccountRepository
             return $r;
         }, $rows);
 
+        $summaryRow = $this->pdo->query(
+            "SELECT count(*)::int AS total,
+                    count(*) FILTER (WHERE status = 'active')::int AS active,
+                    count(*) FILTER (WHERE status = 'locked')::int AS locked,
+                    count(*) FILTER (WHERE status = 'pending')::int AS pending,
+                    count(*) FILTER (WHERE status = 'disabled')::int AS disabled,
+                    count(*) FILTER (WHERE status = 'anonymized')::int AS anonymized
+             FROM accounts"
+        )->fetch(PDO::FETCH_ASSOC) ?: [];
+
         return [
             'items' => $items,
             'total' => $total,
             'page' => $page,
             'limit' => $limit,
+            'summary' => [
+                'total' => (int)($summaryRow['total'] ?? 0),
+                'active' => (int)($summaryRow['active'] ?? 0),
+                'locked' => (int)($summaryRow['locked'] ?? 0),
+                'pending' => (int)($summaryRow['pending'] ?? 0),
+                'disabled' => (int)($summaryRow['disabled'] ?? 0),
+                'anonymized' => (int)($summaryRow['anonymized'] ?? 0),
+            ],
         ];
     }
 
@@ -69,9 +104,10 @@ final class AdminAccountRepository
     public function recentAudit(int $limit = 100): array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT id, actor_id, action, target_id, details, created_at
-             FROM audit_logs
-             ORDER BY id DESC
+            'SELECT l.id, l.actor_id, a.email AS actor_email, l.action, l.target_id, l.details, l.created_at
+             FROM audit_logs l
+             LEFT JOIN accounts a ON a.id = l.actor_id
+             ORDER BY l.id DESC
              LIMIT :lim'
         );
         $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);

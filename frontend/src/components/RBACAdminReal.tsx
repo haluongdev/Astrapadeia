@@ -1,90 +1,644 @@
-import React,{useEffect,useState} from 'react';
-type Role={id:string;description:string;is_system:boolean;account_count:number;permissions:string[]};
-type Permission={id:string;description:string;module:string;action:string};
-type Assignment={account_id:string;role_id:string;email:string|null;full_name:string;status:string};
-import { rbacApi } from '../services/adminApi';
-function RBACAdminContent(){
- const [roles,setRoles]=useState<Role[]>([]);
- const [permissions,setPermissions]=useState<Permission[]>([]);
- const [assignments,setAssignments]=useState<Assignment[]>([]);
- const [selected,setSelected]=useState('qtv');
- const [chosen,setChosen]=useState<string[]>([]);
- const [newId,setNewId]=useState('');
- const [newDesc,setNewDesc]=useState('');
- const [account,setAccount]=useState('');
- const [targetRole,setTargetRole]=useState('student');
- const [notice,setNotice]=useState('');
- const [busy,setBusy]=useState(false);
- const [loadError,setLoadError]=useState('');
- async function refresh(){
-   const data=await rbacApi.overview();
-   if (!Array.isArray(data?.roles) || !Array.isArray(data?.permissions) || !Array.isArray(data?.assignments)) {
-     throw new Error('API RBAC trả dữ liệu không đúng cấu trúc. Kiểm tra backend /api/admin/rbac, quyền QTV và Console/Network.');
-   }
-   const safeRoles:Role[] = data.roles.map((r:Role)=>({...r,permissions:Array.isArray(r.permissions)?r.permissions:[]}));
-   setRoles(safeRoles);setPermissions(data.permissions);setAssignments(data.assignments);
-   setChosen(safeRoles.find((r:Role)=>r.id===selected)?.permissions||[]);
-   setLoadError('');
- }
- useEffect(()=>{refresh().catch(e=>setLoadError(e instanceof Error?e.message:String(e)));},[]);
- useEffect(()=>{setChosen(roles.find(r=>r.id===selected)?.permissions||[]);},[selected,roles]);
- async function run(f:()=>Promise<unknown>){
-  setBusy(true);setNotice('');
-  try{await f();await refresh();setNotice('Đã lưu và ghi audit thành công.');}
-  catch(e){setNotice(e instanceof Error?e.message:String(e));}
-  finally{setBusy(false);}
- }
- const chosenRole=roles.find(r=>r.id===selected);
- if(loadError) return <div role="alert" className="rounded-xl border border-rose-500 p-5 space-y-3 text-white"><h3 className="font-bold">Không tải được Vai trò & Quyền</h3><p className="text-sm">{loadError}</p><button type="button" className="rounded-lg bg-rose-600 px-3 py-2" onClick={()=>refresh().catch(e=>setLoadError(e instanceof Error?e.message:String(e)))}>Thử tải lại</button></div>;
- const field='bg-[#090d20] text-white border border-white/20 rounded-lg p-2 text-sm';
- const btn='rounded-lg bg-rose-600 px-3 py-2 text-white text-sm disabled:opacity-50';
- return <div className="space-y-5 text-white">
-  <div className="rounded-2xl border border-white/10 p-5 space-y-3">
-   <h3 className="font-bold">Vai trò và số tài khoản thực tế</h3>
-   <div className="flex flex-wrap gap-2">{roles.map(r=><button key={r.id} className={`rounded-lg p-3 border ${selected===r.id?'border-rose-500':'border-white/20'}`} onClick={()=>setSelected(r.id)}>{r.id} ({r.account_count}) {r.is_system?'🔒':''}</button>)}</div>
-   <div className="flex flex-wrap gap-2">
-    <input aria-label="Mã vai trò mới" placeholder="Mã vai trò mới" value={newId} onChange={e=>setNewId(e.target.value)} className={field}/>
-    <input aria-label="Mô tả vai trò" placeholder="Mô tả" value={newDesc} onChange={e=>setNewDesc(e.target.value)} className={field}/>
-    <button disabled={busy} className={btn} onClick={()=>run(()=>rbacApi.createRole(newId,newDesc))}>Tạo vai trò</button>
-   </div>
-   {chosenRole&&!chosenRole.is_system&&<div className="flex gap-2">
-    <button disabled={busy} className={btn} onClick={()=>run(()=>rbacApi.updateRole(selected,newDesc))}>Sửa mô tả</button>
-    <button disabled={busy} className={btn} onClick={()=>{if(confirm('Xóa vai trò '+selected+'?'))run(()=>rbacApi.deleteRole(selected));}}>Xóa vai trò</button>
-   </div>}
-  </div>
-  <div className="rounded-2xl border border-white/10 p-5 space-y-3">
-   <h3 className="font-bold">Tập quyền của vai trò: {selected}</h3>
-   <p className="text-xs text-slate-300">Tập quyền từ PostgreSQL, nhóm theo module. Cập nhật có hiệu lực khi truy cập API tiếp theo. Quyền cốt lõi QTV được bảo vệ.</p>
-   {Array.from(new Set(permissions.map(p=>p.module))).map(m=><div key={m} className="border-t border-white/10 pt-2">
-     <h4 className="text-sm font-bold text-rose-300">{m}</h4>
-     {permissions.filter(p=>p.module===m).map(p=><label key={p.id} className="flex items-center gap-2 text-sm py-1">
-       <input type="checkbox" checked={chosen.includes(p.id)} onChange={e=>setChosen(prev=>e.target.checked?[...prev,p.id]:prev.filter(x=>x!==p.id))}/>
-       <span>{p.description} <small className="text-slate-400">({p.id})</small></span>
-     </label>)}
-   </div>)}
-   <button disabled={busy||!chosenRole} className={btn} onClick={()=>run(()=>rbacApi.setPermissions(selected,chosen))}>Lưu tập quyền và ghi Audit</button>
-  </div>
-  <div className="rounded-2xl border border-white/10 p-5 space-y-3">
-    <h3 className="font-bold">Gán / gỡ vai trò tài khoản</h3>
-    <p className="text-xs text-slate-300">Nhập UUID tài khoản (xem tại màn hình Tài khoản). Không thể tự gỡ QTV, gỡ vai trò duy nhất hoặc làm mất QTV cuối cùng.</p>
-    <input value={account} onChange={e=>setAccount(e.target.value)} placeholder="UUID tài khoản" className={field}/>
-    <select className={field} value={targetRole} onChange={e=>setTargetRole(e.target.value)}>{roles.map(r=><option key={r.id} value={r.id}>{r.id}</option>)}</select>
-    <button disabled={busy} className={btn} onClick={()=>run(()=>rbacApi.changeAssignment(account,targetRole,'grant'))}>Gán vai trò</button>{' '}
-    <button disabled={busy} className={btn} onClick={()=>{if(confirm('Gỡ vai trò '+targetRole+'?'))run(()=>rbacApi.changeAssignment(account,targetRole,'revoke'));}}>Gỡ vai trò</button>
-    <div className="max-h-44 overflow-auto text-xs text-slate-300">{assignments.map((a,i)=><div key={i} className="py-1">{a.email||a.full_name} | {a.role_id} | <button className="underline" onClick={()=>{setAccount(a.account_id);setTargetRole(a.role_id);}}>Chọn UUID</button></div>)}</div>
-  </div>
-  {notice&&<div role="status" className="rounded-lg border border-rose-500 p-3 text-sm">{notice}</div>}
- </div>;
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  rbacApi,
+  type RbacAssignment as Assignment,
+  type RbacPermission as Permission,
+  type RbacRole as Role,
+  type RbacSummary,
+} from '../services/adminApi';
+import './RBACAdminReal.css';
+
+const QTV_CORE_PERMISSIONS = ['rbac.manage', 'admin.accounts', 'system.config'];
+
+function RBACAdminContent() {
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [permissions, setPermissions] = useState<Permission[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [assignmentsTotal, setAssignmentsTotal] = useState(0);
+  const [summary, setSummary] = useState<RbacSummary | null>(null);
+
+  const [selected, setSelected] = useState('qtv');
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [roleSearch, setRoleSearch] = useState('');
+
+  const [newId, setNewId] = useState('');
+  const [newDesc, setNewDesc] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+
+  const [assignQuery, setAssignQuery] = useState('');
+  const [assignRoleFilter, setAssignRoleFilter] = useState('');
+  const [assignPage, setAssignPage] = useState(1);
+
+  const [account, setAccount] = useState('');
+  const [targetRole, setTargetRole] = useState('student');
+
+  const [effectiveModal, setEffectiveModal] = useState<{
+    accountId: string;
+    label: string;
+    roles: string[];
+    permissions: string[];
+  } | null>(null);
+
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState('');
+
+  const refresh = useCallback(async () => {
+    const data = await rbacApi.overview({
+      q: assignQuery.trim(),
+      role: assignRoleFilter,
+      page: assignPage,
+      limit: 20,
+    });
+    if (!Array.isArray(data?.roles) || !Array.isArray(data?.permissions) || !Array.isArray(data?.assignments)) {
+      throw new Error('API RBAC trả dữ liệu không đúng cấu trúc.');
+    }
+    const safeRoles: Role[] = data.roles.map((r: Role) => ({
+      ...r,
+      permissions: Array.isArray(r.permissions) ? r.permissions : [],
+    }));
+    setRoles(safeRoles);
+    setPermissions(data.permissions);
+    setAssignments(data.assignments);
+    setAssignmentsTotal(Number(data.assignmentsTotal ?? data.assignments.length));
+    setSummary(data.summary ?? null);
+    setLoadError('');
+  }, [assignQuery, assignRoleFilter, assignPage]);
+
+  useEffect(() => {
+    refresh().catch((e) => setLoadError(e instanceof Error ? e.message : String(e)));
+  }, [refresh]);
+
+  useEffect(() => {
+    const found = roles.find((r) => r.id === selected);
+    setChosen(found?.permissions || []);
+    setEditDesc(found?.description || '');
+  }, [selected, roles]);
+
+  async function run(f: () => Promise<unknown>, successMessage = 'Đã lưu thay đổi RBAC và ghi Audit Log.') {
+    setBusy(true);
+    setNotice('');
+    setError('');
+    try {
+      await f();
+      await refresh();
+      setNotice(successMessage);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function inspectEffective(accountId: string, label: string) {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await rbacApi.effectivePermissions(accountId);
+      setEffectiveModal({
+        accountId,
+        label,
+        roles: res.roles ?? [],
+        permissions: res.effectivePermissions ?? res.permissions ?? [],
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không thể tải quyền hiệu lực');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loadError) {
+    return (
+      <div className="qtv-rbac-root">
+        <div role="alert" className="qtv-rbac-alert-error rounded-xl p-5 space-y-3">
+          <h3 className="font-bold text-base">Không tải được Vai trò &amp; Quyền</h3>
+          <p className="text-sm">{loadError}</p>
+          <button
+            type="button"
+            className="qtv-rbac-btn rounded-lg bg-rose-700 hover:bg-rose-800 text-white px-4 py-2 text-sm font-semibold cursor-pointer"
+            onClick={() => refresh().catch((e) => setLoadError(e instanceof Error ? e.message : String(e)))}
+          >
+            Thử tải lại
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const chosenRole = roles.find((r) => r.id === selected);
+  const filteredRoles = roles.filter((r) => {
+    const kw = roleSearch.trim().toLowerCase();
+    return !kw || r.id.toLowerCase().includes(kw) || r.description.toLowerCase().includes(kw);
+  });
+  const modules = Array.from(new Set(permissions.map((p) => p.module)));
+  const totalAssignPages = Math.max(1, Math.ceil(assignmentsTotal / 20));
+
+  return (
+    <div className="qtv-rbac-root space-y-5">
+      {/* D1. RBAC Summary Cards */}
+      <section aria-label="Tổng quan RBAC" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {[
+          { label: 'Tổng vai trò', value: summary?.totalRoles ?? roles.length },
+          { label: 'Vai trò hệ thống', value: summary?.systemRoles ?? roles.filter((r) => r.is_system).length },
+          { label: 'Vai trò tùy chỉnh', value: summary?.customRoles ?? roles.filter((r) => !r.is_system).length },
+          { label: 'Tổng quyền RBAC', value: summary?.totalPermissions ?? permissions.length },
+          { label: 'Tài khoản có phân quyền', value: summary?.assignedAccounts ?? '—' },
+        ].map((card) => (
+          <div key={card.label} className="qtv-rbac-card rounded-xl p-4 border-l-4 border-l-indigo-500">
+            <p className="qtv-rbac-text-muted text-xs font-semibold uppercase tracking-wide">{card.label}</p>
+            <p className="qtv-rbac-text-primary text-2xl font-bold mt-1">{card.value}</p>
+          </div>
+        ))}
+      </section>
+
+      {error && (
+        <div role="alert" className="qtv-rbac-alert-error rounded-xl p-3 text-sm font-medium flex items-center justify-between gap-2">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError('')} className="text-xs underline cursor-pointer">
+            Đóng
+          </button>
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="qtv-rbac-alert-success rounded-xl p-3 text-sm font-medium flex items-center justify-between gap-2">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice('')} className="text-xs underline cursor-pointer">
+            Đóng
+          </button>
+        </div>
+      )}
+
+      {/* D2. Role Management */}
+      <section aria-label="Quản lý vai trò" className="qtv-rbac-card rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="qtv-rbac-text-primary font-bold text-base">1. Danh sách vai trò &amp; tạo vai trò tùy chỉnh</h3>
+          <input
+            aria-label="Tìm kiếm vai trò"
+            placeholder="Tìm vai trò..."
+            value={roleSearch}
+            onChange={(e) => setRoleSearch(e.target.value)}
+            className="qtv-rbac-input rounded-lg px-3 py-1.5 text-sm min-h-[36px]"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {filteredRoles.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => setSelected(r.id)}
+              className={`qtv-rbac-btn rounded-xl p-3 text-left transition cursor-pointer ${
+                selected === r.id ? 'qtv-rbac-role-chip-selected' : 'qtv-rbac-role-chip'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="qtv-rbac-text-primary font-bold text-sm">{r.id}</span>
+                <span className={`${r.is_system ? 'qtv-rbac-badge-system' : 'qtv-rbac-badge-custom'} rounded-full px-2 py-0.5 text-[11px] font-semibold`}>
+                  {r.is_system ? 'Hệ thống 🔒' : 'Tùy chỉnh'}
+                </span>
+              </div>
+              <p className="qtv-rbac-text-secondary text-xs mt-1 line-clamp-2">{r.description}</p>
+              <p className="qtv-rbac-text-muted text-[11px] mt-1">
+                {r.account_count} tài khoản · {r.permissions.length} quyền
+              </p>
+            </button>
+          ))}
+        </div>
+
+        <div className="qtv-rbac-card-alt rounded-xl p-3 space-y-2">
+          <p className="qtv-rbac-text-secondary text-xs font-bold">Tạo vai trò mới (không được trùng tên hệ thống hoặc tên bảo lưu)</p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              aria-label="Mã vai trò mới"
+              placeholder="Mã vai trò (vd: content_reviewer)"
+              value={newId}
+              onChange={(e) => setNewId(e.target.value)}
+              className="qtv-rbac-input rounded-lg px-3 py-2 text-sm min-h-[38px]"
+            />
+            <input
+              aria-label="Mô tả vai trò"
+              placeholder="Mô tả vai trò"
+              value={newDesc}
+              onChange={(e) => setNewDesc(e.target.value)}
+              className="qtv-rbac-input rounded-lg px-3 py-2 text-sm min-h-[38px] flex-1 min-w-[200px]"
+            />
+            <button
+              type="button"
+              disabled={busy}
+              className="qtv-rbac-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
+              onClick={() =>
+                void run(async () => {
+                  await rbacApi.createRole(newId, newDesc);
+                  setNewId('');
+                  setNewDesc('');
+                }, 'Đã tạo vai trò mới.')
+              }
+            >
+              Tạo vai trò
+            </button>
+          </div>
+        </div>
+
+        {chosenRole && !chosenRole.is_system && (
+          <div className="qtv-rbac-card-alt rounded-xl p-3 flex flex-wrap items-center gap-2">
+            <input
+              aria-label="Cập nhật mô tả vai trò"
+              value={editDesc}
+              onChange={(e) => setEditDesc(e.target.value)}
+              className="qtv-rbac-input rounded-lg px-3 py-1.5 text-sm min-h-[36px] flex-1 min-w-[200px]"
+            />
+            <button
+              type="button"
+              disabled={busy}
+              className="qtv-rbac-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-sm font-semibold min-h-[36px] disabled:opacity-50 cursor-pointer"
+              onClick={() => void run(() => rbacApi.updateRole(selected, editDesc), 'Đã cập nhật mô tả vai trò.')}
+            >
+              Sửa mô tả
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="qtv-rbac-btn rounded-lg bg-rose-700 hover:bg-rose-800 text-white px-3 py-1.5 text-sm font-semibold min-h-[36px] disabled:opacity-50 cursor-pointer"
+              onClick={() => {
+                if (window.confirm(`Xác nhận xóa vai trò "${selected}"?`)) {
+                  void run(() => rbacApi.deleteRole(selected), `Đã xóa vai trò ${selected}.`);
+                }
+              }}
+            >
+              Xóa vai trò
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* D3. Permissions Matrix */}
+      <section aria-label="Quản lý quyền của vai trò" className="qtv-rbac-card rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="qtv-rbac-text-primary font-bold text-base">
+              2. Tập quyền của vai trò: <span className="underline">{selected}</span>
+            </h3>
+            <p className="qtv-rbac-text-muted text-xs mt-0.5">
+              Dữ liệu quyền lấy từ PostgreSQL. Quyền chỉ có hiệu lực sau khi backend xác nhận và ghi Audit Log.
+            </p>
+          </div>
+          <span className="qtv-rbac-badge-perm rounded-full px-3 py-1 text-xs font-semibold">
+            Đã chọn: {chosen.length} / {permissions.length} quyền
+          </span>
+        </div>
+
+        {selected === 'qtv' && (
+          <div className="qtv-rbac-alert-info rounded-xl p-3 text-xs font-medium">
+            Vai trò hệ thống <strong>qtv</strong> bắt buộc giữ các quyền cốt lõi: {QTV_CORE_PERMISSIONS.join(', ')}.
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {modules.map((m) => (
+            <div key={m} className="qtv-rbac-card-alt rounded-xl p-3 space-y-2">
+              <h4 className="qtv-rbac-text-primary text-xs font-bold uppercase tracking-wide border-b border-[var(--rbac-border)] pb-1.5">
+                {m}
+              </h4>
+              <div className="space-y-1.5">
+                {permissions
+                  .filter((p) => p.module === m)
+                  .map((p) => {
+                    const isCoreLocked = selected === 'qtv' && QTV_CORE_PERMISSIONS.includes(p.id);
+                    const checked = chosen.includes(p.id);
+                    return (
+                      <label key={p.id} className="flex items-start gap-2.5 text-xs py-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          className="qtv-rbac-checkbox mt-0.5 shrink-0"
+                          checked={checked}
+                          disabled={busy || isCoreLocked}
+                          onChange={(e) =>
+                            setChosen((prev) =>
+                              e.target.checked ? Array.from(new Set([...prev, p.id])) : prev.filter((x) => x !== p.id)
+                            )
+                          }
+                        />
+                        <span className="qtv-rbac-text-primary leading-snug">
+                          <span className="font-semibold">{p.description}</span>{' '}
+                          <code className="qtv-rbac-text-muted text-[11px]">({p.id})</code>
+                          {isCoreLocked && <span className="ml-1 text-[11px] font-semibold">[Bắt buộc]</span>}
+                        </span>
+                      </label>
+                    );
+                  })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          disabled={busy || !chosenRole}
+          className="qtv-rbac-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
+          onClick={() => void run(() => rbacApi.setPermissions(selected, chosen), `Đã cập nhật tập quyền cho vai trò ${selected}.`)}
+        >
+          {busy ? 'Đang lưu...' : 'Lưu tập quyền và ghi Audit'}
+        </button>
+      </section>
+
+      {/* D4. Role Assignments */}
+      <section aria-label="Gán và thu hồi vai trò tài khoản" className="qtv-rbac-card rounded-2xl p-5 space-y-4">
+        <div>
+          <h3 className="qtv-rbac-text-primary font-bold text-base">3. Gán / thu hồi vai trò tài khoản</h3>
+          <p className="qtv-rbac-text-muted text-xs mt-0.5">
+            Không thể tự gán thêm vai trò, tự gỡ QTV của chính mình hoặc làm mất QTV hoạt động cuối cùng.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <input
+            aria-label="UUID tài khoản"
+            value={account}
+            onChange={(e) => setAccount(e.target.value)}
+            placeholder="UUID tài khoản"
+            className="qtv-rbac-input rounded-lg px-3 py-2 text-sm min-h-[38px] flex-1 min-w-[240px]"
+          />
+          <select
+            aria-label="Chọn vai trò gán/gỡ"
+            className="qtv-rbac-input rounded-lg px-3 py-2 text-sm min-h-[38px]"
+            value={targetRole}
+            onChange={(e) => setTargetRole(e.target.value)}
+          >
+            {roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.id}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={busy || !account.trim()}
+            className="qtv-rbac-btn rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
+            onClick={() => void run(() => rbacApi.changeAssignment(account.trim(), targetRole, 'grant'), `Đã gán vai trò ${targetRole}.`)}
+          >
+            Gán vai trò
+          </button>
+          <button
+            type="button"
+            disabled={busy || !account.trim()}
+            className="qtv-rbac-btn rounded-lg bg-rose-700 hover:bg-rose-800 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
+            onClick={() => {
+              if (window.confirm(`Xác nhận gỡ vai trò "${targetRole}" khỏi tài khoản này?`)) {
+                void run(() => rbacApi.changeAssignment(account.trim(), targetRole, 'revoke'), `Đã gỡ vai trò ${targetRole}.`);
+              }
+            }}
+          >
+            Gỡ vai trò
+          </button>
+        </div>
+
+        {/* Assignment Search & Filter */}
+        <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--rbac-border)]">
+          <input
+            aria-label="Tìm phân quyền theo email hoặc tên"
+            placeholder="Tìm theo email, họ tên hoặc UUID..."
+            value={assignQuery}
+            onChange={(e) => {
+              setAssignQuery(e.target.value);
+              setAssignPage(1);
+            }}
+            className="qtv-rbac-input rounded-lg px-3 py-1.5 text-sm min-h-[36px] flex-1 min-w-[200px]"
+          />
+          <select
+            aria-label="Lọc phân quyền theo vai trò"
+            value={assignRoleFilter}
+            onChange={(e) => {
+              setAssignRoleFilter(e.target.value);
+              setAssignPage(1);
+            }}
+            className="qtv-rbac-input rounded-lg px-3 py-1.5 text-sm min-h-[36px]"
+          >
+            <option value="">Mọi vai trò</option>
+            {roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.id}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Desktop & Tablet Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="qtv-rbac-card-alt border-b border-[var(--rbac-border)]">
+              <tr>
+                <th className="p-2.5 font-bold">Tài khoản</th>
+                <th className="p-2.5 font-bold">Vai trò</th>
+                <th className="p-2.5 font-bold">Trạng thái</th>
+                <th className="p-2.5 font-bold text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {assignments.map((a, idx) => (
+                <tr key={`${a.account_id}-${a.role_id}-${idx}`} className="border-b border-[var(--rbac-border)]">
+                  <td className="p-2.5">
+                    <div className="qtv-rbac-text-primary font-semibold">{a.full_name}</div>
+                    <div className="qtv-rbac-text-muted break-all">{a.email || a.account_id}</div>
+                  </td>
+                  <td className="p-2.5">
+                    <span className="qtv-rbac-badge-custom rounded px-2 py-0.5 text-[11px] font-semibold">
+                      {a.role_id}
+                    </span>
+                  </td>
+                  <td className="p-2.5 qtv-rbac-text-secondary">{a.status}</td>
+                  <td className="p-2.5 text-right">
+                    <div className="inline-flex flex-wrap justify-end gap-1.5">
+                      <button
+                        type="button"
+                        className="qtv-rbac-btn qtv-rbac-card-alt rounded px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                        onClick={() => {
+                          setAccount(a.account_id);
+                          setTargetRole(a.role_id);
+                        }}
+                      >
+                        Chọn
+                      </button>
+                      <button
+                        type="button"
+                        className="qtv-rbac-btn rounded bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                        onClick={() => void inspectEffective(a.account_id, a.email || a.full_name)}
+                      >
+                        Quyền hiệu lực
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {assignments.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="p-4 text-center qtv-rbac-text-muted">
+                    Không có bản ghi phân quyền phù hợp.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Mobile Card View (< 768px) — No horizontal overflow */}
+        <div className="md:hidden space-y-2.5">
+          {assignments.map((a, idx) => (
+            <div key={`m-${a.account_id}-${a.role_id}-${idx}`} className="qtv-rbac-card-alt rounded-xl p-3 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="qtv-rbac-text-primary font-bold text-sm break-words">{a.full_name}</div>
+                  <div className="qtv-rbac-text-muted text-xs break-all">{a.email || a.account_id}</div>
+                </div>
+                <span className="qtv-rbac-badge-custom rounded px-2 py-0.5 text-[11px] font-semibold shrink-0">
+                  {a.role_id}
+                </span>
+              </div>
+              <div className="qtv-rbac-text-secondary text-xs">
+                Trạng thái: <span className="font-semibold">{a.status}</span>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  className="qtv-rbac-btn qtv-rbac-card rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[36px] cursor-pointer"
+                  onClick={() => {
+                    setAccount(a.account_id);
+                    setTargetRole(a.role_id);
+                  }}
+                >
+                  Chọn
+                </button>
+                <button
+                  type="button"
+                  className="qtv-rbac-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-semibold min-h-[36px] cursor-pointer"
+                  onClick={() => void inspectEffective(a.account_id, a.email || a.full_name)}
+                >
+                  Quyền hiệu lực
+                </button>
+              </div>
+            </div>
+          ))}
+          {assignments.length === 0 && (
+            <div className="qtv-rbac-card-alt rounded-xl p-4 text-center text-xs qtv-rbac-text-muted">
+              Không có bản ghi phân quyền phù hợp.
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="qtv-rbac-text-secondary">Tổng phân quyền: {assignmentsTotal}</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy || assignPage <= 1}
+              onClick={() => setAssignPage((p) => p - 1)}
+              className="qtv-rbac-btn qtv-rbac-card-alt rounded px-3 py-1 font-semibold disabled:opacity-40 cursor-pointer"
+            >
+              Trước
+            </button>
+            <span className="qtv-rbac-text-primary font-semibold">
+              Trang {assignPage} / {totalAssignPages}
+            </span>
+            <button
+              type="button"
+              disabled={busy || assignPage >= totalAssignPages}
+              onClick={() => setAssignPage((p) => p + 1)}
+              className="qtv-rbac-btn qtv-rbac-card-alt rounded px-3 py-1 font-semibold disabled:opacity-40 cursor-pointer"
+            >
+              Sau
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* D5. Effective Permissions Modal */}
+      {effectiveModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="qtv-effective-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 overflow-y-auto"
+        >
+          <div className="qtv-rbac-card rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--rbac-border)] pb-3">
+              <div>
+                <h4 id="qtv-effective-modal-title" className="qtv-rbac-text-primary font-bold text-base">
+                  Quyền hiệu lực thực tế
+                </h4>
+                <p className="qtv-rbac-text-muted text-xs break-all mt-0.5">{effectiveModal.label}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={() => setEffectiveModal(null)}
+                className="qtv-rbac-btn qtv-rbac-card-alt rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="qtv-rbac-alert-info rounded-xl p-3 text-xs">
+              Hệ thống RBAC kế thừa toàn bộ quyền hiệu lực từ các vai trò được gán (không có quyền gán trực tiếp cấp tài khoản).
+            </div>
+
+            <div className="space-y-2">
+              <p className="qtv-rbac-text-secondary text-xs font-bold">Vai trò hiện tại:</p>
+              <div className="flex flex-wrap gap-1.5">
+                {effectiveModal.roles.map((r) => (
+                  <span key={r} className="qtv-rbac-badge-custom rounded-full px-2.5 py-0.5 text-xs font-semibold">
+                    {r}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="qtv-rbac-text-secondary text-xs font-bold">
+                Quyền hiệu lực ({effectiveModal.permissions.length}):
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {effectiveModal.permissions.map((p) => (
+                  <span key={p} className="qtv-rbac-badge-perm rounded px-2 py-0.5 text-[11px] font-semibold">
+                    {p}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
-class RBACScreenBoundary extends React.Component<{children:React.ReactNode},{error:string}> {
- state={error:''};
- static getDerivedStateFromError(error:Error){return {error:error.message||'Lỗi React không xác định'};}
- componentDidCatch(error:Error){console.error('RBAC UI render error',error);}
- render(){
-  if(this.state.error) return <div role="alert" className="rounded-xl border border-rose-500 p-5 text-white space-y-2"><b>Lỗi hiển thị Vai trò & Quyền</b><p>{this.state.error}</p><p className="text-sm">Mở F12 → Console để xem chi tiết. Không cần chạy lại migration.</p></div>;
-  return this.props.children;
- }
+class RBACScreenBoundary extends React.Component<{ children: React.ReactNode }, { error: string }> {
+  state = { error: '' };
+  static getDerivedStateFromError(error: Error) {
+    return { error: error.message || 'Lỗi React không xác định' };
+  }
+  componentDidCatch(error: Error) {
+    console.error('RBAC UI render error', error);
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="qtv-rbac-root">
+          <div role="alert" className="qtv-rbac-alert-error rounded-xl p-5 space-y-2">
+            <b>Lỗi hiển thị Vai trò &amp; Quyền</b>
+            <p className="text-sm">{this.state.error}</p>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
-export function RBACAdminReal(){return <RBACScreenBoundary><RBACAdminContent/></RBACScreenBoundary>;}
+export function RBACAdminReal() {
+  return (
+    <RBACScreenBoundary>
+      <RBACAdminContent />
+    </RBACScreenBoundary>
+  );
+}

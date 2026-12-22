@@ -182,7 +182,9 @@ export const CosmicSidebar: React.FC<CosmicSidebarProps> = ({
         {/* Screen list grouped by Category */}
         <div className="flex-1 overflow-y-auto p-3 space-y-4">
           {SCREEN_CATEGORIES.map(category => {
-            const catScreens = filteredScreens.filter(s => s.category === category);
+            const catScreens = filteredScreens.filter(
+              (s) => s.category === category && canAccessScreen(currentUser, s).allowed,
+            );
             if (catScreens.length === 0) return null;
             const isExpanded = expandedCategories[category] !== false;
 

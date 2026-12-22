@@ -24,14 +24,125 @@ final class SystemService
         'registration_enabled',
         'minimum_password_length',
         'session_idle_minutes',
+        'ai_enabled',
+    ];
+
+    public const SETTING_META = [
+        'registration_enabled' => [
+            'group' => 'registration',
+            'description' => 'Cho phép học sinh tự đăng ký tài khoản mới',
+            'defaultValue' => true,
+        ],
+        'minimum_password_length' => [
+            'group' => 'security',
+            'description' => 'Độ dài mật khẩu tối thiểu (8–128 ký tự)',
+            'defaultValue' => 8,
+        ],
+        'session_idle_minutes' => [
+            'group' => 'security',
+            'description' => 'Thời gian tự hết hạn phiên khi không hoạt động (5–240 phút)',
+            'defaultValue' => 30,
+        ],
+        'ai_enabled' => [
+            'group' => 'ai',
+            'description' => 'Bật/tắt chức năng Trợ lý AI toàn hệ thống',
+            'defaultValue' => true,
+        ],
+        'vip_sales_enabled' => [
+            'group' => 'billing',
+            'description' => 'Cờ cấu hình bán gói PRE (chưa enforce ở StudentBillingService — chờ duyệt)',
+            'defaultValue' => false,
+        ],
     ];
 
     /**
+     * @param array<string, mixed> $query
      * @return array<string, mixed>
      */
-    public function overview(): array
+    public function overview(array $query = []): array
     {
-        return (new SystemRepository(DatabaseConnection::getInstance()))->overview();
+        $range = self::parseOverviewRange($query);
+        return (new SystemRepository(DatabaseConnection::getInstance()))->overview($range);
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     * @return array{start: string, end: string, days: int, timezone: string, filtered: bool}
+     */
+    public static function parseOverviewRange(array $query): array
+    {
+        $tz = new \DateTimeZone('Asia/Ho_Chi_Minh');
+        $today = (new \DateTimeImmutable('now', $tz))->format('Y-m-d');
+
+        $hasDays = array_key_exists('days', $query) && $query['days'] !== '' && $query['days'] !== null;
+        $rawStart = $query['start'] ?? null;
+        $rawEnd = $query['end'] ?? null;
+        $hasStart = $rawStart !== null && $rawStart !== '';
+        $hasEnd = $rawEnd !== null && $rawEnd !== '';
+
+        $days = 30;
+        if ($hasDays) {
+            $rawDays = $query['days'];
+            if (is_int($rawDays)) {
+                $parsedDays = $rawDays;
+            } elseif (is_string($rawDays) && preg_match('/^\d+$/', trim($rawDays))) {
+                $parsedDays = (int)trim($rawDays);
+            } else {
+                throw new BadRequestException('Tham số days phải là số nguyên từ 7 đến 365');
+            }
+            if ($parsedDays < 7 || $parsedDays > 365) {
+                throw new BadRequestException('Tham số days phải nằm trong khoảng 7 đến 365');
+            }
+            $days = $parsedDays;
+        }
+
+        if ($hasStart || $hasEnd) {
+            if (!$hasStart) {
+                throw new BadRequestException('Cần cung cấp ngày bắt đầu khi lọc theo ngày kết thúc');
+            }
+            if (!Guards::isIsoDate($rawStart)) {
+                throw new BadRequestException('Ngày bắt đầu không đúng định dạng YYYY-MM-DD');
+            }
+            $start = (string)$rawStart;
+            if ($hasEnd) {
+                if (!Guards::isIsoDate($rawEnd)) {
+                    throw new BadRequestException('Ngày kết thúc không đúng định dạng YYYY-MM-DD');
+                }
+                $end = (string)$rawEnd;
+            } else {
+                $end = $today;
+            }
+
+            if ($start > $end) {
+                throw new BadRequestException('Khoảng ngày không hợp lệ');
+            }
+
+            $startDt = new \DateTimeImmutable($start, $tz);
+            $endDt = new \DateTimeImmutable($end, $tz);
+            $spanDays = (int)$startDt->diff($endDt)->days + 1;
+            if ($spanDays > 365) {
+                throw new BadRequestException('Khoảng thời gian tối đa là 365 ngày');
+            }
+
+            return [
+                'start' => $start,
+                'end' => $end,
+                'days' => $spanDays,
+                'timezone' => 'Asia/Ho_Chi_Minh',
+                'filtered' => true,
+            ];
+        }
+
+        $endDt = new \DateTimeImmutable($today, $tz);
+        $startDt = $endDt->modify('-' . ($days - 1) . ' days');
+
+        return [
+            'start' => $startDt->format('Y-m-d'),
+            'end' => $endDt->format('Y-m-d'),
+            'days' => $days,
+            'timezone' => 'Asia/Ho_Chi_Minh',
+            'filtered' => $hasDays,
+        ];
     }
 
     /**
@@ -84,29 +195,73 @@ final class SystemService
     }
 
     /**
-     * @return array{items: array<int, array<string, mixed>>, notice: string}
+     * @param array<string, mixed> $query
+     * @return array{items: array<int, array<string, mixed>>, total: int, page: int, limit: int, summary: array<string, int>, notice: string}
      */
-    public function deletionRequests(): array
+    public function deletionRequests(array $query = []): array
     {
-        $items = (new SystemRepository(DatabaseConnection::getInstance()))->listDeletionRequests();
-        return [
-            'items' => $items,
-            'notice' => 'Chỉ theo dõi. Chưa triển khai xóa hoặc ẩn danh dữ liệu cá nhân.',
-        ];
+        $status = Guards::optionalString($query['status'] ?? null, 20);
+        if ($status !== '' && !in_array($status, ['new', 'in_review', 'done', 'rejected'], true)) {
+            throw new BadRequestException('Trạng thái lọc không hợp lệ');
+        }
+        $q = Guards::optionalString($query['q'] ?? null, 120);
+        $start = Guards::optionalString($query['start'] ?? null, 32);
+        $end = Guards::optionalString($query['end'] ?? null, 32);
+        if (
+            ($start !== '' && !Guards::isIsoDate($start))
+            || ($end !== '' && !Guards::isIsoDate($end))
+            || ($start !== '' && $end !== '' && $start > $end)
+        ) {
+            throw new BadRequestException('Khoảng ngày không hợp lệ');
+        }
+        $pagination = Guards::parsePagination($query['page'] ?? 1, $query['limit'] ?? 20, [
+            'defaultLimit' => 20,
+            'maxLimit' => 100,
+        ]);
+
+        $data = (new SystemRepository(DatabaseConnection::getInstance()))->listDeletionRequests(
+            $status,
+            $q,
+            $start,
+            $end,
+            $pagination['page'],
+            $pagination['limit']
+        );
+
+        return array_merge($data, [
+            'notice' => 'Chỉ theo dõi và đánh dấu đang xem xét / từ chối. Chưa triển khai xóa hoặc ẩn danh dữ liệu cá nhân (done bị khóa).',
+        ]);
     }
 
     /**
-     * @return array{items: array<int, array<string, mixed>>, note: string}
+     * @return array{items: array<int, array<string, mixed>>, history: array<int, array<string, mixed>>, note: string}
      */
     public function listSettings(): array
     {
-        $items = array_values(array_filter(
-            (new SystemRepository(DatabaseConnection::getInstance()))->listSettings(),
+        $repo = new SystemRepository(DatabaseConnection::getInstance());
+        $raw = array_values(array_filter(
+            $repo->listSettings(),
             static fn(array $r): bool => ($r['key'] ?? '') !== 'ai_api_key'
         ));
+        $items = array_map(static function (array $r): array {
+            $k = (string)($r['key'] ?? '');
+            $meta = self::SETTING_META[$k] ?? [
+                'group' => 'general',
+                'description' => $k,
+                'defaultValue' => null,
+            ];
+            return array_merge($r, [
+                'group' => $meta['group'],
+                'description' => $meta['description'],
+                'defaultValue' => $meta['defaultValue'],
+                'applied' => in_array($k, self::APPLIED_SETTINGS, true),
+            ]);
+        }, $raw);
+
         return [
             'items' => $items,
-            'note' => 'Các tham số registration_enabled, minimum_password_length và session_idle_minutes được áp dụng trực tiếp trên máy chủ.',
+            'history' => $repo->listSettingsHistory(30),
+            'note' => 'Các tham số registration_enabled, minimum_password_length, session_idle_minutes và ai_enabled được áp dụng trực tiếp trên máy chủ.',
         ];
     }
 
@@ -169,7 +324,7 @@ final class SystemService
             if (!in_array($row['status'], ['new', 'in_review'], true)) {
                 throw new BadRequestException('Yêu cầu đã kết thúc');
             }
-            $repo->updateDeletionRequestStatus($id, (string)$status);
+            $repo->updateDeletionRequestStatus($id, (string)$status, $actorId);
             (new AuditLogRepository($pdo))->record($actorId, 'DATA_DELETION_REVIEW', $id, [
                 'oldStatus' => $row['status'],
                 'newStatus' => $status,
@@ -183,7 +338,7 @@ final class SystemService
 
     /**
      * @param array<string, mixed> $query
-     * @return array{actor: string, action: string, target: string, start: string, end: string}
+     * @return array{actor: string, action: string, target: string, result: string, start: string, end: string}
      */
     public static function parseAuditFilter(array $query): array
     {
@@ -191,6 +346,7 @@ final class SystemService
             'actor' => Guards::optionalString($query['actor'] ?? null),
             'action' => Guards::optionalString($query['action'] ?? null),
             'target' => Guards::optionalString($query['target'] ?? null),
+            'result' => Guards::optionalString($query['result'] ?? null, 30),
             'start' => Guards::optionalString($query['start'] ?? null, 32),
             'end' => Guards::optionalString($query['end'] ?? null, 32),
         ];

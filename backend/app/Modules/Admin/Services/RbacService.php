@@ -24,30 +24,66 @@ use Scholyx\Shared\Validation\Guards;
 final class RbacService
 {
     public const LOCKED_ROLES = ['student', 'qtnd', 'qtv'];
+    public const RESERVED_ROLE_IDS = [
+        'student',
+        'qtnd',
+        'qtv',
+        'admin',
+        'giao_vien',
+        'hoc_sinh',
+        'superadmin',
+        'root',
+        'system',
+        'public',
+        'guest',
+    ];
     public const QTV_CORE_PERMISSIONS = ['rbac.manage', 'admin.accounts', 'system.config'];
     public const MAX_ROLE_DESCRIPTION = 300;
     public const MAX_PERMISSIONS_PER_ROLE = 200;
 
     /**
+     * @param array<string, mixed> $query
      * @return array<string, mixed>
      */
-    public function overview(): array
+    public function overview(array $query = []): array
     {
-        return (new RbacRepository(DatabaseConnection::getInstance()))->overview();
+        $q = Guards::optionalString($query['q'] ?? null, 100);
+        $role = Guards::optionalString($query['role'] ?? null, 40);
+        if ($role !== '' && !ScholyxFormat::matches($role, ScholyxFormat::ROLE_ID)) {
+            throw new BadRequestException('Mã vai trò lọc không hợp lệ');
+        }
+        $pagination = Guards::parsePagination($query['page'] ?? 1, $query['limit'] ?? 100, [
+            'defaultLimit' => 100,
+            'maxLimit' => 100,
+        ]);
+
+        return (new RbacRepository(DatabaseConnection::getInstance()))->overview(
+            $q,
+            $role,
+            $pagination['page'],
+            $pagination['limit']
+        );
     }
 
     /**
-     * @return array{accountId: string, permissions: string[]}
+     * @return array{accountId: string, roles: string[], permissions: string[], effectivePermissions: string[]}
      */
     public function effectivePermissions(string $accountId): array
     {
         if (!ScholyxFormat::matches($accountId, ScholyxFormat::UUID)) {
             throw new BadRequestException('ID không hợp lệ');
         }
-        $permissions = (new RbacRepository(DatabaseConnection::getInstance()))->effectivePermissions($accountId);
+        $repo = new RbacRepository(DatabaseConnection::getInstance());
+        if (!$repo->accountExists($accountId)) {
+            throw new NotFoundException('Không tìm thấy tài khoản');
+        }
+        $roles = $repo->accountRoles($accountId);
+        $permissions = $repo->effectivePermissions($accountId);
         return [
             'accountId' => $accountId,
+            'roles' => $roles,
             'permissions' => $permissions,
+            'effectivePermissions' => $permissions,
         ];
     }
 
@@ -59,8 +95,8 @@ final class RbacService
         $id = is_string($rawId) ? strtolower(trim($rawId)) : '';
         $description = Guards::optionalString($rawDescription, self::MAX_ROLE_DESCRIPTION);
 
-        if (!ScholyxFormat::matches($id, ScholyxFormat::ROLE_ID) || in_array($id, self::LOCKED_ROLES, true) || mb_strlen($description) < 2) {
-            throw new BadRequestException('Mã vai trò (a-z0-9_-) hoặc mô tả không hợp lệ');
+        if (!ScholyxFormat::matches($id, ScholyxFormat::ROLE_ID) || in_array($id, self::RESERVED_ROLE_IDS, true) || mb_strlen($description) < 2) {
+            throw new BadRequestException('Mã vai trò (a-z0-9_-) hoặc mô tả không hợp lệ hoặc thuộc danh sách bảo lưu');
         }
 
         UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $id, $description): void {
@@ -157,7 +193,8 @@ final class RbacService
 
         UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $roleId, $permissions): void {
             $repo = new RbacRepository($pdo);
-            if ($repo->findRoleForUpdate($roleId) === null) {
+            $role = $repo->findRoleForUpdate($roleId);
+            if ($role === null) {
                 throw new NotFoundException('Không tìm thấy vai trò');
             }
             if ($repo->countKnownPermissions($permissions) !== count($permissions)) {
@@ -165,6 +202,21 @@ final class RbacService
             }
 
             $oldPerms = $repo->rolePermissions($roleId);
+            $actorRoles = $repo->accountRoles($actorId);
+            $actorIsQtv = in_array('qtv', $actorRoles, true);
+
+            if (!$actorIsQtv) {
+                if (!empty($role['is_system']) || in_array($roleId, self::LOCKED_ROLES, true)) {
+                    throw new ForbiddenException('Chỉ QTV mới có quyền thay đổi quyền của vai trò hệ thống');
+                }
+                $actorPerms = $repo->effectivePermissions($actorId);
+                $added = array_diff($permissions, $oldPerms);
+                $removed = array_diff($oldPerms, $permissions);
+                if (array_diff($added, $actorPerms) !== [] || array_diff($removed, $actorPerms) !== []) {
+                    throw new ForbiddenException('Không thể cấp hoặc thu hồi quyền vượt quá phạm vi quyền hiện tại của bạn');
+                }
+            }
+
             $repo->replaceRolePermissions($roleId, $permissions);
             (new AuditLogRepository($pdo))->record($actorId, 'RBAC_ROLE_PERMISSIONS_SET', $roleId, [
                 'before' => $oldPerms,
@@ -207,6 +259,25 @@ final class RbacService
             }
 
             $oldRoles = $repo->accountRoles($accountId);
+            $actorRoles = $repo->accountRoles($actorId);
+            $actorIsQtv = in_array('qtv', $actorRoles, true);
+
+            if ($accountId === $actorId && $action === 'grant') {
+                throw new ForbiddenException('Không thể tự gán thêm vai trò cho chính mình');
+            }
+            if (!$actorIsQtv) {
+                if ($roleId === 'qtv') {
+                    throw new ForbiddenException('Chỉ QTV mới có quyền gán hoặc gỡ vai trò QTV');
+                }
+                $rolePerms = $repo->rolePermissions($roleId);
+                $actorPerms = $repo->effectivePermissions($actorId);
+                if (array_diff($rolePerms, $actorPerms) !== []) {
+                    $msg = $action === 'grant'
+                        ? 'Không thể gán vai trò có quyền vượt quá quyền hiện tại của bạn'
+                        : 'Không thể gỡ vai trò có quyền vượt quá quyền hiện tại của bạn';
+                    throw new ForbiddenException($msg);
+                }
+            }
 
             if ($action === 'grant') {
                 if (in_array($roleId, $oldRoles, true)) {

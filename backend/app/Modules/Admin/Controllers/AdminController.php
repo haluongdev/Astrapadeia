@@ -55,7 +55,7 @@ final class AdminController
 
     public function rbacOverview(Request $req): JsonResponse
     {
-        return ScholyxJsonResponse::noStore($this->rbacService->overview());
+        return ScholyxJsonResponse::noStore($this->rbacService->overview($req->query()));
     }
 
     public function rbacEffective(Request $req): JsonResponse

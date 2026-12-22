@@ -41,6 +41,16 @@ final class BillingAdminController
         return ScholyxJsonResponse::make($this->service->updatePlanBenefits(ScholyxRequestInput::actorId($req), (string)ScholyxRequestInput::route($req, 'id', ''), ScholyxRequestInput::body($req)));
     }
 
+    public function planHistory(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->planHistory((string)ScholyxRequestInput::route($req, 'id', '')));
+    }
+
+    public function subscriptions(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->subscriptions($req->query()));
+    }
+
     public function transactions(Request $req): JsonResponse
     {
         return ScholyxJsonResponse::noStore($this->service->transactions($req->query('status')));
@@ -56,9 +66,19 @@ final class BillingAdminController
         return ScholyxJsonResponse::noStore($this->service->transactionsDetailed($req->query()));
     }
 
+    public function transactionDetail(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->transactionDetail((string)ScholyxRequestInput::route($req, 'id', '')));
+    }
+
     public function reconciliation(Request $req): JsonResponse
     {
-        return ScholyxJsonResponse::noStore($this->service->reconciliation(ScholyxRequestInput::actorId($req)));
+        return ScholyxJsonResponse::noStore($this->service->reconciliation(null, false));
+    }
+
+    public function reconcileAction(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->reconciliation(ScholyxRequestInput::actorId($req), true));
     }
 
     public function reporting(Request $req): JsonResponse

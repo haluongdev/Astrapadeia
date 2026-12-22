@@ -17,10 +17,24 @@ final class SystemRepository
     }
 
     /**
+     * @param array{start: string, end: string, days: int, timezone: string, filtered: bool}|null $range
      * @return array<string, mixed>
      */
-    public function overview(): array
+    public function overview(?array $range = null): array
     {
+        $tz = new \DateTimeZone('Asia/Ho_Chi_Minh');
+        $today = (new \DateTimeImmutable('now', $tz))->format('Y-m-d');
+        if ($range === null) {
+            $endDt = new \DateTimeImmutable($today, $tz);
+            $range = [
+                'start' => $endDt->modify('-29 days')->format('Y-m-d'),
+                'end' => $today,
+                'days' => 30,
+                'timezone' => 'Asia/Ho_Chi_Minh',
+                'filtered' => false,
+            ];
+        }
+
         $accounts = $this->pdo->query(
             "SELECT count(*)::int AS total,
                     count(*) FILTER (WHERE status='active')::int AS active,
@@ -37,24 +51,134 @@ final class SystemRepository
         )->fetchAll(PDO::FETCH_ASSOC);
 
         $sessions = $this->pdo->query(
-            "SELECT count(DISTINCT account_id)::int AS today FROM sessions WHERE created_at >= date_trunc('day', now())"
+            "SELECT count(DISTINCT account_id)::int AS today
+             FROM sessions
+             WHERE created_at >= ((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')"
         )->fetch(PDO::FETCH_ASSOC);
 
         $deletion = $this->pdo->query(
             "SELECT count(*) FILTER (WHERE status='new')::int AS pending FROM deletion_requests"
         )->fetch(PDO::FETCH_ASSOC);
 
-        try {
+        if ($range['filtered']) {
+            $actStmt = $this->pdo->prepare(
+                "SELECT
+                   COUNT(*) FILTER (WHERE loai_hoat_dong IN ('xem_bai_giang', 'luyen_tap'))::int AS learning,
+                   COUNT(*) FILTER (WHERE loai_hoat_dong IN ('thi_thu', 'kiem_tra_dau_vao'))::int AS exam,
+                   COUNT(*) FILTER (WHERE loai_hoat_dong = 'hoi_ai')::int AS ai
+                 FROM hoat_dong_hoc_tap
+                 WHERE created_at >= (CAST(:start_date AS date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                   AND created_at < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')"
+            );
+            $actStmt->execute([
+                ':start_date' => $range['start'],
+                ':end_date' => $range['end'],
+            ]);
+            $activity = $actStmt->fetch(PDO::FETCH_ASSOC) ?: ['learning' => 0, 'exam' => 0, 'ai' => 0];
+        } else {
             $activity = $this->pdo->query(
                 "SELECT
                    COUNT(*) FILTER (WHERE loai_hoat_dong IN ('xem_bai_giang', 'luyen_tap'))::int AS learning,
                    COUNT(*) FILTER (WHERE loai_hoat_dong IN ('thi_thu', 'kiem_tra_dau_vao'))::int AS exam,
                    COUNT(*) FILTER (WHERE loai_hoat_dong = 'hoi_ai')::int AS ai
                  FROM hoat_dong_hoc_tap"
-            )->fetch(PDO::FETCH_ASSOC);
-        } catch (\Throwable) {
-            $activity = ['learning' => 0, 'exam' => 0, 'ai' => 0];
+            )->fetch(PDO::FETCH_ASSOC) ?: ['learning' => 0, 'exam' => 0, 'ai' => 0];
         }
+
+        $revStmt = $this->pdo->prepare(
+            "SELECT
+               COALESCE(SUM(so_tien_vnd) FILTER (WHERE NOT la_demo AND trang_thai IN ('paid', 'thanh_cong') AND paid_at IS NOT NULL
+                 AND paid_at >= (CAST(:start_date AS date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                 AND paid_at < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')), 0)::bigint AS paid_vnd,
+               COUNT(*) FILTER (WHERE NOT la_demo AND trang_thai IN ('paid', 'thanh_cong') AND paid_at IS NOT NULL
+                 AND paid_at >= (CAST(:start_date AS date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                 AND paid_at < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS paid_transactions,
+               COALESCE(SUM(so_tien_vnd) FILTER (WHERE NOT la_demo AND trang_thai IN ('pending', 'processing', 'khoi_tao', 'cho_thanh_toan')
+                 AND created_at >= (CAST(:start_date AS date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                 AND created_at < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')), 0)::bigint AS pending_vnd,
+               COUNT(*) FILTER (WHERE NOT la_demo AND trang_thai IN ('pending', 'processing', 'khoi_tao', 'cho_thanh_toan')
+                 AND created_at >= (CAST(:start_date AS date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                 AND created_at < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS pending_transactions
+             FROM giao_dich"
+        );
+        $revStmt->execute([
+            ':start_date' => $range['start'],
+            ':end_date' => $range['end'],
+        ]);
+        $revRow = $revStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $convRow = $this->pdo->query(
+            "WITH registered AS (
+               SELECT count(DISTINCT a.id)::int AS n FROM accounts a
+               JOIN account_roles ar ON ar.account_id = a.id AND ar.role_id = 'student'
+               WHERE a.status = 'active'
+             ),
+             vip AS (
+               SELECT count(DISTINCT a.id)::int AS n FROM accounts a
+               JOIN account_roles ar ON ar.account_id = a.id AND ar.role_id = 'student'
+               WHERE a.status = 'active' AND (
+                 EXISTS (SELECT 1 FROM dang_ky_pre dk WHERE dk.ma_tai_khoan = a.id AND dk.trang_thai = 'active' AND dk.ngay_het_han > now())
+                 OR EXISTS (SELECT 1 FROM giao_dich t LEFT JOIN goi_pre p ON p.id = t.goi_id
+                            WHERE t.ma_tai_khoan = a.id AND NOT t.la_demo AND t.trang_thai IN ('paid','thanh_cong') AND t.paid_at IS NOT NULL
+                              AND p.so_ngay IS NOT NULL
+                              AND t.paid_at + (p.so_ngay * interval '1 day') > now())
+               )
+             )
+             SELECT registered.n AS total_students, vip.n AS active_pre,
+                    CASE WHEN registered.n = 0 THEN 0 ELSE round(100.0 * vip.n / registered.n, 2) END AS conversion_pct
+             FROM registered, vip"
+        )->fetch(PDO::FETCH_ASSOC) ?: ['total_students' => 0, 'active_pre' => 0, 'conversion_pct' => 0];
+
+        $dailyActStmt = $this->pdo->prepare(
+            "SELECT
+               to_char(gs.day, 'YYYY-MM-DD') AS date,
+               COUNT(DISTINCT h.ma_tai_khoan)::int AS active_accounts,
+               COUNT(*) FILTER (WHERE h.loai_hoat_dong IN ('xem_bai_giang', 'luyen_tap'))::int AS learning,
+               COUNT(*) FILTER (WHERE h.loai_hoat_dong IN ('thi_thu', 'kiem_tra_dau_vao'))::int AS exam,
+               COUNT(*) FILTER (WHERE h.loai_hoat_dong = 'hoi_ai')::int AS ai,
+               COUNT(h.id)::int AS total_events
+             FROM generate_series(CAST(:start_date AS date), CAST(:end_date AS date), INTERVAL '1 day') AS gs(day)
+             LEFT JOIN hoat_dong_hoc_tap h
+               ON (h.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = gs.day::date
+             GROUP BY gs.day
+             ORDER BY gs.day ASC"
+        );
+        $dailyActStmt->execute([
+            ':start_date' => $range['start'],
+            ':end_date' => $range['end'],
+        ]);
+        $dailyActivity = array_map(static fn(array $r): array => [
+            'date' => (string)$r['date'],
+            'activeAccounts' => (int)$r['active_accounts'],
+            'learning' => (int)$r['learning'],
+            'exam' => (int)$r['exam'],
+            'ai' => (int)$r['ai'],
+            'totalEvents' => (int)$r['total_events'],
+        ], $dailyActStmt->fetchAll(PDO::FETCH_ASSOC));
+
+        $dailyRevStmt = $this->pdo->prepare(
+            "SELECT
+               to_char(gs.day, 'YYYY-MM-DD') AS date,
+               COALESCE(SUM(t.so_tien_vnd), 0)::bigint AS revenue_vnd,
+               COUNT(t.id)::int AS transactions
+             FROM generate_series(CAST(:start_date AS date), CAST(:end_date AS date), INTERVAL '1 day') AS gs(day)
+             LEFT JOIN giao_dich t
+               ON NOT t.la_demo
+              AND t.trang_thai IN ('paid', 'thanh_cong')
+              AND t.paid_at IS NOT NULL
+              AND (t.paid_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = gs.day::date
+             GROUP BY gs.day
+             ORDER BY gs.day ASC"
+        );
+        $dailyRevStmt->execute([
+            ':start_date' => $range['start'],
+            ':end_date' => $range['end'],
+        ]);
+        $dailyRevenue = array_map(static fn(array $r): array => [
+            'date' => (string)$r['date'],
+            'revenueVnd' => (int)$r['revenue_vnd'],
+            'transactions' => (int)$r['transactions'],
+        ], $dailyRevStmt->fetchAll(PDO::FETCH_ASSOC));
 
         return [
             'accounts' => $accounts,
@@ -64,27 +188,45 @@ final class SystemRepository
             'learningAttempts' => (int)($activity['learning'] ?? 0),
             'examAttempts' => (int)($activity['exam'] ?? 0),
             'aiQuestions' => (int)($activity['ai'] ?? 0),
-            'metricsNote' => 'Thống kê tổng hợp trực tiếp từ bảng hoat_dong_hoc_tap, bai_lam và sessions.',
+            'metricsNote' => 'Thống kê tổng hợp trực tiếp từ bảng hoat_dong_hoc_tap, bai_lam, giao_dich, dang_ky_pre và sessions (Asia/Ho_Chi_Minh).',
+            'range' => $range,
+            'revenue' => [
+                'paidVnd' => (int)($revRow['paid_vnd'] ?? 0),
+                'paidTransactions' => (int)($revRow['paid_transactions'] ?? 0),
+                'pendingVnd' => (int)($revRow['pending_vnd'] ?? 0),
+                'pendingTransactions' => (int)($revRow['pending_transactions'] ?? 0),
+                'currency' => 'VND',
+            ],
+            'conversion' => [
+                'total_students' => (int)($convRow['total_students'] ?? 0),
+                'active_pre' => (int)($convRow['active_pre'] ?? 0),
+                'conversion_pct' => (float)($convRow['conversion_pct'] ?? 0),
+            ],
+            'dailyActivity' => $dailyActivity,
+            'dailyRevenue' => $dailyRevenue,
         ];
     }
 
     /**
-     * @param array{actor: string, action: string, target: string, start: string, end: string} $filter
+     * @param array{actor: string, action: string, target: string, result?: string, start: string, end: string} $filter
      * @return array{items: array<int, array<string, mixed>>, total: int, page: int, limit: int}
      */
     public function listAudit(array $filter, int $page, int $limit): array
     {
         $offset = ($page - 1) * $limit;
-        $where = "WHERE (CAST(? AS text) = '' OR COALESCE(a.email,'') ILIKE '%'||?||'%' OR COALESCE(a.full_name,'') ILIKE '%'||?||'%')
+        $result = (string)($filter['result'] ?? '');
+        $where = "WHERE (CAST(? AS text) = '' OR COALESCE(a.email,'') ILIKE '%'||?||'%' OR COALESCE(a.full_name,'') ILIKE '%'||?||'%' OR CAST(l.actor_id AS text) = ?)
                   AND (CAST(? AS text) = '' OR l.action ILIKE '%'||?||'%')
                   AND (CAST(? AS text) = '' OR COALESCE(l.target_id,'') ILIKE '%'||?||'%')
+                  AND (CAST(? AS text) = '' OR COALESCE(l.details->>'result','') ILIKE '%'||?||'%' OR l.action ILIKE '%'||?||'%')
                   AND (CAST(? AS text) = '' OR l.created_at >= CAST(NULLIF(?, '') AS date))
                   AND (CAST(? AS text) = '' OR l.created_at < (CAST(NULLIF(?, '') AS date) + INTERVAL '1 day'))";
 
         $whereParams = [
-            $filter['actor'], $filter['actor'], $filter['actor'],
+            $filter['actor'], $filter['actor'], $filter['actor'], $filter['actor'],
             $filter['action'], $filter['action'],
             $filter['target'], $filter['target'],
+            $result, $result, $result,
             $filter['start'], $filter['start'],
             $filter['end'], $filter['end'],
         ];
@@ -99,8 +241,8 @@ final class SystemRepository
         foreach ($whereParams as $idx => $val) {
             $stmt->bindValue($idx + 1, $val);
         }
-        $stmt->bindValue(12, $limit, PDO::PARAM_INT);
-        $stmt->bindValue(13, $offset, PDO::PARAM_INT);
+        $stmt->bindValue(16, $limit, PDO::PARAM_INT);
+        $stmt->bindValue(17, $offset, PDO::PARAM_INT);
         $stmt->execute();
 
         $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -124,21 +266,24 @@ final class SystemRepository
     }
 
     /**
-     * @param array{actor: string, action: string, target: string, start: string, end: string} $filter
+     * @param array{actor: string, action: string, target: string, result?: string, start: string, end: string} $filter
      * @return array<int, array<string, mixed>>
      */
     public function listAuditForCsv(array $filter, int $limit = 10000): array
     {
-        $where = "WHERE (CAST(? AS text) = '' OR COALESCE(a.email,'') ILIKE '%'||?||'%' OR COALESCE(a.full_name,'') ILIKE '%'||?||'%')
+        $result = (string)($filter['result'] ?? '');
+        $where = "WHERE (CAST(? AS text) = '' OR COALESCE(a.email,'') ILIKE '%'||?||'%' OR COALESCE(a.full_name,'') ILIKE '%'||?||'%' OR CAST(l.actor_id AS text) = ?)
                   AND (CAST(? AS text) = '' OR l.action ILIKE '%'||?||'%')
                   AND (CAST(? AS text) = '' OR COALESCE(l.target_id,'') ILIKE '%'||?||'%')
+                  AND (CAST(? AS text) = '' OR COALESCE(l.details->>'result','') ILIKE '%'||?||'%' OR l.action ILIKE '%'||?||'%')
                   AND (CAST(? AS text) = '' OR l.created_at >= CAST(NULLIF(?, '') AS date))
                   AND (CAST(? AS text) = '' OR l.created_at < (CAST(NULLIF(?, '') AS date) + INTERVAL '1 day'))";
 
         $whereParams = [
-            $filter['actor'], $filter['actor'], $filter['actor'],
+            $filter['actor'], $filter['actor'], $filter['actor'], $filter['actor'],
             $filter['action'], $filter['action'],
             $filter['target'], $filter['target'],
+            $result, $result, $result,
             $filter['start'], $filter['start'],
             $filter['end'], $filter['end'],
         ];
@@ -153,22 +298,80 @@ final class SystemRepository
         foreach ($whereParams as $idx => $val) {
             $stmt->bindValue($idx + 1, $val);
         }
-        $stmt->bindValue(12, $limit, PDO::PARAM_INT);
+        $stmt->bindValue(16, $limit, PDO::PARAM_INT);
         $stmt->execute();
 
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @return array{items: array<int, array<string, mixed>>, total: int, page: int, limit: int, summary: array<string, int>}
      */
-    public function listDeletionRequests(): array
-    {
-        return $this->pdo->query(
-            'SELECT d.id, d.account_id, d.status, d.created_at, d.handled_at, a.email
-             FROM deletion_requests d LEFT JOIN accounts a ON a.id = d.account_id
-             ORDER BY d.created_at DESC LIMIT 100'
-        )->fetchAll(PDO::FETCH_ASSOC);
+    public function listDeletionRequests(
+        string $status = '',
+        string $q = '',
+        string $start = '',
+        string $end = '',
+        int $page = 1,
+        int $limit = 100
+    ): array {
+        $offset = ($page - 1) * $limit;
+        $stmt = $this->pdo->prepare(
+            "SELECT d.id, d.account_id, d.status, d.reason, d.handled_by, d.created_at, d.handled_at,
+                    a.email, a.full_name, h.email AS handled_by_email,
+                    COUNT(*) OVER()::int AS total
+             FROM deletion_requests d
+             LEFT JOIN accounts a ON a.id = d.account_id
+             LEFT JOIN accounts h ON h.id = d.handled_by
+             WHERE (CAST(? AS text) = '' OR d.status = ?)
+               AND (CAST(? AS text) = '' OR COALESCE(a.email,'') ILIKE '%'||?||'%' OR COALESCE(a.full_name,'') ILIKE '%'||?||'%' OR COALESCE(d.reason,'') ILIKE '%'||?||'%' OR CAST(d.account_id AS text) = ?)
+               AND (CAST(? AS text) = '' OR d.created_at >= CAST(NULLIF(?, '') AS date))
+               AND (CAST(? AS text) = '' OR d.created_at < (CAST(NULLIF(?, '') AS date) + INTERVAL '1 day'))
+             ORDER BY d.created_at DESC, d.id DESC
+             LIMIT ? OFFSET ?"
+        );
+        $stmt->bindValue(1, $status);
+        $stmt->bindValue(2, $status);
+        $stmt->bindValue(3, $q);
+        $stmt->bindValue(4, $q);
+        $stmt->bindValue(5, $q);
+        $stmt->bindValue(6, $q);
+        $stmt->bindValue(7, $q);
+        $stmt->bindValue(8, $start);
+        $stmt->bindValue(9, $start);
+        $stmt->bindValue(10, $end);
+        $stmt->bindValue(11, $end);
+        $stmt->bindValue(12, $limit, PDO::PARAM_INT);
+        $stmt->bindValue(13, $offset, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $total = isset($rows[0]['total']) ? (int)$rows[0]['total'] : 0;
+        $items = array_map(static function (array $r): array {
+            unset($r['total']);
+            return $r;
+        }, $rows);
+
+        $sumRow = $this->pdo->query(
+            "SELECT count(*) FILTER (WHERE status='new')::int AS new_count,
+                    count(*) FILTER (WHERE status='in_review')::int AS in_review_count,
+                    count(*) FILTER (WHERE status='rejected')::int AS rejected_count,
+                    count(*) FILTER (WHERE status='done')::int AS done_count
+             FROM deletion_requests"
+        )->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        return [
+            'items' => $items,
+            'total' => $total,
+            'page' => $page,
+            'limit' => $limit,
+            'summary' => [
+                'new' => (int)($sumRow['new_count'] ?? 0),
+                'in_review' => (int)($sumRow['in_review_count'] ?? 0),
+                'rejected' => (int)($sumRow['rejected_count'] ?? 0),
+                'done' => (int)($sumRow['done_count'] ?? 0),
+            ],
+        ];
     }
 
     /**
@@ -182,12 +385,44 @@ final class SystemRepository
         return $row ?: null;
     }
 
-    public function updateDeletionRequestStatus(string $id, string $status): void
+    public function updateDeletionRequestStatus(string $id, string $status, string $actorId): void
     {
         $upd = $this->pdo->prepare(
-            "UPDATE deletion_requests SET status = :status, handled_at = CASE WHEN :status_check = 'rejected' THEN now() ELSE NULL END WHERE id = :id"
+            "UPDATE deletion_requests
+             SET status = :status,
+                 handled_by = :actor,
+                 handled_at = CASE WHEN :status_check = 'rejected' THEN now() ELSE NULL END
+             WHERE id = :id"
         );
-        $upd->execute([':status' => $status, ':status_check' => $status, ':id' => $id]);
+        $upd->execute([
+            ':status' => $status,
+            ':actor' => $actorId,
+            ':status_check' => $status,
+            ':id' => $id,
+        ]);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function listSettingsHistory(int $limit = 30): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT l.id, l.actor_id, a.email AS actor_email, l.target_id AS key, l.details, l.created_at
+             FROM audit_logs l
+             LEFT JOIN accounts a ON a.id = l.actor_id
+             WHERE l.action = 'SYSTEM_SETTING_UPDATE'
+             ORDER BY l.id DESC
+             LIMIT :lim"
+        );
+        $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as &$r) {
+            $r['details'] = DatabaseConnection::decodeJson($r['details'] ?? '{}', []);
+        }
+        unset($r);
+        return $rows;
     }
 
     /**

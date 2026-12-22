@@ -41,6 +41,10 @@ final class AdminAccountService
         ],
     ];
 
+    public const ALLOWED_STATUS_FILTERS = ['active', 'pending', 'locked', 'disabled', 'anonymized'];
+    public const ALLOWED_SORT_FIELDS = ['created_at', 'full_name', 'email', 'status', 'last_login_at'];
+    public const ALLOWED_SORT_DIRECTIONS = ['asc', 'desc'];
+
     /**
      * @param array<string, mixed> $query
      * @return array<string, mixed>
@@ -52,9 +56,25 @@ final class AdminAccountService
         $q = Guards::optionalString($query['q'] ?? null, 100);
         $role = Guards::optionalString($query['role'] ?? null, 40);
         $status = Guards::optionalString($query['status'] ?? null, 20);
+        $sort = Guards::optionalString($query['sort'] ?? null, 30);
+        $direction = strtolower(Guards::optionalString($query['direction'] ?? null, 10));
+
+        if ($status !== '' && !in_array($status, self::ALLOWED_STATUS_FILTERS, true)) {
+            throw new BadRequestException('Trạng thái lọc không hợp lệ');
+        }
+        if ($sort === '') {
+            $sort = 'created_at';
+        } elseif (!in_array($sort, self::ALLOWED_SORT_FIELDS, true)) {
+            throw new BadRequestException('Trường sắp xếp không hợp lệ');
+        }
+        if ($direction === '') {
+            $direction = 'desc';
+        } elseif (!in_array($direction, self::ALLOWED_SORT_DIRECTIONS, true)) {
+            throw new BadRequestException('Hướng sắp xếp không hợp lệ');
+        }
 
         $repo = new AdminAccountRepository(DatabaseConnection::getInstance());
-        return $repo->listAccounts($q, $role, $status, $page, $limit);
+        return $repo->listAccounts($q, $role, $status, $page, $limit, $sort, $direction);
     }
 
     /**
@@ -91,6 +111,9 @@ final class AdminAccountService
             $target = $repo->findAccountForUpdate($accountId);
             if ($target === null) {
                 throw new NotFoundException('Không tìm thấy tài khoản');
+            }
+            if ($target['status'] === 'anonymized') {
+                throw new BadRequestException('Tài khoản đã được ẩn danh, không thể thực hiện thao tác quản trị này');
             }
 
             if ($action === 'revoke_sessions' || $action === 'force-logout') {
