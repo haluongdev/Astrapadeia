@@ -43,6 +43,16 @@ final class BillingApiController
         return $this->adminCtrl->updatePlanBenefits($request);
     }
 
+    public function planHistory(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->planHistory($request);
+    }
+
+    public function subscriptions(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->subscriptions($request);
+    }
+
     public function transactions(Request $request): JsonResponse
     {
         return $this->adminCtrl->transactions($request);
@@ -53,9 +63,19 @@ final class BillingApiController
         return $this->adminCtrl->transactionsDetailed($request);
     }
 
+    public function transactionDetail(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->transactionDetail($request);
+    }
+
     public function reconciliation(Request $request): JsonResponse
     {
         return $this->adminCtrl->reconciliation($request);
+    }
+
+    public function reconcileAction(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->reconcileAction($request);
     }
 
     public function report(Request $request): JsonResponse

@@ -12,9 +12,22 @@ export interface AdminAccountRow {
   full_name: string;
   email: string | null;
   phone: string | null;
+  grade?: number | null;
   status: string;
+  lock_reason?: string | null;
+  last_login_at?: string | null;
+  anonymized_at?: string | null;
   roles: string[];
   created_at: string;
+}
+
+export interface AdminAccountsSummary {
+  total: number;
+  active: number;
+  locked: number;
+  pending: number;
+  disabled: number;
+  anonymized?: number;
 }
 
 export interface AuditLogRow {
@@ -42,8 +55,16 @@ export type AccountAction = 'lock' | 'unlock' | 'disable' | 'force-logout';
 const admin = createScopedClient('/api/admin');
 
 export const adminAccountsApi = {
-  list: (query: { q?: string; role?: string; status?: string; page?: number; limit?: number }) =>
-    admin.get<Paged<AdminAccountRow>>('/accounts', { query }),
+  list: (query: {
+    q?: string;
+    role?: string;
+    status?: string;
+    page?: number;
+    limit?: number;
+    sort?: string;
+    direction?: 'asc' | 'desc';
+  }) =>
+    admin.get<Paged<AdminAccountRow> & { summary?: AdminAccountsSummary }>('/accounts', { query }),
 
   recentAudit: () => admin.get<{ items: AuditLogRow[] }>('/audit'),
 
@@ -80,17 +101,35 @@ export interface RbacAssignment {
   status: string;
 }
 
+export interface RbacSummary {
+  totalRoles: number;
+  systemRoles: number;
+  customRoles: number;
+  totalPermissions: number;
+  assignedAccounts: number;
+}
+
 const rbac = createScopedClient('/api/admin/rbac');
 
 export const rbacApi = {
-  overview: () => rbac.get<{ roles: RbacRole[]; permissions: RbacPermission[]; assignments: RbacAssignment[] }>(''),
+  overview: (query?: { q?: string; role?: string; page?: number; limit?: number }) =>
+    rbac.get<{
+      roles: RbacRole[];
+      permissions: RbacPermission[];
+      assignments: RbacAssignment[];
+      assignmentsTotal?: number;
+      assignmentsPage?: number;
+      assignmentsLimit?: number;
+      summary?: RbacSummary;
+    }>('', { query }),
   createRole: (id: string, description: string) => rbac.post<{ ok: boolean; id: string }>('/roles', { id, description }),
   updateRole: (id: string, description: string) => rbac.patch<{ ok: boolean }>(`/roles/${id}`, { description }),
   deleteRole: (id: string) => rbac.delete<{ ok: boolean }>(`/roles/${id}`),
   setPermissions: (id: string, permissions: string[]) => rbac.put<{ ok: boolean }>(`/roles/${id}/permissions`, { permissions }),
   changeAssignment: (accountId: string, role: string, mode: 'grant' | 'revoke') =>
     rbac.post<{ ok: boolean }>(`/accounts/${accountId}/role`, { role, mode }),
-  effectivePermissions: (accountId: string) => rbac.get<{ accountId: string; permissions: string[] }>(`/accounts/${accountId}/effective`),
+  effectivePermissions: (accountId: string) =>
+    rbac.get<{ accountId: string; roles?: string[]; permissions: string[]; effectivePermissions?: string[] }>(`/accounts/${accountId}/effective`),
 };
 
 // ---------------------------------------------------------------------------
@@ -100,17 +139,31 @@ export interface AuditFilter {
   actor?: string;
   action?: string;
   target?: string;
+  result?: string;
   start?: string;
   end?: string;
+}
+
+export interface DeletionRequestQuery {
+  status?: string;
+  q?: string;
+  start?: string;
+  end?: string;
+  page?: number;
+  limit?: number;
 }
 
 const sys = createScopedClient('/api/admin/sys');
 
 export const systemDashboardApi = {
-  overview: () => sys.get<any>('/overview'),
+  overview: (query?: { days?: number; start?: string; end?: string }) => sys.get<any>('/overview', { query }),
   audit: (filter: AuditFilter & { page?: number; limit?: number }) => sys.get<Paged<AuditLogRow>>('/audit', { query: filter }),
   auditCsv: (filter: AuditFilter) => sys.blob('/audit.csv', { query: filter }),
-  deletionRequests: () => sys.get<{ items: any[]; notice: string }>('/deletion-requests'),
+  deletionRequests: (query?: DeletionRequestQuery) =>
+    sys.get<{ items: any[]; total?: number; page?: number; limit?: number; summary?: Record<string, number>; notice: string }>(
+      '/deletion-requests',
+      { query }
+    ),
 };
 
 // ---------------------------------------------------------------------------
@@ -119,13 +172,17 @@ export const systemDashboardApi = {
 export interface SystemSettingRow {
   key: string;
   value: unknown;
+  group?: string;
+  description?: string;
+  defaultValue?: unknown;
+  applied?: boolean;
   updated_at?: string;
 }
 
 const management = createScopedClient('/api/admin/management');
 
 export const systemSettingsApi = {
-  list: () => management.get<{ items: SystemSettingRow[]; note: string }>('/settings'),
+  list: () => management.get<{ items: SystemSettingRow[]; history?: any[]; note: string }>('/settings'),
   update: (key: string, value: unknown) =>
     management.put<{ ok: boolean; key: string; value: unknown; applied: boolean }>(`/settings/${key}`, { value }),
   reviewDeletion: (id: string, status: 'in_review' | 'rejected', reason: string) =>
@@ -138,13 +195,17 @@ export const vipManagementApi = {
   updatePlan: (id: string, body: Record<string, unknown>) => management.patch<any>(`/vip/plans/${id}`, body),
   updatePlanBenefits: (id: string, benefits: Record<string, boolean>, limits: Record<string, number>) =>
     management.put<any>(`/vip/plans/${id}/benefits`, { benefits, limits }),
+  planHistory: (id: string) => management.get<{ plan: any; items: any[] }>(`/vip/plans/${id}/history`),
+  subscriptions: (query?: { status?: string; q?: string; page?: number; limit?: number }) =>
+    management.get<{ items: any[]; total: number; page: number; limit: number; summary?: Record<string, number> }>('/vip/subscriptions', { query }),
 
   transactions: (status?: string) => management.get<{ items: any[]; note: string }>('/vip/transactions', { query: { status } }),
-  transactionsDetailed: (query: { status?: string; account?: string; days?: number }) =>
-    management.get<{ items: any[]; providerConfigured: boolean; note: string }>('/vip/transactions-detailed', { query }),
+  transactionsDetailed: (query: { status?: string; account?: string; days?: number; page?: number; limit?: number }) =>
+    management.get<{ items: any[]; total?: number; page?: number; limit?: number; providerConfigured: boolean; note: string }>('/vip/transactions-detailed', { query }),
+  transactionDetail: (id: string) => management.get<{ item: any }>(`/vip/transactions/${id}`),
   reconciliation: () => management.get<{ items: any[]; requiresProviderConnection: boolean; note: string }>('/vip/reconciliation'),
   report: () => management.get<{ monthly: any[]; note: string }>('/vip/report'),
-  reportFull: (days?: number) => management.get<{ daily: any[]; monthly: any[]; conversion: any; note: string }>('/vip/report-full', { query: { days } }),
+  reportFull: (days?: number) => management.get<{ daily: any[]; monthly: any[]; conversion: any; summary?: any; note: string }>('/vip/report-full', { query: { days } }),
   demoTransactions: () => management.get<{ items: any[]; simulation: boolean }>('/vip/demo-transactions'),
 };
 

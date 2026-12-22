@@ -19,7 +19,7 @@ final class SystemController
 
     public function overview(Request $req): JsonResponse
     {
-        return ScholyxJsonResponse::make($this->service->overview(), headers: [
+        return ScholyxJsonResponse::make($this->service->overview($req->query()), headers: [
             'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
             'Pragma' => 'no-cache',
         ]);
@@ -45,7 +45,7 @@ final class SystemController
 
     public function deletionRequests(Request $req): JsonResponse
     {
-        return ScholyxJsonResponse::make($this->service->deletionRequests(), headers: [
+        return ScholyxJsonResponse::make($this->service->deletionRequests($req->query()), headers: [
             'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
             'Pragma' => 'no-cache',
         ]);

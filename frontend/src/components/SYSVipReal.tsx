@@ -1,143 +1,807 @@
-import React,{useEffect,useState} from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { systemSettingsApi, vipManagementApi } from '../services/adminApi';
 import { aiApi } from '../services/aiApi';
-const field='bg-slate-900 border border-white/20 rounded px-3 py-2 text-white text-sm';
-const money=(x:unknown)=>Number(x||0).toLocaleString('vi-VN')+' ₫';
-export function SYSSettingsReal(){
- const [items,setItems]=useState<any[]>([]),[error,setError]=useState(''),[message,setMessage]=useState('');
- const [aiProvider,setAiProvider]=useState<'gemini'|'openai'>('gemini');
- const [aiModel,setAiModel]=useState('gemini-2.5-flash');
- const [aiKey,setAiKey]=useState('');
- const [aiInfo,setAiInfo]=useState<{configured:boolean;maskedKey:string;source:string;pythonAiReachable:boolean}|null>(null);
- const [aiTestMsg,setAiTestMsg]=useState('');
- const [aiTesting,setAiTesting]=useState(false);
+import './QtvSystemPanels.css';
 
- const refresh=()=>{
-  systemSettingsApi.list().then(d=>{setItems(d.items||[]);setError('');}).catch(e=>setError(String(e)));
-  aiApi.getConfig().then(c=>{
-   setAiProvider(c.provider==='openai'?'openai':'gemini');
-   setAiModel(c.model||'gemini-2.5-flash');
-   setAiInfo({configured:c.configured,maskedKey:c.maskedKey,source:c.source,pythonAiReachable:c.pythonAiReachable});
-  }).catch(()=>{});
- };
- useEffect(()=>{refresh();},[]);
- const labels:Record<string,string>={registration_enabled:'Cho phép đăng ký',minimum_password_length:'Độ dài mật khẩu tối thiểu',ai_enabled:'Bật AI',vip_sales_enabled:'Cho phép bán PRE',session_idle_minutes:'Thời gian phiên (phút)'};
- return <div className="space-y-4 text-white"><h3 className="font-bold">Cấu hình hệ thống</h3>
- <p className="text-amber-200 text-sm">Công tắc đăng ký, độ dài mật khẩu, thời gian phiên và công tắc AI được áp dụng trực tiếp trên máy chủ.</p>
- {error&&<p role="alert" className="text-red-300">{error}</p>}{message&&<p className="text-green-300">{message}</p>}
- {items.map(row=><div className="flex flex-wrap gap-3 justify-between border border-white/10 rounded p-3" key={row.key}>
- <div>{labels[row.key]||row.key}<p className="text-xs text-slate-400">{['registration_enabled','minimum_password_length','ai_enabled','session_idle_minutes'].includes(row.key)?'Đang áp dụng':'Lưu cấu hình'}</p></div>
- <div className="flex gap-2">{typeof row.value==='boolean'?<select className={field} value={String(row.value)} onChange={e=>setItems(v=>v.map(i=>i.key===row.key?{...i,value:e.target.value==='true'}:i))}><option value="true">Bật</option><option value="false">Tắt</option></select>:
- <input className={field+' w-24'} type="number" value={row.value} onChange={e=>setItems(v=>v.map(i=>i.key===row.key?{...i,value:Number(e.target.value)}:i))}/>}
- <button className={field} onClick={async()=>{try{const d=await systemSettingsApi.update(row.key,row.value);setMessage(d.applied?'Đã lưu và áp dụng':'Đã lưu');refresh();}catch(e){setError(String(e));}}}>Lưu</button></div>
- </div>)}
+const money = (x: unknown) => Number(x || 0).toLocaleString('vi-VN') + ' ₫';
 
- <div className="border border-cyan-500/30 rounded-xl p-4 space-y-3 bg-slate-900/60">
-  <div className="flex flex-wrap items-center justify-between gap-2">
-   <h4 className="font-bold text-cyan-300">Cấu hình AI Thật (API Key LLM &amp; Python RAG)</h4>
-   <span className={`text-xs px-2 py-0.5 rounded-full ${aiInfo?.configured?'bg-emerald-500/20 text-emerald-300':'bg-amber-500/20 text-amber-300'}`}>
-    {aiInfo?.configured?`Đã cấu hình (${aiInfo.maskedKey} • ${aiInfo.source})`:'Chưa có API Key'}
-   </span>
-  </div>
-  <p className="text-xs text-slate-400">
-   Python Vector RAG (:8001): <strong className={aiInfo?.pythonAiReachable?'text-emerald-300':'text-slate-300'}>{aiInfo?.pythonAiReachable?'Đang hoạt động':'Chưa bật (dùng LLM API trực tiếp + RAG PostgreSQL)'}</strong>
-  </p>
-  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-   <select className={field} value={aiProvider} onChange={e=>{const p=e.target.value==='openai'?'openai':'gemini';setAiProvider(p);setAiModel(p==='openai'?'gpt-4o-mini':'gemini-2.5-flash');}}>
-    <option value="gemini">Google Gemini API</option>
-    <option value="openai">OpenAI / Tương thích OpenAI</option>
-   </select>
-   <input className={field} placeholder="Model (vd: gemini-2.5-flash)" value={aiModel} onChange={e=>setAiModel(e.target.value)}/>
-   <input className={field} type="password" placeholder="Dán API Key mới (AIza... hoặc sk-...)" value={aiKey} onChange={e=>setAiKey(e.target.value)}/>
-  </div>
-  <div className="flex flex-wrap gap-2">
-   <button className={field+' bg-cyan-700/60 border-cyan-400/40'} onClick={async()=>{
-    try{
-     await aiApi.updateConfig({provider:aiProvider,model:aiModel,apiKey:aiKey||undefined});
-     setAiKey('');setAiTestMsg('Đã lưu cấu hình API Key AI vào máy chủ.');refresh();
-    }catch(e){setError(String(e));}
-   }}>Lưu API Key AI</button>
-   <button className={field} disabled={aiTesting} onClick={async()=>{
-    setAiTesting(true);setAiTestMsg('');
-    try{
-     const r=await aiApi.testConfig({provider:aiProvider,model:aiModel,apiKey:aiKey||undefined});
-     setAiTestMsg(r.ok?`[PASS] ${r.message} Phản hồi: "${r.reply}"`:`[FAIL] ${r.message}`);
-    }catch(e){setAiTestMsg(String(e));}
-    finally{setAiTesting(false);}
-   }}>{aiTesting?'Đang kiểm tra...':'Kiểm tra kết nối AI thật'}</button>
-  </div>
-  {aiTestMsg&&<p className="text-xs text-cyan-200">{aiTestMsg}</p>}
- </div>
- </div>;
+function formatDt(val?: string | null): string {
+  if (!val) return '—';
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? String(val) : d.toLocaleString('vi-VN');
 }
 
-export function SYSVipReal(){
- const [plans,setPlans]=useState<any[]>([]),[tx,setTx]=useState<any[]>([]),[demoTx,setDemoTx]=useState<any[]>([]),[stale,setStale]=useState<any[]>([]);
- const [report,setReport]=useState<any>(null),[error,setError]=useState(''),[msg,setMsg]=useState(''),[status,setStatus]=useState(''),[search,setSearch]=useState('');
- const [name,setName]=useState(''),[days,setDays]=useState(30),[price,setPrice]=useState(0),[desc,setDesc]=useState('');
- const [editing,setEditing]=useState(''),[editName,setEditName]=useState(''),[editDays,setEditDays]=useState(30),[editPrice,setEditPrice]=useState(0),[editDesc,setEditDesc]=useState('');
- const [benefits,setBenefits]=useState('{"ai":true}'),[limits,setLimits]=useState('{"aiPerDay":50}');
- const reload=async()=>{try{
- const [p,t,r,q,d]=await Promise.all([vipManagementApi.listPlans(),vipManagementApi.transactionsDetailed({status,account:search}),vipManagementApi.reportFull(),vipManagementApi.reconciliation(),vipManagementApi.demoTransactions()]);
- setPlans(p.items||[]);setTx(t.items||[]);setDemoTx(d.items||[]);setReport(r);setStale(q.items||[]);setError('');
- }catch(e){setError(String(e));}};
- useEffect(()=>{reload();},[status]);
- const run=async(action:()=>Promise<any>,success:string)=>{setError('');setMsg('');try{await action();setMsg(success);await reload();}catch(e){setError(String(e));}};
- const edit=(p:any)=>{setEditing(p.id);setEditName(p.name);setEditDays(p.duration_days);setEditPrice(Number(p.price_vnd));setEditDesc(p.description||'');
- setBenefits(JSON.stringify(p.benefits?.features||{},null,2));setLimits(JSON.stringify(p.benefits?.limits||{},null,2));};
- const saveEdit=()=>run(async()=>{
- await vipManagementApi.updatePlan(editing,{name:editName,durationDays:Number(editDays),priceVnd:Number(editPrice),description:editDesc});
- await vipManagementApi.updatePlanBenefits(editing,JSON.parse(benefits),JSON.parse(limits));
- setEditing('');
- },'Đã lưu gói và quyền lợi. Hai thao tác được ghi audit riêng.');
- return <div className="space-y-6 text-white">
- <h3 className="font-bold text-lg">Quản lý gói PRE & giao dịch — PostgreSQL</h3>
- <p className="text-amber-200 text-sm">Chưa kết nối cổng thanh toán. Không thể đối soát tự động hoặc thu tiền thật. Các giao dịch chờ quá 15 phút được liệt kê để điều tra, không tự chuyển thành đã thanh toán.</p>
- {error&&<p role="alert" className="text-red-300">{error}</p>}{msg&&<p role="status" className="text-green-300">{msg}</p>}
- <button className={field} onClick={reload}>Tải lại dữ liệu</button>
- <section className="border border-white/10 rounded-xl p-4 space-y-3"><h4 className="font-semibold">1. Tạo gói PRE</h4>
- <div className="flex flex-wrap gap-2"><input className={field} placeholder="Tên gói" value={name} onChange={e=>setName(e.target.value)}/>
- <input className={field+' w-24'} aria-label="Số ngày" type="number" value={days} onChange={e=>setDays(Number(e.target.value))}/>
- <input className={field+' w-36'} aria-label="Giá VND" type="number" value={price} onChange={e=>setPrice(Number(e.target.value))}/>
- <input className={field} placeholder="Mô tả" value={desc} onChange={e=>setDesc(e.target.value)}/></div>
- <button className={field} onClick={()=>run(()=>vipManagementApi.createPlan({name,durationDays:days,priceVnd:price,description:desc,benefits:{}}),'Đã tạo gói. Chọn Sửa để thiết lập quyền lợi và hạn mức.')}>Tạo gói</button>
- <h4 className="font-semibold">Danh sách gói ({plans.length})</h4>
- {plans.map(p=><div key={p.id} className="border border-white/10 rounded p-3 space-y-2"><div className="flex flex-wrap justify-between gap-2">
- <div><b>{p.name}</b><p className="text-xs text-slate-400">{p.duration_days} ngày · {money(p.price_vnd)} · {p.active?'Bật bán':'Tắt bán'}</p></div>
- <div className="flex gap-2"><button className={field} onClick={()=>edit(p)}>Sửa gói</button>
- <button className={field} onClick={()=>run(()=>vipManagementApi.updatePlan(p.id,{active:!p.active}),p.active?'Đã tắt bán':'Đã bật trạng thái gói; cổng thanh toán chưa tích hợp')}>{p.active?'Tắt':'Bật'}</button></div></div>
- {editing===p.id&&<div className="space-y-2 border-t border-white/10 pt-2">
- <div className="flex flex-wrap gap-2"><input className={field} value={editName} onChange={e=>setEditName(e.target.value)} aria-label="Sửa tên"/>
- <input className={field+' w-24'} type="number" value={editDays} onChange={e=>setEditDays(Number(e.target.value))} aria-label="Sửa ngày"/>
- <input className={field+' w-36'} type="number" value={editPrice} onChange={e=>setEditPrice(Number(e.target.value))} aria-label="Sửa giá"/>
- <input className={field} value={editDesc} onChange={e=>setEditDesc(e.target.value)} aria-label="Sửa mô tả"/></div>
- <p className="text-xs text-slate-400">Quyền lợi dạng JSON boolean. Hạn mức dạng JSON số nguyên không âm.</p>
- <div className="flex flex-wrap gap-2"><label className="text-xs">Quyền lợi<textarea rows={3} className={field+' block w-60'} value={benefits} onChange={e=>setBenefits(e.target.value)}/></label>
- <label className="text-xs">Hạn mức<textarea rows={3} className={field+' block w-60'} value={limits} onChange={e=>setLimits(e.target.value)}/></label></div>
- <div className="flex gap-2"><button className={field} onClick={saveEdit}>Lưu</button><button className={field} onClick={()=>setEditing('')}>Hủy</button></div>
- </div>}</div>)}
- </section>
- <section className="border border-white/10 rounded-xl p-4 space-y-3"><h4 className="font-semibold">2. Giao dịch & đối soát</h4>
- <div className="flex flex-wrap gap-2"><select className={field} value={status} onChange={e=>setStatus(e.target.value)}><option value="">Mọi trạng thái</option>{['pending','paid','failed','cancelled','refunded'].map(s=><option key={s}>{s}</option>)}</select>
- <input className={field} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Lọc email"/><button className={field} onClick={reload}>Lọc</button></div>
- <p className="text-amber-200 text-xs">Có {stale.length} giao dịch pending quá 15 phút cần đối soát với nhà cung cấp. Chưa thể chốt tự động khi chưa tích hợp cổng.</p>
- <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className="text-left">Thời gian</th><th className="text-left">Email / Gói</th><th>Trạng thái</th><th className="text-right">Giá</th><th>Nhà cung cấp</th></tr></thead><tbody>
- {tx.map(t=><tr key={t.id} className="border-t border-white/10"><td>{String(t.created_at||'').slice(0,16)}</td><td>{t.email}<p className="text-xs">{t.plan_name}</p></td><td className="text-center">{t.status}</td><td className="text-right">{money(t.amount_vnd)}</td><td>{t.provider_transaction_id||t.provider}</td></tr>)}
- </tbody></table></div>{!tx.length&&<p className="text-slate-400">Chưa có giao dịch hợp lệ trong database.</p>}
- <div className="mt-4 border-t border-white/10 pt-3 space-y-2">
- <h5 className="font-semibold text-amber-200">Giao dịch mô phỏng Học sinh ({demoTx.length}) — không tính doanh thu</h5>
- <p className="text-xs text-slate-400">Dữ liệu mô phỏng được lưu riêng, không xác nhận thanh toán ngân hàng, không tự kích hoạt PRE thật.</p>
- <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className="text-left">Thời gian</th><th className="text-left">Học sinh / mã</th><th>Trạng thái</th><th className="text-right">Số tiền mô phỏng</th><th>Phương thức</th></tr></thead>
- <tbody>{demoTx.filter(t=>(!search||String(t.email||'').toLowerCase().includes(search.toLowerCase()))&&(!status||t.status===status)).map(t=><tr className="border-t border-white/10" key={t.id}>
- <td>{String(t.created_at||'').slice(0,16)}</td><td>{t.email}<p className="text-xs">{t.client_reference} · {t.plan_name}</p></td>
- <td className="text-center">{t.status==='simulated'?'Mô phỏng hoàn tất': 'Chờ mô phỏng'}</td>
- <td className="text-right">{money(t.amount_vnd)}</td><td>{t.payment_method}</td></tr>)}</tbody></table></div>
- </div>
- </section>
- <section className="border border-white/10 rounded-xl p-4 space-y-3"><h4 className="font-semibold">3. Báo cáo doanh thu và chuyển đổi</h4>
- <p className="text-sm">Học sinh active: {report?.conversion?.total_students??'—'} · PRE active: {report?.conversion?.active_pre??'—'} · Chuyển đổi: {report?.conversion?.conversion_pct??'—'}%</p>
- <div className="flex flex-wrap gap-6"><div><b>Doanh thu theo ngày</b>{(report?.daily||[]).map((r:any)=><p key={r.period} className="text-sm">{r.period}: {money(r.revenue_vnd)} ({r.transactions})</p>)}</div>
- <div><b>Doanh thu theo tháng</b>{(report?.monthly||[]).map((r:any)=><p key={r.period} className="text-sm">{r.period}: {money(r.revenue_vnd)} ({r.transactions})</p>)}</div></div>
- <p className="text-xs text-amber-200">{report?.note}</p></section>
- </div>;
+const SETTING_GROUPS: Record<string, string> = {
+  registration_enabled: 'Đăng ký & Tài khoản',
+  minimum_password_length: 'Bảo mật & Mật khẩu',
+  session_idle_minutes: 'Bảo mật & Phiên',
+  ai_enabled: 'Trí tuệ nhân tạo (AI)',
+  vip_sales_enabled: 'Gói dịch vụ PRE/VIP',
+};
+
+const SETTING_LABELS: Record<string, string> = {
+  registration_enabled: 'Cho phép đăng ký tài khoản mới',
+  minimum_password_length: 'Độ dài mật khẩu tối thiểu (8–128)',
+  ai_enabled: 'Bật Trợ lý AI toàn hệ thống',
+  vip_sales_enabled: 'Bật cờ bán gói PRE',
+  session_idle_minutes: 'Thời gian tự hết hạn phiên (5–240 phút)',
+};
+
+export function SYSSettingsReal() {
+  const [items, setItems] = useState<any[]>([]);
+  const [history, setHistory] = useState<any[]>([]);
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const [aiProvider, setAiProvider] = useState<'gemini' | 'openai'>('gemini');
+  const [aiModel, setAiModel] = useState('gemini-2.5-flash');
+  const [aiKey, setAiKey] = useState('');
+  const [aiInfo, setAiInfo] = useState<{ configured: boolean; maskedKey: string; source: string; pythonAiReachable: boolean } | null>(null);
+  const [aiTestMsg, setAiTestMsg] = useState('');
+  const [aiTesting, setAiTesting] = useState(false);
+
+  const refresh = useCallback(() => {
+    setBusy(true);
+    systemSettingsApi
+      .list()
+      .then((d) => {
+        setItems(d.items || []);
+        setHistory(Array.isArray(d.history) ? d.history : []);
+        setError('');
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+
+    aiApi
+      .getConfig()
+      .then((c) => {
+        setAiProvider(c.provider === 'openai' ? 'openai' : 'gemini');
+        setAiModel(c.model || 'gemini-2.5-flash');
+        setAiInfo({
+          configured: c.configured,
+          maskedKey: c.maskedKey,
+          source: c.source,
+          pythonAiReachable: c.pythonAiReachable,
+        });
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  async function saveSetting(row: any) {
+    const label = SETTING_LABELS[row.key] || row.key;
+    if (!window.confirm(`Xác nhận lưu cấu hình "${label}" = ${String(row.value)}?`)) return;
+    setError('');
+    setMessage('');
+    setBusy(true);
+    try {
+      const d = await systemSettingsApi.update(row.key, row.value);
+      setMessage(d.applied ? `Đã lưu và áp dụng "${label}" trên máy chủ.` : `Đã lưu cấu hình "${label}" (chưa tự động enforce trên luồng ngoài QTV).`);
+      refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const HIDDEN_SETTINGS = ['registration_enabled', 'vip_sales_enabled'];
+  const filteredItems = items.filter((r) => {
+    if (HIDDEN_SETTINGS.includes(r.key)) return false;
+    const kw = search.trim().toLowerCase();
+    if (!kw) return true;
+    const label = (SETTING_LABELS[r.key] || r.key).toLowerCase();
+    const grp = (SETTING_GROUPS[r.key] || r.group || '').toLowerCase();
+    return r.key.toLowerCase().includes(kw) || label.includes(kw) || grp.includes(kw);
+  });
+
+  return (
+    <div className="qtv-sys-root space-y-5">
+      <div className="qtv-sys-card rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="qtv-sys-text-primary font-bold text-base">Cấu hình tham số hệ thống</h3>
+            <p className="qtv-sys-text-muted text-xs mt-0.5">
+              Các tham số <code>minimum_password_length</code>, <code>session_idle_minutes</code> và <code>ai_enabled</code> đang được áp dụng trực tiếp trên backend.
+            </p>
+          </div>
+          <input
+            aria-label="Tìm tham số cấu hình"
+            placeholder="Tìm tham số..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="qtv-sys-input rounded-lg px-3 py-1.5 text-sm min-h-[36px]"
+          />
+        </div>
+
+        {error && <p role="alert" className="qtv-sys-alert-error rounded-xl p-3 text-sm font-medium">{error}</p>}
+        {message && <p role="status" className="qtv-sys-alert-success rounded-xl p-3 text-sm font-medium">{message}</p>}
+
+        <div className="space-y-3">
+          {filteredItems.map((row) => (
+            <div key={row.key} className="qtv-sys-card-alt rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="qtv-sys-text-primary font-bold text-sm">{SETTING_LABELS[row.key] || row.key}</span>
+                  <span className={`${row.applied ? 'qtv-sys-badge-ok' : 'qtv-sys-badge-warn'} rounded-full px-2 py-0.5 text-[11px] font-semibold`}>
+                    {row.applied ? 'Đang áp dụng' : 'Chỉ lưu cấu hình'}
+                  </span>
+                </div>
+                <p className="qtv-sys-text-muted text-xs">
+                  Nhóm: {SETTING_GROUPS[row.key] || row.group || 'Chung'} · Key: <code>{row.key}</code>
+                  {row.updated_at ? ` · Cập nhật: ${formatDt(row.updated_at)}` : ''}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {typeof row.value === 'boolean' ? (
+                  <select
+                    aria-label={SETTING_LABELS[row.key] || row.key}
+                    className="qtv-sys-input rounded-lg px-3 py-1.5 text-sm min-h-[36px]"
+                    value={String(row.value)}
+                    onChange={(e) =>
+                      setItems((v) => v.map((i) => (i.key === row.key ? { ...i, value: e.target.value === 'true' } : i)))
+                    }
+                  >
+                    <option value="true">Bật</option>
+                    <option value="false">Tắt</option>
+                  </select>
+                ) : (
+                  <input
+                    aria-label={SETTING_LABELS[row.key] || row.key}
+                    className="qtv-sys-input rounded-lg px-3 py-1.5 text-sm w-28 min-h-[36px]"
+                    type="number"
+                    value={row.value}
+                    onChange={(e) =>
+                      setItems((v) => v.map((i) => (i.key === row.key ? { ...i, value: Number(e.target.value) } : i)))
+                    }
+                  />
+                )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="qtv-sys-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-sm font-semibold min-h-[36px] disabled:opacity-50 cursor-pointer"
+                  onClick={() => void saveSetting(row)}
+                >
+                  Lưu
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* AI Provider Config Panel (preserves existing /api/ai/config contract) */}
+      <div className="qtv-sys-card rounded-2xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="qtv-sys-text-primary font-bold text-sm">Cấu hình Nhà cung cấp AI (LLM &amp; RAG)</h4>
+          <span className={`${aiInfo?.configured ? 'qtv-sys-badge-ok' : 'qtv-sys-badge-warn'} text-xs px-2.5 py-0.5 rounded-full font-semibold`}>
+            {aiInfo?.configured ? `Đã cấu hình (${aiInfo.maskedKey} • ${aiInfo.source})` : 'Chưa có API Key'}
+          </span>
+        </div>
+        <p className="qtv-sys-text-muted text-xs">
+          Python Vector RAG (:8001):{' '}
+          <strong className="qtv-sys-text-primary">
+            {aiInfo?.pythonAiReachable ? 'Đang hoạt động' : 'Chưa bật (dùng LLM API trực tiếp + RAG PostgreSQL)'}
+          </strong>
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+          <select
+            aria-label="Nhà cung cấp AI"
+            className="qtv-sys-input rounded-lg px-3 py-2 text-sm min-h-[38px]"
+            value={aiProvider}
+            onChange={(e) => {
+              const p = e.target.value === 'openai' ? 'openai' : 'gemini';
+              setAiProvider(p);
+              setAiModel(p === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash');
+            }}
+          >
+            <option value="gemini">Google Gemini API</option>
+            <option value="openai">OpenAI / Tương thích OpenAI</option>
+          </select>
+          <input
+            aria-label="Model AI"
+            className="qtv-sys-input rounded-lg px-3 py-2 text-sm min-h-[38px]"
+            placeholder="Model (vd: gemini-2.5-flash)"
+            value={aiModel}
+            onChange={(e) => setAiModel(e.target.value)}
+          />
+          <input
+            aria-label="API Key mới"
+            className="qtv-sys-input rounded-lg px-3 py-2 text-sm min-h-[38px]"
+            type="password"
+            placeholder="Dán API Key mới (không hiển thị lại)"
+            value={aiKey}
+            onChange={(e) => setAiKey(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="qtv-sys-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 text-xs font-semibold cursor-pointer"
+            onClick={async () => {
+              try {
+                await aiApi.updateConfig({ provider: aiProvider, model: aiModel, apiKey: aiKey || undefined });
+                setAiKey('');
+                setAiTestMsg('Đã lưu cấu hình AI.');
+                refresh();
+              } catch (e) {
+                setError(String(e));
+              }
+            }}
+          >
+            Lưu API Key AI
+          </button>
+          <button
+            type="button"
+            className="qtv-sys-btn qtv-sys-card-alt rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer"
+            disabled={aiTesting}
+            onClick={async () => {
+              setAiTesting(true);
+              setAiTestMsg('');
+              try {
+                const r = await aiApi.testConfig({ provider: aiProvider, model: aiModel, apiKey: aiKey || undefined });
+                setAiTestMsg(r.ok ? `[PASS] ${r.message} Phản hồi: "${r.reply}"` : `[FAIL] ${r.message}`);
+              } catch (e) {
+                setAiTestMsg(String(e));
+              } finally {
+                setAiTesting(false);
+              }
+            }}
+          >
+            {aiTesting ? 'Đang kiểm tra...' : 'Kiểm tra kết nối AI thật'}
+          </button>
+        </div>
+        {aiTestMsg && <p className="qtv-sys-text-secondary text-xs font-medium">{aiTestMsg}</p>}
+      </div>
+
+      {/* Settings Audit History */}
+      {history.length > 0 && (
+        <div className="qtv-sys-card rounded-2xl p-5 space-y-3">
+          <h4 className="qtv-sys-text-primary font-bold text-sm">Lịch sử thay đổi cấu hình gần đây</h4>
+          <div className="space-y-2 max-h-60 overflow-y-auto">
+            {history.map((h) => (
+              <div key={h.id} className="qtv-sys-card-alt rounded-lg p-2.5 text-xs flex flex-wrap justify-between gap-2">
+                <div>
+                  <strong className="qtv-sys-text-primary">{h.key}</strong>:{' '}
+                  <span className="qtv-sys-text-secondary">
+                    {String(h.details?.old ?? '—')} → {String(h.details?.new ?? '—')}
+                  </span>
+                </div>
+                <div className="qtv-sys-text-muted">
+                  {h.actor_email || h.actor_id} · {formatDt(h.created_at)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SYSVipReal() {
+  const [plans, setPlans] = useState<any[]>([]);
+  const [subscriptions, setSubscriptions] = useState<any[]>([]);
+  const [subTotal, setSubTotal] = useState(0);
+  const [subPage, setSubPage] = useState(1);
+  const [subStatus, setSubStatus] = useState('');
+  const [subSearch, setSubSearch] = useState('');
+
+  const [tx, setTx] = useState<any[]>([]);
+  const [txTotal, setTxTotal] = useState(0);
+  const [txPage, setTxPage] = useState(1);
+  const [demoTx, setDemoTx] = useState<any[]>([]);
+  const [stale, setStale] = useState<any[]>([]);
+  const [report, setReport] = useState<any>(null);
+  const [reportDays, setReportDays] = useState(90);
+
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+  const [status, setStatus] = useState('');
+  const [search, setSearch] = useState('');
+
+  const [name, setName] = useState('');
+  const [days, setDays] = useState(30);
+  const [price, setPrice] = useState(0);
+  const [desc, setDesc] = useState('');
+
+  const [editing, setEditing] = useState('');
+  const [editName, setEditName] = useState('');
+  const [editDays, setEditDays] = useState(30);
+  const [editPrice, setEditPrice] = useState(0);
+  const [editDesc, setEditDesc] = useState('');
+  const [benefits, setBenefits] = useState('{"ai":true}');
+  const [limits, setLimits] = useState('{"aiPerDay":50}');
+
+  const [planHistoryModal, setPlanHistoryModal] = useState<{ plan: any; items: any[] } | null>(null);
+  const [txDetailModal, setTxDetailModal] = useState<any | null>(null);
+
+  const reload = useCallback(async () => {
+    try {
+      const [p, sub, t, r, q, d] = await Promise.all([
+        vipManagementApi.listPlans(),
+        vipManagementApi.subscriptions({ status: subStatus, q: subSearch.trim(), page: subPage, limit: 15 }),
+        vipManagementApi.transactionsDetailed({ status, account: search.trim(), days: reportDays, page: txPage, limit: 20 }),
+        vipManagementApi.reportFull(reportDays),
+        vipManagementApi.reconciliation(),
+        vipManagementApi.demoTransactions(),
+      ]);
+      setPlans(p.items || []);
+      setSubscriptions(sub.items || []);
+      setSubTotal(Number(sub.total ?? 0));
+      setTx(t.items || []);
+      setTxTotal(Number(t.total ?? t.items?.length ?? 0));
+      setDemoTx(d.items || []);
+      setReport(r);
+      setStale(q.items || []);
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [status, search, txPage, reportDays, subStatus, subSearch, subPage]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const run = async (action: () => Promise<any>, success: string) => {
+    setError('');
+    setMsg('');
+    try {
+      await action();
+      setMsg(success);
+      await reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const edit = (p: any) => {
+    setEditing(p.id);
+    setEditName(p.name);
+    setEditDays(p.duration_days);
+    setEditPrice(Number(p.price_vnd));
+    setEditDesc(p.description || '');
+    setBenefits(JSON.stringify(p.benefits?.features || {}, null, 2));
+    setLimits(JSON.stringify(p.benefits?.limits || {}, null, 2));
+  };
+
+  const saveEdit = () =>
+    run(async () => {
+      await vipManagementApi.updatePlan(editing, {
+        name: editName,
+        durationDays: Number(editDays),
+        priceVnd: Number(editPrice),
+        description: editDesc,
+      });
+      await vipManagementApi.updatePlanBenefits(editing, JSON.parse(benefits), JSON.parse(limits));
+      setEditing('');
+    }, 'Đã lưu gói và quyền lợi.');
+
+  return (
+    <div className="qtv-sys-root space-y-6">
+      <div className="qtv-sys-card rounded-2xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="qtv-sys-text-primary font-bold text-base">Quản lý gói PRE, Subscriptions, Giao dịch &amp; Doanh thu</h3>
+            <p className="qtv-sys-text-muted text-xs mt-0.5">Dữ liệu thật từ PostgreSQL. Chưa kết nối cổng thanh toán thu tiền thật.</p>
+          </div>
+          <button
+            type="button"
+            className="qtv-sys-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-sm font-semibold cursor-pointer"
+            onClick={() => void reload()}
+          >
+            Tải lại dữ liệu
+          </button>
+        </div>
+
+        <div className="qtv-sys-alert-warning rounded-xl p-3 text-xs font-medium">
+          Cấp/thu hồi VIP thủ công, hoàn tiền thủ công và đối soát ghi dữ liệu đang bị khóa. Giao dịch mô phỏng không cộng vào doanh thu thật.
+        </div>
+
+        {error && <p role="alert" className="qtv-sys-alert-error rounded-xl p-3 text-sm font-medium">{error}</p>}
+        {msg && <p role="status" className="qtv-sys-alert-success rounded-xl p-3 text-sm font-medium">{msg}</p>}
+      </div>
+
+      {/* 1. VIP/PRE Plans */}
+      <section className="qtv-sys-card rounded-2xl p-5 space-y-4">
+        <h4 className="qtv-sys-text-primary font-bold text-sm">1. Danh mục gói PRE ({plans.length})</h4>
+        <div className="qtv-sys-card-alt rounded-xl p-3 space-y-2">
+          <div className="flex flex-wrap gap-2">
+            <input className="qtv-sys-input rounded-lg px-3 py-1.5 text-sm" placeholder="Tên gói" value={name} onChange={(e) => setName(e.target.value)} />
+            <input className="qtv-sys-input rounded-lg px-3 py-1.5 text-sm w-24" aria-label="Số ngày" type="number" value={days} onChange={(e) => setDays(Number(e.target.value))} />
+            <input className="qtv-sys-input rounded-lg px-3 py-1.5 text-sm w-36" aria-label="Giá VND" type="number" value={price} onChange={(e) => setPrice(Number(e.target.value))} />
+            <input className="qtv-sys-input rounded-lg px-3 py-1.5 text-sm flex-1 min-w-[160px]" placeholder="Mô tả" value={desc} onChange={(e) => setDesc(e.target.value)} />
+            <button
+              type="button"
+              className="qtv-sys-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-sm font-semibold cursor-pointer"
+              onClick={() =>
+                void run(
+                  () => vipManagementApi.createPlan({ name, durationDays: days, priceVnd: price, description: desc, benefits: {} }),
+                  'Đã tạo gói mới.'
+                )
+              }
+            >
+              Tạo gói
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          {plans.map((p) => (
+            <div key={p.id} className="qtv-sys-card-alt rounded-xl p-3.5 space-y-2">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <div>
+                  <strong className="qtv-sys-text-primary text-sm">{p.name}</strong>
+                  <p className="qtv-sys-text-muted text-xs">
+                    {p.duration_days} ngày · {money(p.price_vnd)} · {p.active ? 'Đang mở bán' : 'Đang tắt'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="qtv-sys-btn qtv-sys-card rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                    onClick={async () => {
+                      try {
+                        const h = await vipManagementApi.planHistory(p.id);
+                        setPlanHistoryModal(h);
+                      } catch (e) {
+                        setError(e instanceof Error ? e.message : String(e));
+                      }
+                    }}
+                  >
+                    Lịch sử gói
+                  </button>
+                  <button type="button" className="qtv-sys-btn qtv-sys-card rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer" onClick={() => edit(p)}>
+                    Sửa gói
+                  </button>
+                  <button
+                    type="button"
+                    className="qtv-sys-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                    onClick={() => void run(() => vipManagementApi.updatePlan(p.id, { active: !p.active }), p.active ? 'Đã tắt bán.' : 'Đã bật bán.')}
+                  >
+                    {p.active ? 'Tắt' : 'Bật'}
+                  </button>
+                </div>
+              </div>
+              {editing === p.id && (
+                <div className="space-y-2 border-t border-[var(--sys-border)] pt-2">
+                  <div className="flex flex-wrap gap-2">
+                    <input className="qtv-sys-input rounded-lg px-2.5 py-1.5 text-xs" value={editName} onChange={(e) => setEditName(e.target.value)} aria-label="Sửa tên" />
+                    <input className="qtv-sys-input rounded-lg px-2.5 py-1.5 text-xs w-24" type="number" value={editDays} onChange={(e) => setEditDays(Number(e.target.value))} aria-label="Sửa ngày" />
+                    <input className="qtv-sys-input rounded-lg px-2.5 py-1.5 text-xs w-32" type="number" value={editPrice} onChange={(e) => setEditPrice(Number(e.target.value))} aria-label="Sửa giá" />
+                    <input className="qtv-sys-input rounded-lg px-2.5 py-1.5 text-xs flex-1" value={editDesc} onChange={(e) => setEditDesc(e.target.value)} aria-label="Sửa mô tả" />
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <label className="text-xs qtv-sys-text-secondary">
+                      Quyền lợi JSON
+                      <textarea rows={3} className="qtv-sys-input rounded-lg p-2 block w-64 mt-1" value={benefits} onChange={(e) => setBenefits(e.target.value)} />
+                    </label>
+                    <label className="text-xs qtv-sys-text-secondary">
+                      Hạn mức JSON
+                      <textarea rows={3} className="qtv-sys-input rounded-lg p-2 block w-64 mt-1" value={limits} onChange={(e) => setLimits(e.target.value)} />
+                    </label>
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" className="qtv-sys-btn rounded-lg bg-indigo-600 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer" onClick={() => void saveEdit()}>
+                      Lưu
+                    </button>
+                    <button type="button" className="qtv-sys-btn qtv-sys-card rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer" onClick={() => setEditing('')}>
+                      Hủy
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 2. Subscriptions (`dang_ky_pre` — Read-only) */}
+      <section className="qtv-sys-card rounded-2xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="qtv-sys-text-primary font-bold text-sm">2. Danh sách Subscriptions PRE ({subTotal})</h4>
+          <div className="flex flex-wrap gap-2">
+            <input
+              aria-label="Tìm subscription"
+              placeholder="Tìm email, tên, mã đăng ký..."
+              value={subSearch}
+              onChange={(e) => {
+                setSubSearch(e.target.value);
+                setSubPage(1);
+              }}
+              className="qtv-sys-input rounded-lg px-3 py-1.5 text-xs min-h-[34px]"
+            />
+            <select
+              aria-label="Lọc trạng thái subscription"
+              value={subStatus}
+              onChange={(e) => {
+                setSubStatus(e.target.value);
+                setSubPage(1);
+              }}
+              className="qtv-sys-input rounded-lg px-3 py-1.5 text-xs min-h-[34px]"
+            >
+              <option value="">Mọi trạng thái</option>
+              <option value="active">Active</option>
+              <option value="expired">Expired</option>
+              <option value="revoked">Revoked</option>
+              <option value="refunded">Refunded</option>
+            </select>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="qtv-sys-table-head">
+              <tr>
+                <th className="p-2 font-bold">Mã đăng ký</th>
+                <th className="p-2 font-bold">Tài khoản</th>
+                <th className="p-2 font-bold">Gói</th>
+                <th className="p-2 font-bold">Hết hạn</th>
+                <th className="p-2 font-bold">Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody>
+              {subscriptions.map((s) => (
+                <tr key={s.ma_dang_ky} className="qtv-sys-table-row">
+                  <td className="p-2 font-semibold qtv-sys-text-primary">{s.ma_dang_ky}</td>
+                  <td className="p-2 qtv-sys-text-secondary break-all">{s.email || s.full_name}</td>
+                  <td className="p-2 qtv-sys-text-secondary">{s.plan_name || s.ma_goi}</td>
+                  <td className="p-2 whitespace-nowrap qtv-sys-text-secondary">{formatDt(s.ngay_het_han)}</td>
+                  <td className="p-2">
+                    <span className="qtv-sys-badge-info rounded-full px-2 py-0.5 text-[11px] font-semibold">{s.status}</span>
+                  </td>
+                </tr>
+              ))}
+              {subscriptions.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="p-3 text-center qtv-sys-text-muted">
+                    Chưa có bản ghi đăng ký PRE phù hợp.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {subTotal > 15 && (
+          <div className="flex justify-end gap-2 text-xs">
+            <button type="button" disabled={subPage <= 1} onClick={() => setSubPage((p) => p - 1)} className="qtv-sys-btn qtv-sys-card-alt rounded px-2.5 py-1 font-semibold disabled:opacity-40 cursor-pointer">
+              Trước
+            </button>
+            <span className="qtv-sys-text-primary font-semibold">Trang {subPage}</span>
+            <button type="button" disabled={subPage * 15 >= subTotal} onClick={() => setSubPage((p) => p + 1)} className="qtv-sys-btn qtv-sys-card-alt rounded px-2.5 py-1 font-semibold disabled:opacity-40 cursor-pointer">
+              Sau
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* 3. Transactions & Reconciliation */}
+      <section className="qtv-sys-card rounded-2xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="qtv-sys-text-primary font-bold text-sm">3. Giao dịch thật &amp; Đối soát ({txTotal})</h4>
+          <div className="flex flex-wrap gap-2">
+            <select className="qtv-sys-input rounded-lg px-2.5 py-1.5 text-xs" value={status} onChange={(e) => { setStatus(e.target.value); setTxPage(1); }}>
+              <option value="">Mọi trạng thái</option>
+              {['pending', 'paid', 'failed', 'cancelled', 'refunded'].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+            <input className="qtv-sys-input rounded-lg px-2.5 py-1.5 text-xs" value={search} onChange={(e) => { setSearch(e.target.value); setTxPage(1); }} placeholder="Lọc email / mã GD" />
+          </div>
+        </div>
+        <p className="qtv-sys-alert-warning rounded-lg p-2.5 text-xs font-medium">
+          Có {stale.length} giao dịch pending quá 15 phút cần đối soát thủ công với nhà cung cấp.
+        </p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="qtv-sys-table-head">
+              <tr>
+                <th className="p-2 font-bold">Thời gian</th>
+                <th className="p-2 font-bold">Email / Gói</th>
+                <th className="p-2 font-bold">Trạng thái</th>
+                <th className="p-2 font-bold text-right">Số tiền</th>
+                <th className="p-2 font-bold text-right">Chi tiết</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tx.map((t) => (
+                <tr key={t.id} className="qtv-sys-table-row">
+                  <td className="p-2 whitespace-nowrap qtv-sys-text-secondary">{formatDt(t.created_at)}</td>
+                  <td className="p-2">
+                    <div className="qtv-sys-text-primary font-semibold break-all">{t.email}</div>
+                    <div className="qtv-sys-text-muted">{t.plan_name}</div>
+                  </td>
+                  <td className="p-2">
+                    <span className="qtv-sys-badge-neutral rounded-full px-2 py-0.5 text-[11px] font-semibold">{t.status}</span>
+                  </td>
+                  <td className="p-2 text-right font-semibold qtv-sys-text-primary">{money(t.amount_vnd)}</td>
+                  <td className="p-2 text-right">
+                    <button
+                      type="button"
+                      className="qtv-sys-btn qtv-sys-card-alt rounded px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                      onClick={async () => {
+                        try {
+                          const d = await vipManagementApi.transactionDetail(t.id);
+                          setTxDetailModal(d.item);
+                        } catch (e) {
+                          setError(e instanceof Error ? e.message : String(e));
+                        }
+                      }}
+                    >
+                      Xem
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {tx.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="p-3 text-center qtv-sys-text-muted">
+                    Chưa có giao dịch thật trong khoảng thời gian đã chọn.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {txTotal > 20 && (
+          <div className="flex justify-end gap-2 text-xs">
+            <button type="button" disabled={txPage <= 1} onClick={() => setTxPage((p) => p - 1)} className="qtv-sys-btn qtv-sys-card-alt rounded px-2.5 py-1 font-semibold disabled:opacity-40 cursor-pointer">
+              Trước
+            </button>
+            <span className="qtv-sys-text-primary font-semibold">Trang {txPage}</span>
+            <button type="button" disabled={txPage * 20 >= txTotal} onClick={() => setTxPage((p) => p + 1)} className="qtv-sys-btn qtv-sys-card-alt rounded px-2.5 py-1 font-semibold disabled:opacity-40 cursor-pointer">
+              Sau
+            </button>
+          </div>
+        )}
+
+        <div className="border-t border-[var(--sys-border)] pt-3 space-y-2">
+          <h5 className="qtv-sys-text-secondary font-bold text-xs">Giao dịch mô phỏng Học sinh ({demoTx.length}) — tách riêng, không tính doanh thu</h5>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="qtv-sys-table-head">
+                <tr>
+                  <th className="p-2 font-bold">Thời gian</th>
+                  <th className="p-2 font-bold">Học sinh / Mã</th>
+                  <th className="p-2 font-bold">Trạng thái</th>
+                  <th className="p-2 font-bold text-right">Số tiền mô phỏng</th>
+                </tr>
+              </thead>
+              <tbody>
+                {demoTx.map((t) => (
+                  <tr key={t.id} className="qtv-sys-table-row">
+                    <td className="p-2 whitespace-nowrap qtv-sys-text-secondary">{formatDt(t.created_at)}</td>
+                    <td className="p-2 qtv-sys-text-secondary break-all">{t.email} · {t.client_reference}</td>
+                    <td className="p-2 qtv-sys-text-secondary">{t.status === 'simulated' ? 'Mô phỏng hoàn tất' : t.status}</td>
+                    <td className="p-2 text-right qtv-sys-text-primary">{money(t.amount_vnd)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Revenue Reports */}
+      <section className="qtv-sys-card rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="qtv-sys-text-primary font-bold text-sm">4. Báo cáo doanh thu &amp; chuyển đổi PRE</h4>
+          <select
+            aria-label="Khoảng ngày báo cáo"
+            value={reportDays}
+            onChange={(e) => setReportDays(Number(e.target.value))}
+            className="qtv-sys-input rounded-lg px-3 py-1.5 text-xs"
+          >
+            <option value={7}>7 ngày</option>
+            <option value={30}>30 ngày</option>
+            <option value={90}>90 ngày</option>
+            <option value={365}>365 ngày</option>
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="qtv-sys-card-alt rounded-xl p-3 border-l-4 border-l-emerald-500">
+            <p className="qtv-sys-text-muted text-xs font-semibold">Doanh thu thực thu (Paid)</p>
+            <strong className="qtv-sys-text-primary text-lg font-bold block">{money(report?.summary?.paid_vnd ?? 0)}</strong>
+            <span className="qtv-sys-text-muted text-[11px]">{report?.summary?.paid_count ?? 0} giao dịch</span>
+          </div>
+          <div className="qtv-sys-card-alt rounded-xl p-3 border-l-4 border-l-amber-500">
+            <p className="qtv-sys-text-muted text-xs font-semibold">Đang chờ (Pending)</p>
+            <strong className="qtv-sys-text-primary text-lg font-bold block">{money(report?.summary?.pending_vnd ?? 0)}</strong>
+            <span className="qtv-sys-text-muted text-[11px]">{report?.summary?.pending_count ?? 0} giao dịch</span>
+          </div>
+          <div className="qtv-sys-card-alt rounded-xl p-3 border-l-4 border-l-rose-500">
+            <p className="qtv-sys-text-muted text-xs font-semibold">Thất bại / Hủy / Hoàn</p>
+            <strong className="qtv-sys-text-primary text-lg font-bold block">
+              {(report?.summary?.failed_count ?? 0) + (report?.summary?.cancelled_count ?? 0) + (report?.summary?.refunded_count ?? 0)}
+            </strong>
+            <span className="qtv-sys-text-muted text-[11px]">Hoàn tiền: {money(report?.summary?.refunded_vnd ?? 0)}</span>
+          </div>
+          <div className="qtv-sys-card-alt rounded-xl p-3 border-l-4 border-l-indigo-500">
+            <p className="qtv-sys-text-muted text-xs font-semibold">Chuyển đổi PRE</p>
+            <strong className="qtv-sys-text-primary text-lg font-bold block">{report?.conversion?.conversion_pct ?? 0}%</strong>
+            <span className="qtv-sys-text-muted text-[11px]">
+              {report?.conversion?.active_pre ?? 0}/{report?.conversion?.total_students ?? 0} học sinh
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div className="qtv-sys-card-alt rounded-xl p-3 space-y-1">
+            <strong className="qtv-sys-text-primary block mb-1">Doanh thu theo ngày (Asia/Ho_Chi_Minh)</strong>
+            {(report?.daily || []).map((r: any) => (
+              <p key={r.period} className="qtv-sys-text-secondary">
+                {r.period}: <strong className="qtv-sys-text-primary">{money(r.revenue_vnd)}</strong> ({r.transactions} GD)
+              </p>
+            ))}
+            {(!report?.daily || report.daily.length === 0) && <p className="qtv-sys-text-muted">Chưa có giao dịch paid.</p>}
+          </div>
+          <div className="qtv-sys-card-alt rounded-xl p-3 space-y-1">
+            <strong className="qtv-sys-text-primary block mb-1">Doanh thu theo tháng (Asia/Ho_Chi_Minh)</strong>
+            {(report?.monthly || []).map((r: any) => (
+              <p key={r.period} className="qtv-sys-text-secondary">
+                {r.period}: <strong className="qtv-sys-text-primary">{money(r.revenue_vnd)}</strong> ({r.transactions} GD)
+              </p>
+            ))}
+            {(!report?.monthly || report.monthly.length === 0) && <p className="qtv-sys-text-muted">Chưa có giao dịch paid.</p>}
+          </div>
+        </div>
+        <p className="qtv-sys-text-muted text-xs">{report?.note}</p>
+      </section>
+
+      {/* Plan History Modal */}
+      {planHistoryModal && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="qtv-sys-card rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-5 space-y-3">
+            <div className="flex justify-between items-center border-b border-[var(--sys-border)] pb-2">
+              <h5 className="qtv-sys-text-primary font-bold text-sm">Lịch sử thay đổi gói: {planHistoryModal.plan?.name}</h5>
+              <button type="button" onClick={() => setPlanHistoryModal(null)} className="qtv-sys-btn qtv-sys-card-alt rounded px-2 py-1 text-xs font-bold cursor-pointer">
+                ✕
+              </button>
+            </div>
+            <div className="space-y-2 text-xs">
+              {planHistoryModal.items.map((h: any) => (
+                <div key={h.id} className="qtv-sys-card-alt rounded-lg p-2.5 space-y-1">
+                  <div className="flex justify-between">
+                    <strong className="qtv-sys-text-primary">{h.action}</strong>
+                    <span className="qtv-sys-text-muted">{formatDt(h.created_at)}</span>
+                  </div>
+                  <div className="qtv-sys-text-secondary">Actor: {h.actor_email || h.actor_id}</div>
+                </div>
+              ))}
+              {planHistoryModal.items.length === 0 && <p className="qtv-sys-text-muted">Chưa có lịch sử thay đổi trong Audit Log.</p>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Transaction Detail Modal */}
+      {txDetailModal && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="qtv-sys-card rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-5 space-y-3">
+            <div className="flex justify-between items-center border-b border-[var(--sys-border)] pb-2">
+              <h5 className="qtv-sys-text-primary font-bold text-sm">Chi tiết giao dịch {txDetailModal.ma_giao_dich}</h5>
+              <button type="button" onClick={() => setTxDetailModal(null)} className="qtv-sys-btn qtv-sys-card-alt rounded px-2 py-1 text-xs font-bold cursor-pointer">
+                ✕
+              </button>
+            </div>
+            <div className="qtv-sys-card-alt rounded-xl p-3 text-xs space-y-1.5">
+              <div><span className="qtv-sys-text-muted font-semibold">ID: </span><span className="qtv-sys-text-primary break-all">{txDetailModal.id}</span></div>
+              <div><span className="qtv-sys-text-muted font-semibold">Tài khoản: </span><span className="qtv-sys-text-primary">{txDetailModal.email || txDetailModal.full_name}</span></div>
+              <div><span className="qtv-sys-text-muted font-semibold">Gói: </span><span className="qtv-sys-text-primary">{txDetailModal.plan_name || txDetailModal.ma_goi}</span></div>
+              <div><span className="qtv-sys-text-muted font-semibold">Số tiền: </span><span className="qtv-sys-text-primary font-bold">{money(txDetailModal.amount_vnd)}</span></div>
+              <div><span className="qtv-sys-text-muted font-semibold">Trạng thái: </span><span className="qtv-sys-text-primary font-semibold">{txDetailModal.status}</span></div>
+              <div><span className="qtv-sys-text-muted font-semibold">Nhà cung cấp / Ref: </span><span className="qtv-sys-text-secondary">{txDetailModal.provider} / {txDetailModal.provider_transaction_id || '—'}</span></div>
+              <div><span className="qtv-sys-text-muted font-semibold">Thanh toán lúc: </span><span className="qtv-sys-text-secondary">{formatDt(txDetailModal.paid_at)}</span></div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

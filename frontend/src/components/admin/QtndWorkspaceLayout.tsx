@@ -217,11 +217,7 @@ export const QtndWorkspaceLayout: React.FC<QtndWorkspaceLayoutProps> = ({
   };
 
   return (
-    <div
-      className={`qtnd-shell relative cosmic-grid flex min-h-screen w-full overflow-x-hidden ${
-        isHomeDashboard ? 'lg:h-screen lg:max-h-screen lg:overflow-hidden' : ''
-      }`}
-    >
+    <div className="qtnd-shell relative cosmic-grid flex min-h-screen w-full overflow-x-hidden lg:h-screen lg:max-h-screen lg:overflow-hidden">
       {/* 0. Lớp hình nền cố định đồng bộ Ngày & Đêm giống trang học sinh */}
       <div className="astr-theme-wallpaper" aria-hidden="true" />
 
@@ -341,11 +337,7 @@ export const QtndWorkspaceLayout: React.FC<QtndWorkspaceLayoutProps> = ({
       </aside>
 
       {/* Main Content Area */}
-      <div
-        className={`relative z-10 flex-1 flex flex-col min-w-0 ${
-          isHomeDashboard ? 'lg:h-screen lg:overflow-hidden' : ''
-        }`}
-      >
+      <div className="relative z-10 flex-1 flex flex-col min-w-0 lg:h-screen lg:overflow-hidden">
         {/* Top Workspace Header */}
         <header className="qtnd-topbar sticky top-0 z-20 h-14 shrink-0 px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -552,9 +544,9 @@ export const QtndWorkspaceLayout: React.FC<QtndWorkspaceLayoutProps> = ({
 
         {/* Main Workspace Canvas */}
         <main
-          className={`qtnd-workspace flex-1 w-full max-w-[1560px] mx-auto px-4 sm:px-6 lg:px-8 min-w-0 ${
+          className={`qtnd-workspace flex-1 w-full max-w-[1560px] mx-auto px-4 sm:px-6 lg:px-8 min-w-0 lg:min-h-0 lg:overflow-y-auto ${
             isHomeDashboard
-              ? 'py-3 lg:py-3.5 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden'
+              ? 'py-3 lg:py-3.5 lg:flex lg:flex-col'
               : 'py-6'
           }`}
         >

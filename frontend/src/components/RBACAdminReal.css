@@ -1,0 +1,120 @@
+/* Scoped styles for QTV RBAC module only — WCAG 2.2 AA contrast in both Light (day) and Dark (night) modes */
+
+.qtv-rbac-root {
+  --rbac-surface: #0f172a;
+  --rbac-surface-alt: #1e293b;
+  --rbac-surface-hover: #26354d;
+  --rbac-border: #475569;
+  --rbac-input-bg: #0b1120;
+  --rbac-input-border: #64748b;
+  --rbac-text-primary: #f8fafc;
+  --rbac-text-secondary: #e2e8f0;
+  --rbac-text-muted: #cbd5e1;
+  --rbac-placeholder: #94a3b8;
+  --rbac-focus: #818cf8;
+  --rbac-selected-bg: #1e1b4b;
+  --rbac-selected-border: #818cf8;
+  --rbac-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--rbac-text-primary);
+}
+
+html[data-theme="day"] .qtv-rbac-root {
+  --rbac-surface: #ffffff;
+  --rbac-surface-alt: #f8fafc;
+  --rbac-surface-hover: #f1f5f9;
+  --rbac-border: #cbd5e1;
+  --rbac-input-bg: #ffffff;
+  --rbac-input-border: #64748b;
+  --rbac-text-primary: #0f172a;
+  --rbac-text-secondary: #334155;
+  --rbac-text-muted: #475569;
+  --rbac-placeholder: #475569;
+  --rbac-focus: #4338ca;
+  --rbac-selected-bg: #eef2ff;
+  --rbac-selected-border: #4338ca;
+  --rbac-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+.qtv-rbac-card {
+  background-color: var(--rbac-surface);
+  border: 1px solid var(--rbac-border);
+  box-shadow: var(--rbac-shadow);
+  color: var(--rbac-text-primary);
+}
+
+.qtv-rbac-card-alt {
+  background-color: var(--rbac-surface-alt);
+  border: 1px solid var(--rbac-border);
+  color: var(--rbac-text-primary);
+}
+
+.qtv-rbac-input {
+  background-color: var(--rbac-input-bg);
+  border: 1px solid var(--rbac-input-border);
+  color: var(--rbac-text-primary);
+}
+
+.qtv-rbac-input::placeholder {
+  color: var(--rbac-placeholder);
+  opacity: 1;
+}
+
+.qtv-rbac-input:focus-visible,
+.qtv-rbac-btn:focus-visible,
+.qtv-rbac-checkbox:focus-visible {
+  outline: 2px solid var(--rbac-focus);
+  outline-offset: 2px;
+}
+
+.qtv-rbac-role-chip {
+  background-color: var(--rbac-surface-alt);
+  border: 1px solid var(--rbac-border);
+  color: var(--rbac-text-primary);
+}
+
+.qtv-rbac-role-chip-selected {
+  background-color: var(--rbac-selected-bg);
+  border: 2px solid var(--rbac-selected-border);
+  color: var(--rbac-text-primary);
+}
+
+.qtv-rbac-checkbox {
+  width: 18px;
+  height: 18px;
+  accent-color: #4f46e5;
+  cursor: pointer;
+}
+
+.qtv-rbac-text-primary { color: var(--rbac-text-primary); }
+.qtv-rbac-text-secondary { color: var(--rbac-text-secondary); }
+.qtv-rbac-text-muted { color: var(--rbac-text-muted); }
+
+.qtv-rbac-badge-system { background-color: #78350f; color: #fde68a; border: 1px solid #fbbf24; }
+.qtv-rbac-badge-custom { background-color: #1e3a8a; color: #dbeafe; border: 1px solid #60a5fa; }
+.qtv-rbac-badge-perm { background-color: #064e3b; color: #d1fae5; border: 1px solid #10b981; }
+
+html[data-theme="day"] .qtv-rbac-badge-system { background-color: #fef3c7; color: #78350f; border-color: #d97706; }
+html[data-theme="day"] .qtv-rbac-badge-custom { background-color: #dbeafe; color: #1e3a8a; border-color: #2563eb; }
+html[data-theme="day"] .qtv-rbac-badge-perm { background-color: #dcfce7; color: #14532d; border-color: #16a34a; }
+
+.qtv-rbac-alert-error { background-color: #7f1d1d; color: #fef2f2; border: 1px solid #f87171; }
+.qtv-rbac-alert-success { background-color: #064e3b; color: #ecfdf5; border: 1px solid #34d399; }
+.qtv-rbac-alert-info { background-color: #1e3a8a; color: #eff6ff; border: 1px solid #60a5fa; }
+
+html[data-theme="day"] .qtv-rbac-alert-error { background-color: #fef2f2; color: #7f1d1d; border-color: #dc2626; }
+html[data-theme="day"] .qtv-rbac-alert-success { background-color: #ecfdf5; color: #064e3b; border-color: #059669; }
+html[data-theme="day"] .qtv-rbac-alert-info { background-color: #eff6ff; color: #1e3a8a; border-color: #2563eb; }
+
+/* WCAG AA (>= 4.5:1) solid action buttons */
+html[data-theme="day"] .qtv-rbac-root button.bg-indigo-600,
+html:not([data-theme="day"]) .qtv-rbac-root button.bg-indigo-600 { background-color: #3730a3 !important; color: #ffffff !important; }
+html[data-theme="day"] .qtv-rbac-root button.bg-indigo-600:hover,
+html:not([data-theme="day"]) .qtv-rbac-root button.bg-indigo-600:hover { background-color: #312e81 !important; }
+html[data-theme="day"] .qtv-rbac-root button.bg-emerald-700,
+html:not([data-theme="day"]) .qtv-rbac-root button.bg-emerald-700 { background-color: #065f46 !important; color: #ffffff !important; }
+html[data-theme="day"] .qtv-rbac-root button.bg-emerald-700:hover,
+html:not([data-theme="day"]) .qtv-rbac-root button.bg-emerald-700:hover { background-color: #064e3b !important; }
+html[data-theme="day"] .qtv-rbac-root button.bg-rose-700,
+html:not([data-theme="day"]) .qtv-rbac-root button.bg-rose-700 { background-color: #9f1239 !important; color: #ffffff !important; }
+html[data-theme="day"] .qtv-rbac-root button.bg-rose-700:hover,
+html:not([data-theme="day"]) .qtv-rbac-root button.bg-rose-700:hover { background-color: #881337 !important; }

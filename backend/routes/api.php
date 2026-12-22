@@ -119,13 +119,16 @@ Route::prefix('admin')->middleware('auth:scholyx')->group(static function (): vo
                 Route::post('/plans', [BillingApiController::class, 'createPlan']);
                 Route::patch('/plans/{id}', [BillingApiController::class, 'updatePlan']);
                 Route::put('/plans/{id}/benefits', [BillingApiController::class, 'updatePlanBenefits']);
+                Route::get('/plans/{id}/history', [BillingApiController::class, 'planHistory']);
+                Route::get('/subscriptions', [BillingApiController::class, 'subscriptions']);
             });
 
             Route::middleware('scholyx.permission:vip.transactions')->group(static function (): void {
                 Route::get('/transactions', [BillingApiController::class, 'transactions']);
                 Route::get('/transactions-detailed', [BillingApiController::class, 'transactionsDetailed']);
+                Route::get('/transactions/{id}', [BillingApiController::class, 'transactionDetail']);
                 Route::get('/reconciliation', [BillingApiController::class, 'reconciliation']);
-                Route::post('/transactions/reconcile', [BillingApiController::class, 'reconciliation']);
+                Route::post('/transactions/reconcile', [BillingApiController::class, 'reconcileAction']);
                 Route::get('/report', [BillingApiController::class, 'report']);
                 Route::get('/report-full', [BillingApiController::class, 'reporting']);
                 Route::get('/reports', [BillingApiController::class, 'reporting']);

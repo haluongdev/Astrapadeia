@@ -32,9 +32,6 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
       {/* Case A: Guest needs to Login or Register */}
       {accessResult.reason === 'not_logged_in' && (
         <>
-          <div className="w-16 h-16 rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center mx-auto">
-            <LogIn className="w-8 h-8" />
-          </div>
           <div className="text-xs uppercase font-bold text-cyan-400 tracking-wider">
             Yêu Cầu Xác Thực • Khách Tham Quan
           </div>
@@ -79,9 +76,6 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
       {/* Case B: VIP Required */}
       {accessResult.reason === 'vip_required' && (
         <>
-          <div className="w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center justify-center mx-auto">
-            <Crown className="w-8 h-8" />
-          </div>
           <div className="text-xs uppercase font-bold text-amber-400 tracking-wider">
             Đặc Quyền Hội Viên • Yêu Cầu Gói VIP Pass
           </div>
@@ -118,9 +112,6 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
       {/* Case C: Role Restricted (RBAC 403) */}
       {accessResult.reason === 'role_restricted' && (
         <>
-          <div className="w-16 h-16 rounded-2xl bg-rose-500/20 text-rose-400 border border-rose-500/40 flex items-center justify-center mx-auto">
-            <ShieldCheck className="w-8 h-8" />
-          </div>
           <div className="text-xs uppercase font-bold text-rose-400 tracking-wider">
             Phân Quyền RBAC • Giới Hạn Quyền Truy Cập (HTTP 403)
           </div>

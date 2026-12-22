@@ -69,7 +69,7 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-rose-400">
             <ShieldCheck className="w-4 h-4" />
-            <span>Quản Trị Hệ Thống (SYS / ADM / ROLE / PERM)</span>
+            <span>Quản Trị Hệ Thống</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             Trung Tâm Kiểm Soát & Bảo Mật Toàn Hệ Thống

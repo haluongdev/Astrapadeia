@@ -18,9 +18,17 @@ final class RbacRepository
     }
 
     /**
-     * @return array{roles: array<int, array<string, mixed>>, permissions: array<int, array<string, mixed>>, assignments: array<int, array<string, mixed>>}
+     * @return array{
+     *   roles: array<int, array<string, mixed>>,
+     *   permissions: array<int, array<string, mixed>>,
+     *   assignments: array<int, array<string, mixed>>,
+     *   assignmentsTotal: int,
+     *   assignmentsPage: int,
+     *   assignmentsLimit: int,
+     *   summary: array<string, int>
+     * }
      */
-    public function overview(): array
+    public function overview(string $q = '', string $roleFilter = '', int $page = 1, int $limit = 100): array
     {
         $roles = $this->pdo->query(
             "SELECT r.id, r.description, r.is_system, count(DISTINCT ar.account_id)::int AS account_count,
@@ -31,8 +39,15 @@ final class RbacRepository
              GROUP BY r.id ORDER BY r.is_system DESC, r.id"
         )->fetchAll(PDO::FETCH_ASSOC);
 
+        $systemRoles = 0;
+        $customRoles = 0;
         foreach ($roles as &$r) {
             $r['is_system'] = (bool)$r['is_system'];
+            if ($r['is_system']) {
+                $systemRoles++;
+            } else {
+                $customRoles++;
+            }
             $r['account_count'] = (int)$r['account_count'];
             $r['permissions'] = DatabaseConnection::parsePgTextArray($r['permissions'] ?? []);
         }
@@ -42,16 +57,50 @@ final class RbacRepository
             'SELECT id, description, module, action FROM permissions ORDER BY module, id'
         )->fetchAll(PDO::FETCH_ASSOC);
 
-        $assignments = $this->pdo->query(
-            'SELECT ar.role_id, ar.account_id, a.email, a.full_name, a.status
-             FROM account_roles ar JOIN accounts a ON a.id = ar.account_id
-             ORDER BY a.created_at DESC LIMIT 100'
-        )->fetchAll(PDO::FETCH_ASSOC);
+        $offset = ($page - 1) * $limit;
+        $assignStmt = $this->pdo->prepare(
+            "SELECT ar.role_id, ar.account_id, a.email, a.full_name, a.status,
+                    COUNT(*) OVER()::int AS total
+             FROM account_roles ar
+             JOIN accounts a ON a.id = ar.account_id
+             WHERE (CAST(? AS text) = '' OR COALESCE(a.email, '') ILIKE '%' || ? || '%' OR a.full_name ILIKE '%' || ? || '%' OR CAST(a.id AS text) ILIKE '%' || ? || '%')
+               AND (CAST(? AS text) = '' OR ar.role_id = ?)
+             ORDER BY a.created_at DESC, ar.role_id ASC
+             LIMIT ? OFFSET ?"
+        );
+        $assignStmt->bindValue(1, $q);
+        $assignStmt->bindValue(2, $q);
+        $assignStmt->bindValue(3, $q);
+        $assignStmt->bindValue(4, $q);
+        $assignStmt->bindValue(5, $roleFilter);
+        $assignStmt->bindValue(6, $roleFilter);
+        $assignStmt->bindValue(7, $limit, PDO::PARAM_INT);
+        $assignStmt->bindValue(8, $offset, PDO::PARAM_INT);
+        $assignStmt->execute();
+
+        $assignRows = $assignStmt->fetchAll(PDO::FETCH_ASSOC);
+        $assignmentsTotal = isset($assignRows[0]['total']) ? (int)$assignRows[0]['total'] : 0;
+        $assignments = array_map(static function (array $row): array {
+            unset($row['total']);
+            return $row;
+        }, $assignRows);
+
+        $totalDistinctAccounts = (int)$this->pdo->query('SELECT count(DISTINCT account_id)::int FROM account_roles')->fetchColumn();
 
         return [
             'roles' => $roles,
             'permissions' => $permissions,
             'assignments' => $assignments,
+            'assignmentsTotal' => $assignmentsTotal,
+            'assignmentsPage' => $page,
+            'assignmentsLimit' => $limit,
+            'summary' => [
+                'totalRoles' => count($roles),
+                'systemRoles' => $systemRoles,
+                'customRoles' => $customRoles,
+                'totalPermissions' => count($permissions),
+                'assignedAccounts' => $totalDistinctAccounts,
+            ],
         ];
     }
 
@@ -98,6 +147,13 @@ final class RbacRepository
     public function roleExists(string $id): bool
     {
         $stmt = $this->pdo->prepare('SELECT 1 FROM roles WHERE id = :id');
+        $stmt->execute([':id' => $id]);
+        return (bool)$stmt->fetchColumn();
+    }
+
+    public function accountExists(string $id): bool
+    {
+        $stmt = $this->pdo->prepare('SELECT 1 FROM accounts WHERE id = :id');
         $stmt->execute([':id' => $id]);
         return (bool)$stmt->fetchColumn();
     }

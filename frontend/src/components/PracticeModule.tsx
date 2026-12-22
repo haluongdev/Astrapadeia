@@ -869,7 +869,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
             <PenTool className="w-4 h-4" />
-            <span>Phòng Luyện Tập Theo Chủ Đề (PRAC)</span>
+            <span>Phòng Luyện Tập Theo Chủ Đề</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
             {activePracticeMeta?.ten_bai || 'Luyện Tập Bám Sát Dạng Đề & Mức Độ Tư Duy'}

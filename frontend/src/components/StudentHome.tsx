@@ -26,9 +26,11 @@ import {
   ChevronRight,
   UserCheck,
   GraduationCap,
-  PenTool
+  PenTool,
+  Crown
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { canAccessScreen } from '../routes/screenRegistry';
 import { CosmicCountdown } from './CosmicCountdown';
 import { TypingEffect } from './TypingEffect';
 import { FlashcardFlipBox } from './FlashcardFlipBox';
@@ -49,6 +51,8 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
 }) => {
   const {
     currentUser,
+    aiDailyUsage,
+    maxAIDailyUsage,
     completedLessonIds,
     lessons,
     subjects,
@@ -242,6 +246,112 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
       </section>
 
       {/* ========================================================= */}
+      {/* 1B. NHẬN DIỆN TRẢI NGHIỆM HỌC SINH FREE vs VIP             */}
+      {/* ========================================================= */}
+      {currentUser.role === 'student' && currentUser.vipTier !== 'vip' && (
+        <section
+          aria-label="Thông tin tài khoản Free và nâng cấp VIP"
+          className="rounded-2xl cosmic-card border border-amber-500/35 bg-gradient-to-r from-indigo-950/60 via-slate-900/80 to-amber-950/30 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+        >
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-700/80 text-slate-100 border border-slate-500/50">
+                Tài khoản FREE
+              </span>
+              <span className="text-xs text-slate-300 font-medium">
+                Hạn mức ngày: <strong className="text-white">30 câu luyện tập</strong> · AI Cosmos:{' '}
+                <strong className="text-cyan-300">{aiDailyUsage}/{maxAIDailyUsage} lượt</strong>
+              </span>
+            </div>
+            <h2 className="text-lg sm:text-xl font-bold text-white font-space">
+              Mở khóa toàn bộ đặc quyền Học tập & Ôn thi THPT cùng VIP
+            </h2>
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-200">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                Luyện tập &amp; thi thử không giới hạn
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                Trợ lý AI Cosmos không giới hạn lượt hỏi
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                Lộ trình tuần thích ứng cá nhân hóa
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenVIPModal}
+              className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-amber-500/20 transition cursor-pointer"
+            >
+              <Crown className="w-4 h-4 text-slate-950" />
+              <span>Nâng cấp VIP</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('vip-pricing')}
+              className="px-4 py-2.5 rounded-xl border border-amber-400/40 text-amber-200 hover:bg-amber-500/15 font-bold text-xs sm:text-sm transition cursor-pointer"
+            >
+              Xem quyền lợi &amp; Bảng giá
+            </button>
+          </div>
+        </section>
+      )}
+
+      {currentUser.role === 'student' && currentUser.vipTier === 'vip' && (
+        <section
+          aria-label="Trạng thái Học viên VIP"
+          className="rounded-2xl cosmic-card border border-amber-400/50 bg-gradient-to-r from-amber-950/45 via-slate-900/85 to-emerald-950/35 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+        >
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-amber-400 text-slate-950 shadow-sm">
+                <Crown className="w-3.5 h-3.5" />
+                HỌC VIÊN VIP ĐANG HOẠT ĐỘNG
+              </span>
+              {currentUser.vipExpiresAt && (
+                <span className="text-xs text-amber-200 font-medium">
+                  Hiệu lực đến: {new Date(currentUser.vipExpiresAt).toLocaleDateString('vi-VN')}
+                </span>
+              )}
+            </div>
+            <h2 className="text-lg sm:text-xl font-bold text-white font-space">
+              Đặc quyền VIP của bạn đã được kích hoạt đầy đủ
+            </h2>
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-emerald-200">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                Luyện tập &amp; Thi thử không giới hạn
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                AI Cosmos không giới hạn
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                Lộ trình tuần thích ứng VIP
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigateTo('vip-roadmap')}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition cursor-pointer"
+            >
+              <Calendar className="w-4 h-4" />
+              <span>Mở Lộ Trình Tuần VIP</span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================= */}
       {/* 2. ĐẾM NGƯỢC THI THIÊN HÀ WIDGET                          */}
       {/* ========================================================= */}
       <div className="box-lift">
@@ -267,7 +377,9 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {featureCards.map(card => {
+          {featureCards
+            .filter(card => isGuest || canAccessScreen(currentUser, card.id).allowed)
+            .map(card => {
             const Icon = card.icon;
             return (
               <div

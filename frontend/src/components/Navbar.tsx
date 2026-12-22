@@ -224,20 +224,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             params: { tab: "revenue" },
           },
         ],
-        more: [
-          {
-            id: "cms-lessons",
-            label: "Giám Sát Bài Giảng",
-            icon: BookOpen,
-            desc: "Theo dõi tiến độ xuất bản của đội ngũ QTND",
-          },
-          {
-            id: "overview-free",
-            label: "Thống Kê Học Sinh",
-            icon: LayoutDashboard,
-            desc: "Theo dõi lưu lượng và hạn mức hệ thống",
-          },
-        ],
+        more: [],
       };
     }
 
@@ -285,15 +272,9 @@ export const Navbar: React.FC<NavbarProps> = ({
           { id: "exam-catalog", label: "Thi Thử", icon: Award },
           { id: "vip-pricing", label: "Bảng Giá VIP", icon: Crown },
           { id: "auth-login", label: "Đăng Nhập", icon: User },
+          { id: "auth-register", label: "Đăng Ký", icon: Sparkles },
         ],
         more: [
-          {
-            id: "auth-register",
-            label: "Đăng Ký Tài Khoản Mới",
-            icon: Sparkles,
-            badge: "FREE",
-            desc: "Đăng ký tài khoản nhận ngay 30 câu/ngày",
-          },
           {
             id: "auth-forgot",
             label: "Khôi Phục Mật Khẩu",
@@ -327,30 +308,6 @@ export const Navbar: React.FC<NavbarProps> = ({
       ],
       more: [
         {
-          id: "practice-result",
-          label: "Sổ Câu Sai Tự Động",
-          icon: AlertOctagon,
-          badge:
-            unresolvedMistakesCount > 0
-              ? `${unresolvedMistakesCount}`
-              : undefined,
-          desc: "Tập hợp câu trả lời sai để rèn luyện củng cố",
-        },
-        {
-          id: "review-progress",
-          label: "Ôn Tập Tổng Hợp",
-          icon: Layers,
-          params: { tab: "review" },
-          desc: "Sổ tay công thức cốt lõi và mốc thời gian thi 2026",
-        },
-        {
-          id: "vip-roadmap",
-          label: "Lộ Trình Tuần VIP",
-          icon: Calendar,
-          badge: "VIP",
-          desc: "Kế hoạch học tập thích ứng cá nhân hóa",
-        },
-        {
           id: "overview-free",
           label: "Tổng Quan Gói FREE",
           icon: LayoutDashboard,
@@ -360,15 +317,43 @@ export const Navbar: React.FC<NavbarProps> = ({
           id: "vip-pricing",
           label: "Gói VIP & Thanh Toán",
           icon: Crown,
-          badge: "HOT",
           desc: "Bảng giá và thanh toán VietQR tự động",
         },
       ],
     };
   };
 
-  const { primary: primaryNavItems, more: moreNavItems } =
+  const { primary: rawPrimaryNavItems, more: rawMoreNavItems } =
     getRoleBasedNavItems();
+
+  const isMenuEntryAllowed = (screenId: ScreenId) => {
+    if (!canAccessScreen(currentUser, screenId).allowed) return false;
+    // Học sinh VIP không cần hiển thị mục "Tổng Quan Gói FREE"
+    if (
+      currentUser.role === "student" &&
+      currentUser.vipTier === "vip" &&
+      screenId === "overview-free"
+    ) {
+      return false;
+    }
+    return true;
+  };
+
+  const primaryNavItems = rawPrimaryNavItems.filter((item) =>
+    isMenuEntryAllowed(item.id),
+  );
+  const moreNavItems = rawMoreNavItems.filter((item) =>
+    isMenuEntryAllowed(item.id),
+  );
+  const visiblePracticeItems = practiceMenuItems.filter((entry) =>
+    canAccessScreen(currentUser, entry.screen).allowed,
+  );
+  const visibleExamItems = examMenuItems.filter((entry) =>
+    canAccessScreen(currentUser, entry.screen).allowed,
+  );
+  const visibleProgressItems = progressMenuItems.filter((entry) =>
+    canAccessScreen(currentUser, entry.screen).allowed,
+  );
 
   const defaultNotifications = [
     {
@@ -557,7 +542,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
                           Luyện Tập & Củng Cố
                         </div>
-                        {practiceMenuItems.map((entry) => (
+                        {visiblePracticeItems.map((entry) => (
                           <button
                             key={entry.label}
                             type="button"
@@ -613,7 +598,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
                           Phòng Thi Thử THPT
                         </div>
-                        {examMenuItems.map((entry) => (
+                        {visibleExamItems.map((entry) => (
                           <button
                             key={entry.label}
                             type="button"
@@ -675,7 +660,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
                           Tiến Độ & Ôn Tập Tổng Hợp
                         </div>
-                        {progressMenuItems.map((entry) => (
+                        {visibleProgressItems.map((entry) => (
                           <button
                             key={entry.label}
                             type="button"
@@ -717,7 +702,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             );
           })}
 
-          {/* Menu mở rộng (Dropdown for additional features) */}
+          {/* Menu mở rộng (chỉ hiển thị khi còn ít nhất 1 mục được phép) */}
+          {moreNavItems.length > 0 && (
           <div
             className="relative"
             onMouseEnter={() => setShowMoreMenu(true)}
@@ -785,6 +771,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
           </div>
+          )}
         </nav>
 
         {/* Right Section: Notification, Role Switcher, VIP Pill & User Menu */}
@@ -952,16 +939,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </button>
                 )}
 
-                <button
-                  onClick={() => {
-                    setShowUserMenu(false);
-                    navigateTo("profile-settings");
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
-                >
-                  <Settings className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>20 · Cài đặt & Quyền riêng tư</span>
-                </button>
+                {canAccessScreen(currentUser, "profile-settings").allowed && (
+                  <button
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      navigateTo("profile-settings");
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Cài đặt &amp; Quyền riêng tư</span>
+                  </button>
+                )}
 
                 <div className="border-t border-white/10 my-1 pt-1">
                   <button
@@ -1033,6 +1022,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             );
           })}
 
+          {moreNavItems.length > 0 && (
           <div className="pt-2 border-t border-white/5 mt-2 space-y-1">
             <div className="text-[10px] uppercase font-bold text-slate-500 px-3 py-1">
               Khám phá thêm
@@ -1061,6 +1051,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               );
             })}
           </div>
+          )}
         </div>
       )}
     </header>

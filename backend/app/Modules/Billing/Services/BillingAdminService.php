@@ -254,8 +254,63 @@ final class BillingAdminService
     }
 
     /**
+     * @return array{plan: array<string, mixed>, items: array<int, array<string, mixed>>}
+     */
+    public function planHistory(string $id): array
+    {
+        if (!ScholyxFormat::matches($id, ScholyxFormat::UUID)) {
+            throw new BadRequestException('ID gói không hợp lệ');
+        }
+        $repo = new BillingAdminRepository(DatabaseConnection::getInstance());
+        $plan = $repo->findPlanById($id);
+        if ($plan === null) {
+            throw new NotFoundException('Không tìm thấy gói PRE');
+        }
+        return [
+            'plan' => $plan,
+            'items' => $repo->planHistory($id),
+        ];
+    }
+
+    /**
      * @param array<string, mixed> $query
-     * @return array{items: array<int, array<string, mixed>>, providerConfigured: bool, note: string}
+     * @return array<string, mixed>
+     */
+    public function subscriptions(array $query): array
+    {
+        $status = trim((string)($query['status'] ?? ''));
+        if ($status !== '' && !in_array($status, ['active', 'expired', 'revoked', 'refunded'], true)) {
+            throw new BadRequestException('Trạng thái đăng ký PRE không hợp lệ');
+        }
+        $q = mb_substr(trim((string)($query['q'] ?? '')), 0, 120);
+        $pagination = Guards::parsePagination($query['page'] ?? 1, $query['limit'] ?? 20, [
+            'defaultLimit' => 20,
+            'maxLimit' => 100,
+        ]);
+
+        $repo = new BillingAdminRepository(DatabaseConnection::getInstance());
+        return $repo->listSubscriptions($status, $q, $pagination['page'], $pagination['limit']);
+    }
+
+    /**
+     * @return array{item: array<string, mixed>}
+     */
+    public function transactionDetail(string $id): array
+    {
+        if (!ScholyxFormat::matches($id, ScholyxFormat::UUID)) {
+            throw new BadRequestException('ID giao dịch không hợp lệ');
+        }
+        $repo = new BillingAdminRepository(DatabaseConnection::getInstance());
+        $row = $repo->findTransactionDetail($id);
+        if ($row === null) {
+            throw new NotFoundException('Không tìm thấy giao dịch');
+        }
+        return ['item' => $row];
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     * @return array{items: array<int, array<string, mixed>>, total: int, page: int, limit: int, providerConfigured: bool, note: string}
      */
     public function transactionsDetailed(array $query): array
     {
@@ -265,10 +320,18 @@ final class BillingAdminService
         }
         $account = mb_substr(trim((string)($query['account'] ?? '')), 0, 120);
         $days = self::dayWindow($query['days'] ?? 90);
+        $pagination = Guards::parsePagination($query['page'] ?? 1, $query['limit'] ?? 50, [
+            'defaultLimit' => 50,
+            'maxLimit' => 100,
+        ]);
 
         $repo = new BillingAdminRepository(DatabaseConnection::getInstance());
+        $data = $repo->transactionsDetailed($status, $account, $days, $pagination['page'], $pagination['limit']);
         return [
-            'items' => $repo->transactionsDetailed($status, $account, $days),
+            'items' => $data['items'],
+            'total' => $data['total'],
+            'page' => $data['page'],
+            'limit' => $data['limit'],
             'providerConfigured' => false,
             'note' => self::NOTES['detailed'],
         ];
@@ -277,12 +340,12 @@ final class BillingAdminService
     /**
      * @return array{items: array<int, array<string, mixed>>, stalePending: array<int, array<string, mixed>>, requiresProviderConnection: bool, checkedAt: string, note: string}
      */
-    public function reconciliation(?string $actorId = null): array
+    public function reconciliation(?string $actorId = null, bool $recordAudit = false): array
     {
         $pdo = DatabaseConnection::getInstance();
         $repo = new BillingAdminRepository($pdo);
         $items = $repo->stalePendingTransactions();
-        if ($actorId !== null && $actorId !== '') {
+        if ($recordAudit && $actorId !== null && $actorId !== '') {
             (new AuditLogRepository($pdo))->record($actorId, 'VIP_TRANSACTION_RECONCILE_CHECK', null, [
                 'stalePendingCount' => count($items),
             ]);
@@ -307,6 +370,7 @@ final class BillingAdminService
         $daily = $repo->revenueByPeriod('YYYY-MM-DD', $days);
         $monthly = $repo->revenueByPeriod('YYYY-MM', $days);
         $conversion = $repo->conversion();
+        $summary = $repo->revenueSummary($days);
 
         return [
             'daily' => $daily,
@@ -314,6 +378,7 @@ final class BillingAdminService
             'byDay' => $daily,
             'byMonth' => $monthly,
             'conversion' => $conversion,
+            'summary' => $summary,
             'note' => self::NOTES['reporting'],
         ];
     }
