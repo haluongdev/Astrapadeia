@@ -35,6 +35,7 @@ final class CmsRepository
             ->leftJoin('cms_documents as d', static function ($join): void {
                 $join->on('d.content_id', '=', 'b.ma_bai_giang')->where('d.kind', 'lessons');
             })
+            ->leftJoin('accounts as u', 'u.id', '=', 'b.updated_by')
             ->select(
                 'b.ma_bai_giang',
                 'b.ma_chu_de',
@@ -48,6 +49,8 @@ final class CmsRepository
                 'b.phien_ban',
                 'b.created_by',
                 'b.updated_by',
+                'u.full_name as updated_by_name',
+                'u.email as updated_by_email',
                 'b.created_at',
                 'b.updated_at',
                 'c.ma_mon',
@@ -92,6 +95,8 @@ final class CmsRepository
                     'durationMinutes' => $row->thoi_luong_phut,
                     'displayOrder' => $row->thu_tu,
                     'createdBy' => $row->created_by,
+                    'updatedBy' => $row->updated_by,
+                    'updatedByName' => $row->updated_by_name ?: ($row->updated_by_email ?: null),
                     'version' => (int) $row->phien_ban,
                     'updatedBy' => $row->updated_by,
                     'createdAt' => $row->created_at,

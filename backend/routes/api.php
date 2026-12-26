@@ -222,6 +222,7 @@ Route::prefix('ai')->group(static function (): void {
         // QTND RAG Management & Vector Indexing
         Route::middleware('scholyx.permission:cms.rag')->group(static function (): void {
             Route::get('/rag/documents', [AIApiController::class, 'listRagDocuments']);
+            Route::get('/rag/documents/{docId}', [AIApiController::class, 'getRagDocument']);
             Route::post('/rag/documents', [AIApiController::class, 'saveRagDocument']);
             Route::post('/rag/documents/{docId}/file', [AIApiController::class, 'uploadRagDocumentFile']);
             Route::patch('/rag/documents/{docId}/status', [AIApiController::class, 'updateRagDocumentStatus']);
@@ -352,6 +353,7 @@ Route::prefix('attempts')->middleware('auth:scholyx')->group(static function ():
 // 15. Grading & Regrade Queue (`/api/grading/*`)
 Route::prefix('grading')->middleware(['auth:scholyx', 'scholyx.permission:cms.grading'])->group(static function (): void {
     Route::get('/queue', [GradingApiController::class, 'listQueue']);
+    Route::get('/{attemptId}/answers', [GradingApiController::class, 'attemptAnswers']);
     Route::get('/{attemptId}/history', [GradingApiController::class, 'history']);
     Route::post('/{attemptId}/regrade', [GradingApiController::class, 'regrade']);
 });

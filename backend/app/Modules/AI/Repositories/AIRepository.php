@@ -553,33 +553,99 @@ final class AIRepository
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @param array<string, mixed> $filters
+     * @return array{items: array<int, array<string, mixed>>, total: int, page: int, limit: int, hasMore: bool}
      */
-    public function listRagDocuments(): array
+    public function listRagDocumentsPaginated(array $filters = []): array
     {
-        $stmt = $this->pdo->query(
-            "SELECT ma_tai_lieu, ten_tai_lieu, noi_dung, ma_chu_de, ma_mon, khoi_lop,
-                    nguon, giay_phep, loai_tep, duong_dan_tep, ten_tep_goc,
-                    COALESCE(storage_disk, 'cms_private') AS storage_disk,
-                    trang_thai, da_duyet,
-                    COALESCE(muc_truy_cap, 'free') AS muc_truy_cap,
-                    COALESCE(nguon_loai, 'manual') AS nguon_loai,
-                    ma_bai_giang_nguon,
-                    so_doan, lan_lap_chi_muc_cuoi, created_at, updated_at, rag_version, rag_job_state, rag_job_at, rag_checksum
-             FROM tai_lieu_tri_thuc
-             ORDER BY updated_at DESC, ma_tai_lieu ASC"
-        );
+        $where = [];
+        $params = [];
+
+        $subjectId = trim((string)($filters['subjectId'] ?? ''));
+        if ($subjectId !== '') {
+            $where[] = 'ma_mon = :subject_id';
+            $params[':subject_id'] = $subjectId;
+        }
+        $status = trim((string)($filters['status'] ?? ''));
+        if (in_array($status, ['draft', 'processing', 'approved', 'revoked', 'archived'], true)) {
+            $where[] = 'trang_thai = :status';
+            $params[':status'] = $status;
+        }
+        $sourceKind = trim((string)($filters['sourceKind'] ?? ''));
+        if (in_array($sourceKind, ['manual', 'lesson_sync'], true)) {
+            $where[] = "COALESCE(nguon_loai, 'manual') = :source_kind";
+            $params[':source_kind'] = $sourceKind;
+        }
+        $search = trim((string)($filters['q'] ?? $filters['search'] ?? ''));
+        if ($search !== '') {
+            $escaped = addcslashes(mb_substr($search, 0, 120), '\\%_');
+            $where[] = '(ten_tai_lieu ILIKE :q OR ma_tai_lieu ILIKE :q)';
+            $params[':q'] = '%' . $escaped . '%';
+        }
+
+        $whereSql = $where !== [] ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+        $countStmt = $this->pdo->prepare("SELECT COUNT(*)::int FROM tai_lieu_tri_thuc {$whereSql}");
+        $countStmt->execute($params);
+        $total = (int)$countStmt->fetchColumn();
+
+        $page = max(1, (int)($filters['page'] ?? 1));
+        $limit = max(1, min(100, (int)($filters['limit'] ?? 50)));
+        $offset = ($page - 1) * $limit;
+
+        $includeContent = filter_var($filters['includeContent'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $contentCol = $includeContent
+            ? "noi_dung, LEFT(COALESCE(noi_dung, ''), 300) AS noi_dung_excerpt, CHAR_LENGTH(COALESCE(noi_dung, ''))::int AS content_length"
+            : "LEFT(COALESCE(noi_dung, ''), 300) AS noi_dung_excerpt, CHAR_LENGTH(COALESCE(noi_dung, ''))::int AS content_length";
+
+        $sql = "SELECT ma_tai_lieu, ten_tai_lieu, {$contentCol}, ma_chu_de, ma_mon, khoi_lop,
+                       nguon, giay_phep, loai_tep, duong_dan_tep, ten_tep_goc,
+                       COALESCE(storage_disk, 'cms_private') AS storage_disk,
+                       trang_thai, da_duyet,
+                       COALESCE(muc_truy_cap, 'free') AS muc_truy_cap,
+                       COALESCE(nguon_loai, 'manual') AS nguon_loai,
+                       ma_bai_giang_nguon,
+                       so_doan, lan_lap_chi_muc_cuoi, created_at, updated_at, rag_version, rag_job_state, rag_job_at, rag_checksum
+                FROM tai_lieu_tri_thuc
+                {$whereSql}
+                ORDER BY updated_at DESC, ma_tai_lieu ASC
+                LIMIT :lim OFFSET :off";
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+        $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as &$r) {
             $r['da_duyet'] = (bool)($r['da_duyet'] ?? false);
             $r['so_doan'] = (int)($r['so_doan'] ?? 0);
+            $r['content_length'] = (int)($r['content_length'] ?? 0);
             $r['khoi_lop'] = $r['khoi_lop'] !== null ? (int)$r['khoi_lop'] : null;
             $r['muc_truy_cap'] = (string)($r['muc_truy_cap'] ?? 'free');
             $r['nguon_loai'] = (string)($r['nguon_loai'] ?? 'manual');
             $r['rag_version'] = (int)($r['rag_version'] ?? 1);
         }
         unset($r);
-        return $rows;
+
+        return [
+            'items' => $rows,
+            'total' => $total,
+            'page' => $page,
+            'limit' => $limit,
+            'hasMore' => ($offset + count($rows)) < $total,
+        ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function listRagDocuments(): array
+    {
+        return $this->listRagDocumentsPaginated(['limit' => 100, 'includeContent' => true])['items'];
     }
 
     /**

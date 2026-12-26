@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -36,6 +36,7 @@ import {
   type QuestionStatus,
 } from '../../services/qtndApi';
 import { RichLessonContent } from '../common/RichLessonContent';
+import { useApp } from '../../context/AppContext';
 import { MathEditorDialog } from '../math-editor/MathEditorDialog';
 import { useMathEditor } from '../math-editor/useMathEditor';
 import { QtndBankForm } from './qtnd/QtndBankForm';
@@ -125,7 +126,9 @@ export function QtndDomainPanel({
   onExamGenerated?: (examId: string) => void;
   onOpenAiGenerateFromDoc?: (docId: string) => void;
 }) {
+  const { screenParams } = useApp();
   const [mode, setMode] = useState<Mode>(section === 'questions' ? 'banks' : section);
+  const lastFocusedQuestionRef = useRef<string>('');
 
   // Server lists + pagination metadata
   const [bankRows, setBankRows] = useState<QtndBankRow[]>([]);
@@ -276,11 +279,18 @@ export function QtndDomainPanel({
           setHasMore(false);
         }
       } else {
-        const res = await aiApi.listRagDocuments();
+        const res = await aiApi.listRagDocuments({
+          page,
+          limit: 25,
+          q: debouncedSearch || undefined,
+          subjectId: subjectFilter || undefined,
+          status: statusFilter || undefined,
+        });
         if (!ctl.signal.aborted) {
-          setOtherRows((res.items ?? []) as unknown as Row[]);
-          setTotalItems(res.items?.length ?? 0);
-          setHasMore(false);
+          const items = (res.items ?? []) as unknown as Row[];
+          setOtherRows(items);
+          setTotalItems(res.total ?? items.length);
+          setHasMore(Boolean(res.hasMore));
         }
       }
     };
@@ -316,11 +326,19 @@ export function QtndDomainPanel({
     let active = true;
     const timer = window.setInterval(() => {
       void aiApi
-        .listRagDocuments()
+        .listRagDocuments({
+          page,
+          limit: 25,
+          q: debouncedSearch || undefined,
+          subjectId: subjectFilter || undefined,
+          status: statusFilter || undefined,
+        })
         .then((res) => {
           if (!active) return;
           const items = (res.items ?? []) as unknown as Row[];
           setOtherRows(items);
+          setTotalItems(res.total ?? items.length);
+          setHasMore(Boolean(res.hasMore));
           if (selectedId) {
             const fresh = items.find((r) => str(r.ma_tai_lieu) === selectedId);
             if (fresh) {
@@ -529,14 +547,22 @@ export function QtndDomainPanel({
         setGenerationToken('');
         setEditorOpen(true);
       } else {
-        const r = ragFallback ?? {};
+        let r: Row = ragFallback ?? {};
+        try {
+          const detailRes = await aiApi.getRagDocument(id);
+          if (detailRes?.document) {
+            r = detailRes.document as unknown as Row;
+          }
+        } catch {
+          // Fallback to row metadata if detail call fails transiently
+        }
         setSelectedId(id);
         setExpectedVersion(undefined);
         setPendingRagFile(null);
         setOtherDraft({
           id: r.ma_tai_lieu,
           title: r.ten_tai_lieu,
-          content: r.noi_dung,
+          content: r.noi_dung ?? r.noi_dung_excerpt ?? '',
           subjectId: r.ma_mon,
           topicId: r.ma_chu_de,
           grade: r.khoi_lop,
@@ -554,6 +580,23 @@ export function QtndDomainPanel({
         setEditorOpen(true);
       }
     });
+
+  // Deep-link từ màn Phản hồi: nạp trực tiếp câu hỏi theo ID qua API (độc lập với phân trang trang 1)
+  useEffect(() => {
+    const focusQid =
+      typeof screenParams?.focusQuestionId === 'string'
+        ? screenParams.focusQuestionId.trim()
+        : '';
+    if (section !== 'questions' || !focusQid || lastFocusedQuestionRef.current === focusQid) {
+      return;
+    }
+    lastFocusedQuestionRef.current = focusQid;
+    setMode('questions');
+    setSearchTerm(focusQid);
+    setPage(1);
+    openEditById('questions', focusQid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section, screenParams?.focusQuestionId]);
 
   // Save handlers
   const handleSaveBank = () =>

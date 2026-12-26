@@ -13,6 +13,7 @@ import { InfoTooltip } from "../common/InfoTooltip";
 import { RichLessonContent } from "../common/RichLessonContent";
 import { MathEditorDialog } from "../math-editor/MathEditorDialog";
 import { useMathEditor } from "../math-editor/useMathEditor";
+import { normalizeKeyPointImage } from "./keyPointsUtils";
 
 interface KeyPointsManagerPanelProps {
   lessonId: string;
@@ -119,13 +120,56 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
     setItems((prev) =>
       prev.map((it, i) => {
         if (i !== idx) return it;
-        const curr = it.image || {
-          url: "",
-          caption: "",
-          sourceName: "",
-          sourceUrl: "",
-        };
-        return { ...it, image: { ...curr, [field]: value } };
+        const normalized = normalizeKeyPointImage(it.image, field, value);
+        if (!normalized) {
+          const { image: _removed, ...rest } = it;
+          return rest;
+        }
+        return { ...it, image: normalized };
+      }),
+    );
+  };
+
+  const handleClearImage = (idx: number) => {
+    setItems((prev) =>
+      prev.map((it, i) => {
+        if (i !== idx) return it;
+        const { image: _removed, ...rest } = it;
+        return rest;
+      }),
+    );
+  };
+
+  const handleUpdateFormula = (idx: number, fIdx: number, value: string) => {
+    setItems((prev) =>
+      prev.map((it, i) => {
+        if (i !== idx) return it;
+        const list = [...(it.formulas ?? [])];
+        list[fIdx] = value;
+        return { ...it, formulas: list };
+      }),
+    );
+  };
+
+  const handleAddFormula = (idx: number) => {
+    setItems((prev) =>
+      prev.map((it, i) => {
+        if (i !== idx) return it;
+        return { ...it, formulas: [...(it.formulas ?? []), ""] };
+      }),
+    );
+  };
+
+  const handleRemoveFormula = (idx: number, fIdx: number) => {
+    setItems((prev) =>
+      prev.map((it, i) => {
+        if (i !== idx) return it;
+        const nextList = (it.formulas ?? []).filter((_, j) => j !== fIdx);
+        if (nextList.length === 0) {
+          const { formulas: _removed, ...rest } = it;
+          return rest;
+        }
+        return { ...it, formulas: nextList };
       }),
     );
   };
@@ -273,6 +317,22 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
                   <option value="vi_du">Ví dụ</option>
                   <option value="luu_y">Lưu ý</option>
                 </select>
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 bg-[#0b1120] border border-slate-700 rounded-lg px-2.5 py-1.5">
+                  <span className="text-slate-400 whitespace-nowrap">Mốc video (giây):</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={kp.videoTimestampSec ?? 0}
+                    onChange={(e) =>
+                      handleUpdate(idx, {
+                        videoTimestampSec: Math.max(0, Number.parseInt(e.target.value || "0", 10) || 0),
+                      })
+                    }
+                    className="w-16 bg-transparent text-white font-mono text-xs focus:outline-none"
+                    aria-label="Mốc thời gian video tính bằng giây"
+                  />
+                </label>
               </div>
               <button
                 type="button"
@@ -330,6 +390,46 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
               )}
             </div>
 
+            {/* Danh sách công thức cốt lõi (formulas[]) đồng bộ với bảng tổng hợp công thức phía học sinh */}
+            <div className="p-3.5 rounded-lg bg-[#0b1120] border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-emerald-300">
+                  Công thức cốt lõi (tùy chọn — hiển thị ở Sổ công thức học sinh)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleAddFormula(idx)}
+                  className="px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-[11px] font-semibold text-emerald-200 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Thêm công thức</span>
+                </button>
+              </div>
+              {(kp.formulas ?? []).length > 0 && (
+                <div className="space-y-1.5">
+                  {(kp.formulas ?? []).map((formula, fIdx) => (
+                    <div key={`${kp.id}-f-${fIdx}`} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={formula}
+                        onChange={(e) => handleUpdateFormula(idx, fIdx, e.target.value)}
+                        placeholder="VD: $y' = 3ax^2 + 2bx + c$"
+                        className="flex-1 px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-xs sm:text-sm font-mono text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFormula(idx, fIdx)}
+                        className="p-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 cursor-pointer"
+                        title="Xóa công thức"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Quản lý hình ảnh minh họa link ngoài + ghi rõ nguồn */}
             <div className="p-3.5 rounded-lg bg-[#0b1120] border border-slate-800 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -337,9 +437,20 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
                   <ImageIcon className="w-3.5 h-3.5" />
                   <span>Hình ảnh minh họa (HTTPS URL & Ghi nguồn trích dẫn)</span>
                 </div>
-                {kp.image?.url && /^https:\/\//i.test(kp.image.url) && (
-                  <span className="text-[11px] text-emerald-400">Hợp lệ HTTPS</span>
-                )}
+                <div className="flex items-center gap-2">
+                  {kp.image?.url && /^https:\/\//i.test(kp.image.url) && (
+                    <span className="text-[11px] text-emerald-400">Hợp lệ HTTPS</span>
+                  )}
+                  {kp.image && (
+                    <button
+                      type="button"
+                      onClick={() => handleClearImage(idx)}
+                      className="text-[11px] text-rose-300 hover:underline font-semibold cursor-pointer"
+                    >
+                      Xóa ảnh
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 <input

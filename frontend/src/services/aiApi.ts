@@ -552,7 +552,34 @@ export const aiApi = {
     ai.post<{ explanation: string; mode: string; quota?: AIStatusResponse['quota'] }>('/explain-mistake', body),
 
   // QTND RAG Management & Indexing
-  listRagDocuments: () => ai.get<{ items: ServerRagDocument[] }>('/rag/documents'),
+  listRagDocuments: (params?: {
+    page?: number;
+    limit?: number;
+    q?: string;
+    subjectId?: string;
+    status?: string;
+    sourceKind?: string;
+    includeContent?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.q?.trim()) qs.set('q', params.q.trim());
+    if (params?.subjectId) qs.set('subjectId', params.subjectId);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.sourceKind) qs.set('sourceKind', params.sourceKind);
+    if (params?.includeContent) qs.set('includeContent', '1');
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return ai.get<{
+      items: ServerRagDocument[];
+      total?: number;
+      page?: number;
+      limit?: number;
+      hasMore?: boolean;
+    }>(`/rag/documents${suffix}`);
+  },
+  getRagDocument: (docId: string) =>
+    ai.get<{ document: ServerRagDocument }>(`/rag/documents/${encodeURIComponent(docId)}`),
   saveRagDocument: (body: {
     id?: string;
     title: string;

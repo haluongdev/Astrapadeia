@@ -11,6 +11,9 @@ import {
   parseDecimalInput,
   TIER_OPTIONS,
 } from './qtndTypes';
+import { QtndMathInput } from './QtndMathInput';
+import { MathEditorDialog } from '../../math-editor/MathEditorDialog';
+import { useMathEditor } from '../../math-editor/useMathEditor';
 
 interface QtndAiDraftEditModalProps {
   draft: AIDraftQuestion;
@@ -89,6 +92,7 @@ export const QtndAiDraftEditModal: React.FC<QtndAiDraftEditModalProps> = ({
   const [explanation, setExplanation] = useState(draft.loi_giai || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const mathEditor = useMathEditor();
 
   const selectedTopic = (catalog?.topics ?? []).find((t) => t.ma_chu_de === topicId);
   const effectiveSubject = selectedTopic?.ma_mon || draft.ma_mon || '';
@@ -272,40 +276,46 @@ export const QtndAiDraftEditModal: React.FC<QtndAiDraftEditModalProps> = ({
             </label>
           </div>
 
-          <label className="grid gap-1 sm:col-span-2">
-            <span className="text-xs font-semibold text-slate-300">Nội dung đề bài *</span>
-            <textarea
+          <div className="sm:col-span-2">
+            <QtndMathInput
+              multiline
               rows={3}
-              className={inputCls}
+              label="Nội dung đề bài *"
+              placeholder="Nhập nội dung đề bài (hỗ trợ LaTeX $...$)..."
+              previewLabel="Xem trước đề bài KaTeX:"
               value={content}
-              onChange={(e) => setContent(e.target.value)}
+              onChange={setContent}
+              onOpenMath={mathEditor.openForTextarea}
             />
-          </label>
+          </div>
 
           {format === 'nhieu_lua_chon' && (
             <div className="sm:col-span-2 space-y-2 p-3 rounded-xl bg-[#0b1120] border border-slate-800">
               <div className="text-xs font-semibold text-emerald-400">
-                4 phương án lựa chọn (chọn 1 đáp án đúng)
+                4 phương án lựa chọn (chọn 1 đáp án đúng · hỗ trợ MathLive &amp; KaTeX)
               </div>
               {(['A', 'B', 'C', 'D'] as const).map((letter, idx) => (
-                <div key={letter} className="flex items-center gap-2">
+                <div key={letter} className="flex items-start gap-2">
                   <input
                     type="radio"
                     name="ai-draft-mcq-ans"
+                    className="mt-2.5"
                     checked={mcqAnswer === idx}
                     onChange={() => setMcqAnswer(idx)}
                     aria-label={`Chọn đáp án ${letter} đúng`}
                   />
-                  <span className="text-xs font-bold w-5 text-slate-300">{letter}.</span>
-                  <input
-                    type="text"
-                    className={inputCls}
+                  <span className="text-xs font-bold w-5 mt-2 text-slate-300">{letter}.</span>
+                  <QtndMathInput
+                    compact
+                    ariaLabel={`Phương án ${letter}`}
+                    placeholder={`Nội dung phương án ${letter}...`}
                     value={options[idx]}
-                    onChange={(e) => {
+                    onChange={(nextVal) => {
                       const next: [string, string, string, string] = [...options];
-                      next[idx] = e.target.value;
+                      next[idx] = nextVal;
                       setOptions(next);
                     }}
+                    onOpenMath={mathEditor.openForTextarea}
                   />
                 </div>
               ))}
@@ -315,24 +325,26 @@ export const QtndAiDraftEditModal: React.FC<QtndAiDraftEditModalProps> = ({
           {format === 'dung_sai' && (
             <div className="sm:col-span-2 space-y-2 p-3 rounded-xl bg-[#0b1120] border border-slate-800">
               <div className="text-xs font-semibold text-emerald-400">
-                4 mệnh đề Đúng / Sai (a, b, c, d)
+                4 mệnh đề Đúng / Sai (a, b, c, d · hỗ trợ MathLive &amp; KaTeX)
               </div>
               {(['a', 'b', 'c', 'd'] as const).map((key, idx) => (
-                <div key={key} className="flex items-center gap-2">
-                  <span className="text-xs font-bold w-5 text-slate-300">{key})</span>
-                  <input
-                    type="text"
-                    className={`${inputCls} flex-1`}
+                <div key={key} className="flex items-start gap-2">
+                  <span className="text-xs font-bold w-5 mt-2 text-slate-300">{key})</span>
+                  <QtndMathInput
+                    compact
+                    ariaLabel={`Mệnh đề ${key}`}
+                    placeholder={`Nội dung mệnh đề ${key}...`}
                     value={options[idx]}
-                    onChange={(e) => {
+                    onChange={(nextVal) => {
                       const next: [string, string, string, string] = [...options];
-                      next[idx] = e.target.value;
+                      next[idx] = nextVal;
                       setOptions(next);
                     }}
+                    onOpenMath={mathEditor.openForTextarea}
                   />
                   <select
                     aria-label={`Đáp án mệnh đề ${key}`}
-                    className="qtnd-input w-24"
+                    className="qtnd-input w-24 shrink-0"
                     value={tfAnswers[idx] ? 'true' : 'false'}
                     onChange={(e) => {
                       const next: [boolean, boolean, boolean, boolean] = [...tfAnswers];
@@ -382,17 +394,18 @@ export const QtndAiDraftEditModal: React.FC<QtndAiDraftEditModalProps> = ({
             </div>
           )}
 
-          <label className="grid gap-1 sm:col-span-2">
-            <span className="text-xs font-semibold text-slate-300">
-              Lời giải chi tiết * (bắt buộc để phê duyệt)
-            </span>
-            <textarea
+          <div className="sm:col-span-2">
+            <QtndMathInput
+              multiline
               rows={3}
-              className={inputCls}
+              label="Lời giải chi tiết * (bắt buộc để phê duyệt)"
+              placeholder="Trình bày lời giải chi tiết (hỗ trợ LaTeX $...$)..."
+              previewLabel="Xem trước lời giải KaTeX:"
               value={explanation}
-              onChange={(e) => setExplanation(e.target.value)}
+              onChange={setExplanation}
+              onOpenMath={mathEditor.openForTextarea}
             />
-          </label>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
@@ -419,6 +432,7 @@ export const QtndAiDraftEditModal: React.FC<QtndAiDraftEditModalProps> = ({
           </button>
         </div>
       </div>
+      <MathEditorDialog {...mathEditor.dialogProps} />
     </div>
   );
 };

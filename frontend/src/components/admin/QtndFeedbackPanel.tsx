@@ -84,50 +84,32 @@ export const QtndFeedbackPanel: React.FC = () => {
     };
   }, []);
 
+  const [loadError, setLoadError] = useState('');
+
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setLoadError('');
     feedbackApi
       .list()
       .then((res) => {
         if (!active) return;
-        if (res && Array.isArray(res.items) && res.items.length > 0) {
-          setItems(res.items);
-          if (!selectedId) {
-            setSelectedId(String(res.items[0].id));
-            setReplyText(res.items[0].response ?? '');
-          }
-        } else {
-          const fallback: FeedbackRow[] = feedbacks.map((f) => ({
-            id: f.id,
-            userId: f.userId,
-            type: f.type,
-            relatedId: f.relatedId ?? null,
-            content: f.content,
-            status: f.status === 'resolved' ? 'resolved' : 'new',
-            response: f.response ?? null,
-            createdAt: f.createdAt,
-          }));
-          setItems(fallback);
-          if (fallback.length > 0 && !selectedId) {
-            setSelectedId(fallback[0].id);
-            setReplyText(fallback[0].response ?? '');
-          }
+        const serverItems = Array.isArray(res?.items) ? res.items : [];
+        setItems(serverItems);
+        if (serverItems.length === 0) {
+          setSelectedId('');
+          setReplyText('');
+        } else if (!selectedId || !serverItems.some((it) => String(it.id) === String(selectedId))) {
+          setSelectedId(String(serverItems[0].id));
+          setReplyText(serverItems[0].response ?? '');
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
-        const fallback: FeedbackRow[] = feedbacks.map((f) => ({
-          id: f.id,
-          userId: f.userId,
-          type: f.type,
-          relatedId: f.relatedId ?? null,
-          content: f.content,
-          status: f.status === 'resolved' ? 'resolved' : 'new',
-          response: f.response ?? null,
-          createdAt: f.createdAt,
-        }));
-        setItems(fallback);
+        setItems([]);
+        setSelectedId('');
+        setReplyText('');
+        setLoadError(formatApiError(err, 'Không thể tải danh sách phản hồi từ máy chủ.'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -179,9 +161,7 @@ export const QtndFeedbackPanel: React.FC = () => {
           : 'rejected';
 
     try {
-      if (/^\d+$/.test(String(selectedItem.id))) {
-        await feedbackApi.reply(String(selectedItem.id), replyText.trim(), replyStatus);
-      }
+      await feedbackApi.reply(String(selectedItem.id), replyText.trim(), replyStatus);
       replyFeedback(String(selectedItem.id), replyText.trim());
       setItems((prev) =>
         prev.map((it) =>
@@ -322,7 +302,24 @@ export const QtndFeedbackPanel: React.FC = () => {
             </select>
           </div>
 
-          {loading ? (
+          {loadError ? (
+            <div
+              role="alert"
+              className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span className="inline-flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{loadError}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setReloadTick((n) => n + 1)}
+                className="px-3 py-1 rounded-md border border-rose-400/40 bg-rose-500/15 hover:bg-rose-500/25 font-semibold cursor-pointer"
+              >
+                Thử tải lại
+              </button>
+            </div>
+          ) : loading ? (
             <p className="text-sm text-slate-400 py-8 text-center">
               Đang tải danh sách phản hồi…
             </p>
@@ -439,7 +436,9 @@ export const QtndFeedbackPanel: React.FC = () => {
                               view: 'lessons',
                               openLessonId: selectedItem.relatedId,
                             })
-                          : navigateTo('cms-questions')
+                          : navigateTo('cms-questions', {
+                              focusQuestionId: selectedItem.relatedId,
+                            })
                       }
                       className="text-emerald-400 hover:underline inline-flex items-center gap-1 font-semibold cursor-pointer"
                     >

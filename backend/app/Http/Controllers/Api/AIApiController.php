@@ -50,6 +50,11 @@ final class AIApiController
         return $this->controller->listRagDocuments($request);
     }
 
+    public function getRagDocument(Request $request): JsonResponse
+    {
+        return $this->controller->getRagDocument($request);
+    }
+
     public function saveRagDocument(Request $request): JsonResponse
     {
         return $this->controller->saveRagDocument($request);

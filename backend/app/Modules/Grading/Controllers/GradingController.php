@@ -35,6 +35,16 @@ final class GradingController
         return ScholyxJsonResponse::make(['items' => $items]);
     }
 
+    public function attemptAnswers(Request $req): JsonResponse
+    {
+        $attemptId = GradingValidator::assertAttemptIdForGrading(ScholyxRequestInput::route($req, 'attemptId'));
+        $detail = (new GradingRepository(DatabaseConnection::getInstance()))->getAttemptAnswersForGrading($attemptId);
+        if ($detail === null) {
+            throw new NotFoundException('Không tìm thấy bài làm');
+        }
+        return ScholyxJsonResponse::noStore($detail);
+    }
+
     public function regrade(Request $req): JsonResponse
     {
         $actor = ScholyxRequestInput::actorId($req);

@@ -2263,12 +2263,30 @@ final class AIService
     // -------------------------------------------------------------------------
 
     /**
-     * @return array{items: array<int, array<string, mixed>>}
+     * @param array<string, mixed> $query
+     * @return array{items: array<int, array<string, mixed>>, total: int, page: int, limit: int, hasMore: bool}
      */
-    public function listRagDocuments(): array
+    public function listRagDocuments(array $query = []): array
     {
         $repo = new AIRepository(DatabaseConnection::getInstance());
-        return ['items' => $repo->listRagDocuments()];
+        return $repo->listRagDocumentsPaginated($query);
+    }
+
+    /**
+     * @return array{document: array<string, mixed>}
+     */
+    public function getRagDocument(string $docId): array
+    {
+        $cleanId = trim($docId);
+        if ($cleanId === '') {
+            throw new BadRequestException('Thiếu mã tài liệu RAG');
+        }
+        $repo = new AIRepository(DatabaseConnection::getInstance());
+        $doc = $repo->findRagDocument($cleanId);
+        if ($doc === null) {
+            throw new NotFoundException('Không tìm thấy tài liệu tri thức RAG');
+        }
+        return ['document' => $doc];
     }
 
     /**
@@ -2326,7 +2344,7 @@ final class AIService
                     throw new BadRequestException('Chủ đề kiến thức không thuộc môn học đã chọn.');
                 }
             }
-            return $repo->upsertRagDocument($docId, [
+            $savedDoc = $repo->upsertRagDocument($docId, [
                 'ten_tai_lieu' => $title,
                 'noi_dung' => (string)($body['content'] ?? $body['contentSnippet'] ?? $body['noi_dung'] ?? ''),
                 'ma_chu_de' => $topicId,
@@ -2339,6 +2357,13 @@ final class AIService
                 'trang_thai' => $status,
                 'muc_truy_cap' => $rawTier,
             ], $actorId);
+            (new AuditLogRepository($pdo))->record($actorId, 'CMS_RAG_DOCUMENT_SAVE', $docId, [
+                'status' => $status,
+                'subjectId' => $subjectId,
+                'topicId' => $topicId,
+                'tier' => $rawTier,
+            ]);
+            return $savedDoc;
         });
 
         $indexResult = null;
@@ -2473,6 +2498,10 @@ final class AIService
         if (!$updated) {
             throw new NotFoundException('Không tìm thấy tài liệu tri thức RAG');
         }
+        (new AuditLogRepository(DatabaseConnection::getInstance()))->record($actorId, 'CMS_RAG_DOCUMENT_STATUS', $docId, [
+            'from' => (string)($existing['trang_thai'] ?? 'draft'),
+            'to' => $status,
+        ]);
         $repo->invalidateSemanticCacheForDoc($docId);
 
         if ($status === 'approved' && (int)($updated['so_doan'] ?? 0) === 0) {

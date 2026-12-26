@@ -15,32 +15,38 @@ final class QtndExamService
     public function list(array $query = []): array
     {
         $db = $this->shared->db();
+
+        $qAgg = $db->table('cau_hoi_trong_de')
+            ->selectRaw(
+                "ma_de,
+                 COUNT(*)::int AS so_cau_thuc_te,
+                 COALESCE(SUM(diem_toi_da), 0)::numeric(6,2) AS tong_diem_toi_da,
+                 COUNT(*) FILTER (WHERE phan_thi = 'phan_I')::int AS so_cau_phan_1,
+                 COUNT(*) FILTER (WHERE phan_thi = 'phan_II')::int AS so_cau_phan_2,
+                 COUNT(*) FILTER (WHERE phan_thi = 'phan_III')::int AS so_cau_phan_3"
+            )
+            ->groupBy('ma_de');
+
+        $attAgg = $db->table('bai_lam')
+            ->whereNotNull('ma_de')
+            ->selectRaw('ma_de, COUNT(*)::int AS so_luot_lam')
+            ->groupBy('ma_de');
+
         $q = $db->table('de_thi as d')
             ->leftJoin('mon_hoc as m', 'm.ma_mon', '=', 'd.ma_mon')
             ->leftJoin('khuon_mau_de as km', 'km.ma_khuon', '=', 'd.ma_khuon')
-            ->select(
-                'd.ma_de',
-                'd.ma_mon',
-                'm.ten_mon',
-                'd.tieu_de',
-                'd.ten_de',
-                'd.loai_de',
-                'd.thoi_gian_phut',
-                'd.trang_thai',
-                'd.muc_truy_cap',
-                'd.thang_diem',
-                'd.nguong_dat',
-                'd.phien_ban',
-                'd.ma_khuon',
-                'km.ten_khuon',
-                'd.created_at',
-                'd.updated_at',
-                $db->raw('(SELECT COUNT(*)::int FROM cau_hoi_trong_de c WHERE c.ma_de = d.ma_de) AS so_cau_thuc_te'),
-                $db->raw('(SELECT COALESCE(SUM(c.diem_toi_da), 0)::numeric(6,2) FROM cau_hoi_trong_de c WHERE c.ma_de = d.ma_de) AS tong_diem_toi_da'),
-                $db->raw("(SELECT COUNT(*)::int FROM cau_hoi_trong_de c WHERE c.ma_de = d.ma_de AND c.phan_thi = 'phan_I') AS so_cau_phan_1"),
-                $db->raw("(SELECT COUNT(*)::int FROM cau_hoi_trong_de c WHERE c.ma_de = d.ma_de AND c.phan_thi = 'phan_II') AS so_cau_phan_2"),
-                $db->raw("(SELECT COUNT(*)::int FROM cau_hoi_trong_de c WHERE c.ma_de = d.ma_de AND c.phan_thi = 'phan_III') AS so_cau_phan_3"),
-                $db->raw('(SELECT COUNT(*)::int FROM bai_lam bl WHERE bl.ma_de = d.ma_de) AS so_luot_lam')
+            ->leftJoinSub($qAgg, 'qa', 'qa.ma_de', '=', 'd.ma_de')
+            ->leftJoinSub($attAgg, 'aa', 'aa.ma_de', '=', 'd.ma_de')
+            ->selectRaw(
+                'd.ma_de, d.ma_mon, m.ten_mon, d.tieu_de, d.ten_de, d.loai_de,
+                 d.thoi_gian_phut, d.trang_thai, d.muc_truy_cap, d.thang_diem, d.nguong_dat,
+                 d.phien_ban, d.ma_khuon, km.ten_khuon, d.created_at, d.updated_at,
+                 COALESCE(qa.so_cau_thuc_te, 0)::int AS so_cau_thuc_te,
+                 COALESCE(qa.tong_diem_toi_da, 0)::numeric(6,2) AS tong_diem_toi_da,
+                 COALESCE(qa.so_cau_phan_1, 0)::int AS so_cau_phan_1,
+                 COALESCE(qa.so_cau_phan_2, 0)::int AS so_cau_phan_2,
+                 COALESCE(qa.so_cau_phan_3, 0)::int AS so_cau_phan_3,
+                 COALESCE(aa.so_luot_lam, 0)::int AS so_luot_lam'
             );
 
         $subjectId = trim((string) ($query['subjectId'] ?? ''));
@@ -70,10 +76,15 @@ final class QtndExamService
             });
         }
 
+        $page = max(1, (int) ($query['page'] ?? 1));
         $limit = max(1, min(100, (int) ($query['limit'] ?? 50)));
+        $offset = ($page - 1) * $limit;
+
+        $total = (clone $q)->count('d.ma_de');
         $items = $q->orderByDesc('d.updated_at')
             ->orderByDesc('d.created_at')
             ->orderByDesc('d.ma_de')
+            ->offset($offset)
             ->limit($limit)
             ->get()
             ->map(static fn (object $row): array => self::formatExamRow($row))
@@ -81,7 +92,10 @@ final class QtndExamService
 
         return [
             'items' => $items,
-            'total' => count($items),
+            'total' => $total,
+            'page' => $page,
+            'limit' => $limit,
+            'hasMore' => ($offset + count($items)) < $total,
         ];
     }
 
@@ -186,7 +200,7 @@ final class QtndExamService
 
         $db = $this->shared->db();
         return $db->transaction(function () use ($db, $actor, $id, $body, $d) {
-            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261216, 1);
+            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261222, UnitOfWork::hashStringToInt($id));
             $old = $db->table('de_thi')->where('ma_de', $id)->lockForUpdate()->first()
                 ?? throw new NotFoundException('Không tìm thấy đề thi.');
             QuestionBankService::version($old, $body);
@@ -251,7 +265,7 @@ final class QtndExamService
 
         $db = $this->shared->db();
         return $db->transaction(function () use ($db, $actor, $id, $body, $d) {
-            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261216, 1);
+            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261222, UnitOfWork::hashStringToInt($id));
             $old = $db->table('de_thi')->where('ma_de', $id)->lockForUpdate()->first()
                 ?? throw new NotFoundException('Không tìm thấy đề thi.');
             QuestionBankService::version($old, $body);

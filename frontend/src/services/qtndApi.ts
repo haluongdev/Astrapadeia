@@ -303,8 +303,48 @@ export interface RegradeHistoryRow {
   diem_moi: number | string;
   ly_do: string;
   nguoi_thuc_hien: string;
+  nguoi_thuc_hien_ten?: string | null;
   reviewer_name?: string | null;
   created_at: string;
+}
+
+export interface GradingAttemptAnswerItem {
+  ma_cau_hoi: string;
+  thu_tu: number;
+  phan_thi: string | null;
+  dinh_dang_cau: string;
+  muc_do: string;
+  ma_chu_de: string;
+  ten_chu_de: string;
+  noi_dung: string;
+  diem_dat: number;
+  diem_toi_da: number;
+  dap_an_da_luu: Record<string, unknown>;
+  user_answer_summary: string;
+  du_lieu_cau_hoi: Record<string, unknown>;
+  dap_an_dung: Record<string, unknown>;
+  dung_sai_tung_y: Record<string, boolean>;
+}
+
+export interface GradingAttemptAnswersResponse {
+  attempt: {
+    ma_bai_lam: string;
+    ma_tai_khoan: string;
+    full_name: string;
+    email: string | null;
+    ma_de: string | null;
+    ten_de: string | null;
+    thang_diem: number;
+    ma_bai_luyen_tap: string | null;
+    tong_diem: number | null;
+    trang_thai: string;
+    so_cau_dung: number;
+    so_cau_sai: number;
+    so_cau_bo_trong: number;
+    thoi_gian_bat_dau: string;
+    thoi_gian_nop: string | null;
+  };
+  items: GradingAttemptAnswerItem[];
 }
 
 const qtnd = createScopedClient('/api/cms/qtnd');
@@ -461,6 +501,8 @@ export const qtndApi = {
 
   // Grading & Regrade
   listGradingQueue: () => grading.get<{ items: GradingQueueItem[] }>('/queue'),
+  getGradingAttemptAnswers: (attemptId: string) =>
+    grading.get<GradingAttemptAnswersResponse>(`/${encodeURIComponent(attemptId)}/answers`),
   getGradingHistory: (attemptId: string) =>
     grading.get<{ items: RegradeHistoryRow[] }>(`/${encodeURIComponent(attemptId)}/history`),
   regradeAttempt: (

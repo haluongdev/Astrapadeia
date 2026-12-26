@@ -1458,7 +1458,9 @@ function LessonEditor({
               {doc.createdAt
                 ? ` · Tạo: ${new Date(doc.createdAt).toLocaleString("vi-VN")}`
                 : ""}
-              {doc.updatedBy ? ` · Người sửa: ${doc.updatedBy}` : ""}
+              {doc.updatedByName || doc.updatedBy
+                ? ` · Người sửa: ${doc.updatedByName || doc.updatedBy}`
+                : ""}
             </p>
           )}
         </section>

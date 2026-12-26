@@ -28,14 +28,23 @@ final class ExamMatrixService
     {
         $db = $this->shared->db();
         if ($id === null) {
+            $criteriaAgg = $db->table('tieu_chi_ma_tran')
+                ->selectRaw('ma_khuon, COALESCE(SUM(so_cau), 0)::int AS tong_so_cau, COUNT(*)::int AS so_tieu_chi')
+                ->groupBy('ma_khuon');
+            $examAgg = $db->table('de_thi')
+                ->whereNotNull('ma_khuon')
+                ->selectRaw('ma_khuon, COUNT(*)::int AS so_de_da_sinh')
+                ->groupBy('ma_khuon');
+
             $q = $db->table('khuon_mau_de as m')
                 ->leftJoin('mon_hoc as mh', 'mh.ma_mon', '=', 'm.ma_mon')
-                ->select(
-                    'm.*',
-                    'mh.ten_mon',
-                    $db->raw('(SELECT COALESCE(SUM(tc.so_cau), 0)::int FROM tieu_chi_ma_tran tc WHERE tc.ma_khuon = m.ma_khuon) AS tong_so_cau'),
-                    $db->raw('(SELECT COUNT(*)::int FROM tieu_chi_ma_tran tc WHERE tc.ma_khuon = m.ma_khuon) AS so_tieu_chi'),
-                    $db->raw('(SELECT COUNT(*)::int FROM de_thi dt WHERE dt.ma_khuon = m.ma_khuon) AS so_de_da_sinh')
+                ->leftJoinSub($criteriaAgg, 'ca', 'ca.ma_khuon', '=', 'm.ma_khuon')
+                ->leftJoinSub($examAgg, 'ea', 'ea.ma_khuon', '=', 'm.ma_khuon')
+                ->selectRaw(
+                    'm.*, mh.ten_mon,
+                     COALESCE(ca.tong_so_cau, 0)::int AS tong_so_cau,
+                     COALESCE(ca.so_tieu_chi, 0)::int AS so_tieu_chi,
+                     COALESCE(ea.so_de_da_sinh, 0)::int AS so_de_da_sinh'
                 );
 
             $subjectId = trim((string) ($query['subjectId'] ?? ''));
@@ -60,7 +69,19 @@ final class ExamMatrixService
                 });
             }
 
-            return ['items' => $q->orderByDesc('m.created_at')->orderBy('m.ma_khuon')->limit(100)->get()];
+            $page = max(1, (int) ($query['page'] ?? 1));
+            $limit = max(1, min(100, (int) ($query['limit'] ?? 100)));
+            $offset = ($page - 1) * $limit;
+            $total = (clone $q)->count('m.ma_khuon');
+            $items = $q->orderByDesc('m.created_at')->orderBy('m.ma_khuon')->offset($offset)->limit($limit)->get();
+
+            return [
+                'items' => $items,
+                'total' => $total,
+                'page' => $page,
+                'limit' => $limit,
+                'hasMore' => ($offset + $items->count()) < $total,
+            ];
         }
 
         $item = $db->table('khuon_mau_de as m')
@@ -136,7 +157,7 @@ final class ExamMatrixService
         $db = $this->shared->db();
         return $db->transaction(function () use ($db, $actor, $id, $body, $d, $total) {
             $q = $db->table('khuon_mau_de');
-            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261216, 1);
+            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261219, UnitOfWork::hashStringToInt((string) ($id ?? $d['subjectId'])));
             $old = $id === null
                 ? null
                 : ((clone $q)->where('ma_khuon', $id)->lockForUpdate()->first() ?? throw new NotFoundException('Không tìm thấy ma trận'));
@@ -192,7 +213,7 @@ final class ExamMatrixService
 
         $db = $this->shared->db();
         return $db->transaction(function () use ($db, $actor, $id, $body, $d) {
-            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261216, 1);
+            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261219, UnitOfWork::hashStringToInt($id));
             $old = $db->table('khuon_mau_de')->where('ma_khuon', $id)->lockForUpdate()->first()
                 ?? throw new NotFoundException('Không tìm thấy ma trận');
             QuestionBankService::version($old, $body);
@@ -225,7 +246,8 @@ final class ExamMatrixService
 
         $db = $this->shared->db();
         return $db->transaction(function () use ($db, $actor, $id, $body, $input, $examTier, $allowedTiers) {
-            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261216, 1);
+            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261220, UnitOfWork::hashStringToInt(strtolower($input['requestId'])));
+            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261219, UnitOfWork::hashStringToInt($id));
             $exam = 'STRICT-' . strtolower($input['requestId']);
             $requestHash = hash('sha256', QuestionBankService::json([
                 $id,

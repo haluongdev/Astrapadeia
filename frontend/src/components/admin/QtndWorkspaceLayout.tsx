@@ -72,59 +72,60 @@ export const QtndWorkspaceLayout: React.FC<QtndWorkspaceLayoutProps> = ({
 
   const unresolvedFeedbackCount = feedbacks.filter((f) => f.status !== 'resolved').length;
 
-  const [notifications, setNotifications] = useState([
-    {
-      id: 'qtnd-n1',
-      title: 'Quy chuẩn đề thi QĐ 764/QĐ-BGDĐT',
-      desc: 'Đảm bảo các câu hỏi mới xuất bản có đầy đủ lời giải chi tiết và phân loại mức độ tư duy.',
-      time: 'Hôm nay',
-      unread: true,
-      targetScreen: 'cms-questions' as ScreenId,
-    },
-    {
-      id: 'qtnd-n2',
-      title: 'Kiểm duyệt kho tri thức RAG',
-      desc: 'Chỉ những tài liệu ở trạng thái Đã duyệt mới được Trợ lý AI sử dụng để trích dẫn cho học sinh.',
-      time: 'Hôm qua',
-      unread: false,
-      targetScreen: 'cms-rag' as ScreenId,
-    },
-  ]);
+  const [notifications, setNotifications] = useState<
+    Array<{
+      id: string;
+      title: string;
+      desc: string;
+      time: string;
+      unread: boolean;
+      targetScreen: ScreenId;
+    }>
+  >([]);
 
   React.useEffect(() => {
-    if (currentUser.id === 'guest') return;
+    if (currentUser.id === 'guest') {
+      setNotifications([]);
+      return;
+    }
+    let active = true;
     notificationsApi
       .list()
       .then((res) => {
-        if (res && Array.isArray(res.items) && res.items.length > 0) {
-          setNotifications(
-            res.items.map((n) => {
-              const candidate = n.actionScreen as ScreenId;
-              const safeScreen: ScreenId = [
-                'home',
-                'cms-lessons',
-                'cms-questions',
-                'cms-matrix',
-                'cms-grading',
-                'cms-rag',
-                'cms-feedback',
-                'profile-settings',
-              ].includes(candidate)
-                ? candidate
-                : 'home';
-              return {
-                id: String(n.id),
-                title: n.title,
-                desc: n.desc,
-                time: n.createdAt ? new Date(n.createdAt).toLocaleDateString('vi-VN') : 'Mới',
-                unread: Boolean(n.unread),
-                targetScreen: safeScreen,
-              };
-            }),
-          );
-        }
+        if (!active) return;
+        const rows = Array.isArray(res?.items) ? res.items : [];
+        setNotifications(
+          rows.map((n) => {
+            const candidate = n.actionScreen as ScreenId;
+            const safeScreen: ScreenId = [
+              'home',
+              'cms-lessons',
+              'cms-questions',
+              'cms-matrix',
+              'cms-grading',
+              'cms-rag',
+              'cms-feedback',
+              'profile-settings',
+            ].includes(candidate)
+              ? candidate
+              : 'home';
+            return {
+              id: String(n.id),
+              title: n.title,
+              desc: n.desc,
+              time: n.createdAt ? new Date(n.createdAt).toLocaleDateString('vi-VN') : 'Mới',
+              unread: Boolean(n.unread),
+              targetScreen: safeScreen,
+            };
+          }),
+        );
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setNotifications([]);
+      });
+    return () => {
+      active = false;
+    };
   }, [currentUser.id]);
 
   const unreadNotifCount = notifications.filter((n) => n.unread).length;
@@ -341,30 +342,39 @@ export const QtndWorkspaceLayout: React.FC<QtndWorkspaceLayoutProps> = ({
                   )}
                 </div>
                 <div className="max-h-64 overflow-y-auto space-y-1.5">
-                  {notifications.map((n) => (
-                    <button
-                      key={n.id}
-                      type="button"
-                      onClick={() => {
-                        setNotifications((prev) =>
-                          prev.map((x) => (x.id === n.id ? { ...x, unread: false } : x)),
-                        );
-                        navigateTo(n.targetScreen);
-                        setNotifOpen(false);
-                      }}
-                      className={`w-full text-left p-2.5 rounded-lg border transition cursor-pointer ${
-                        n.unread
-                          ? 'bg-emerald-950/30 border-emerald-500/30'
-                          : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-white">{n.title}</span>
-                        <span className="text-[11px] text-slate-400 shrink-0">{n.time}</span>
-                      </div>
-                      <p className="text-slate-400 mt-1 line-clamp-2">{n.desc}</p>
-                    </button>
-                  ))}
+                  {notifications.length === 0 ? (
+                    <p className="text-slate-400 text-center py-6">Chưa có thông báo mới.</p>
+                  ) : (
+                    notifications.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          if (n.unread) {
+                            setNotifications((prev) =>
+                              prev.map((x) => (x.id === n.id ? { ...x, unread: false } : x)),
+                            );
+                            if (currentUser.id !== 'guest' && /^\d+$/.test(n.id)) {
+                              notificationsApi.markRead(n.id).catch(() => {});
+                            }
+                          }
+                          navigateTo(n.targetScreen);
+                          setNotifOpen(false);
+                        }}
+                        className={`w-full text-left p-2.5 rounded-lg border transition cursor-pointer ${
+                          n.unread
+                            ? 'bg-emerald-950/30 border-emerald-500/30'
+                            : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-white">{n.title}</span>
+                          <span className="text-[11px] text-slate-400 shrink-0">{n.time}</span>
+                        </div>
+                        <p className="text-slate-400 mt-1 line-clamp-2">{n.desc}</p>
+                      </button>
+                    ))
+                  )}
                 </div>
               </div>
             )}

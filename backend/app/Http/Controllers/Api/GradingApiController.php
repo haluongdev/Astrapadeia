@@ -24,6 +24,11 @@ final class GradingApiController
         return $this->controller->history($request);
     }
 
+    public function attemptAnswers(Request $request): JsonResponse
+    {
+        return $this->controller->attemptAnswers($request);
+    }
+
     public function regrade(Request $request): JsonResponse
     {
         return $this->controller->regrade($request);

@@ -52,7 +52,13 @@ final class AIController
 
     public function listRagDocuments(Request $req): JsonResponse
     {
-        return ScholyxJsonResponse::noStore($this->service->listRagDocuments());
+        return ScholyxJsonResponse::noStore($this->service->listRagDocuments($req->query()));
+    }
+
+    public function getRagDocument(Request $req): JsonResponse
+    {
+        $docId = (string)ScholyxRequestInput::route($req, 'docId', '');
+        return ScholyxJsonResponse::noStore($this->service->getRagDocument($docId));
     }
 
     public function saveRagDocument(Request $req): JsonResponse

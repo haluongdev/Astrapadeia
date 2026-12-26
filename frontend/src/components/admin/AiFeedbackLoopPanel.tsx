@@ -29,13 +29,9 @@ const SUBJECT_OPTIONS = [
   { id: 'VAT_LI', label: 'Vật lí' },
   { id: 'HOA_HOC', label: 'Hóa học' },
   { id: 'SINH_HOC', label: 'Sinh học' },
-  { id: 'NGU_VAN', label: 'Ngữ văn' },
   { id: 'LICH_SU', label: 'Lịch sử' },
   { id: 'DIA_LI', label: 'Địa lí' },
-  { id: 'GDKTPL', label: 'GDKT & PL' },
   { id: 'TIENG_ANH', label: 'Tiếng Anh' },
-  { id: 'TIN_HOC', label: 'Tin học' },
-  { id: 'CONG_NGHE', label: 'Công nghệ' },
 ];
 
 const TIER_META: Record<string, { label: string; cls: string }> = {

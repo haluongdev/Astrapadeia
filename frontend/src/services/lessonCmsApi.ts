@@ -85,6 +85,7 @@ export interface CmsLesson {
   createdAt?: string;
   createdBy?: string;
   updatedBy?: string;
+  updatedByName?: string | null;
 }
 
 export interface CmsLessonRow {

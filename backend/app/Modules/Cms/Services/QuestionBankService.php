@@ -71,6 +71,11 @@ final class QuestionBankService
         return mb_strtolower($collapsed, 'UTF-8');
     }
 
+    public static function contentHash(string $value): string
+    {
+        return md5(self::normalizeComparisonText($value));
+    }
+
     private static function escapeLike(string $value): string
     {
         return addcslashes(mb_substr(trim($value), 0, 120), '\\%_');
@@ -150,8 +155,19 @@ final class QuestionBankService
             });
         }
 
-        $items = $q->orderBy('b.ma_ngan_hang')->limit(200)->get();
-        return ['items' => $items, 'total' => $items->count()];
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $limit = max(1, min(200, (int) ($filters['limit'] ?? 200)));
+        $offset = ($page - 1) * $limit;
+
+        $total = (clone $q)->count('b.ma_ngan_hang');
+        $items = $q->orderBy('b.ma_ngan_hang')->offset($offset)->limit($limit)->get();
+        return [
+            'items' => $items,
+            'total' => $total,
+            'page' => $page,
+            'limit' => $limit,
+            'hasMore' => ($offset + $items->count()) < $total,
+        ];
     }
 
     public function saveBank(string $actor, ?string $id, array $body): array
@@ -486,15 +502,26 @@ final class QuestionBankService
             'da_duyet' => $d['status'] === 'published',
             'the' => DatabaseConnection::toPgTextArray($cleanTags),
             'sai_so_cho_phep' => $d['format'] === 'tra_loi_ngan' ? ($d['tolerance'] ?? null) : null,
+            'content_hash' => self::contentHash($d['content']),
         ];
     }
 
-    private function checkDomain(array $data, bool $lock, bool $enforceTierFloor = true): void
-    {
-        $b = $this->db()->table('ngan_hang_cau_hoi')->where('ma_ngan_hang', $data['ma_ngan_hang']);
-        $t = $this->db()->table('chu_de')->where('ma_chu_de', $data['ma_chu_de']);
-        $bank = ($lock ? $b->sharedLock() : $b)->first();
-        $topic = ($lock ? $t->sharedLock() : $t)->first();
+    private function checkDomain(
+        array $data,
+        bool $lock,
+        bool $enforceTierFloor = true,
+        ?array $preloadedBanks = null,
+        ?array $preloadedTopics = null
+    ): void {
+        if ($preloadedBanks !== null && $preloadedTopics !== null) {
+            $bank = $preloadedBanks[$data['ma_ngan_hang']] ?? null;
+            $topic = $preloadedTopics[$data['ma_chu_de']] ?? null;
+        } else {
+            $b = $this->db()->table('ngan_hang_cau_hoi')->where('ma_ngan_hang', $data['ma_ngan_hang']);
+            $t = $this->db()->table('chu_de')->where('ma_chu_de', $data['ma_chu_de']);
+            $bank = ($lock ? $b->sharedLock() : $b)->first();
+            $topic = ($lock ? $t->sharedLock() : $t)->first();
+        }
 
         if (!$bank) {
             throw new BadRequestException('Ngân hàng câu hỏi không tồn tại.', 'VALIDATION_ERROR', ['bankId' => ['Ngân hàng không tồn tại.']]);
@@ -537,21 +564,41 @@ final class QuestionBankService
 
     private function duplicate(array $d, ?string $except = null, ?string $ignoreParentId = null): ?object
     {
+        $targetNorm = self::normalizeComparisonText((string) $d['noi_dung']);
+        $targetHash = (string) ($d['content_hash'] ?? self::contentHash((string) $d['noi_dung']));
+
         $q = $this->db()->table('cau_hoi')
             ->where('ma_chu_de', $d['ma_chu_de'])
             ->where('dinh_dang_cau', $d['dinh_dang_cau'])
             ->where('trang_thai', '<>', 'archived')
-            ->whereRaw(
-                "lower(regexp_replace(btrim(noi_dung), '[[:space:]]+', ' ', 'g')) = lower(regexp_replace(btrim(?), '[[:space:]]+', ' ', 'g'))",
-                [$d['noi_dung']]
-            );
+            ->where('content_hash', $targetHash);
         if ($except !== null) {
             $q->where('ma_cau_hoi', '<>', $except);
         }
         if ($ignoreParentId !== null) {
             $q->where('ma_cau_hoi', '<>', $ignoreParentId);
         }
-        return $q->orderBy('ma_cau_hoi')->first(['ma_cau_hoi']);
+        foreach ($q->orderBy('ma_cau_hoi')->get(['ma_cau_hoi', 'noi_dung']) as $candidate) {
+            if (self::normalizeComparisonText((string) $candidate->noi_dung) === $targetNorm) {
+                return (object) ['ma_cau_hoi' => $candidate->ma_cau_hoi];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Khóa phân mảnh theo ma_chu_de (đồng nhất phạm vi chỉ mục chống trùng lặp) theo thứ tự tăng dần để chống deadlock.
+     *
+     * @param list<string> $topicIds
+     */
+    private function acquireTopicLocks(array $topicIds): void
+    {
+        $unique = array_values(array_unique(array_filter(array_map('strval', $topicIds))));
+        sort($unique, SORT_STRING);
+        $pdo = $this->db()->getPdo();
+        foreach ($unique as $tid) {
+            UnitOfWork::acquireAdvisoryLock($pdo, 20261217, UnitOfWork::hashStringToInt($tid));
+        }
     }
 
     public function saveQuestion(string $actor, ?string $id, array $body): array
@@ -559,7 +606,14 @@ final class QuestionBankService
         $d = $this->questionData($body);
 
         return $this->db()->transaction(function () use ($actor, $id, $body, $d) {
-            UnitOfWork::acquireAdvisoryLock($this->db()->getPdo(), 20261216, 1);
+            $topicsToLock = [(string) $d['ma_chu_de']];
+            if ($id !== null) {
+                $existingTopic = $this->db()->table('cau_hoi')->where('ma_cau_hoi', $id)->value('ma_chu_de');
+                if (is_string($existingTopic) && $existingTopic !== '') {
+                    $topicsToLock[] = $existingTopic;
+                }
+            }
+            $this->acquireTopicLocks($topicsToLock);
             $this->checkDomain($d, true);
             $q = $this->db()->table('cau_hoi');
 
@@ -603,7 +657,7 @@ final class QuestionBankService
         $targetStatus = (string) $d['status'];
 
         return $this->db()->transaction(function () use ($actor, $id, $body, $targetStatus) {
-            UnitOfWork::acquireAdvisoryLock($this->db()->getPdo(), 20261216, 1);
+            UnitOfWork::acquireAdvisoryLock($this->db()->getPdo(), 20261218, UnitOfWork::hashStringToInt($id));
             $q = $this->db()->table('cau_hoi');
             $old = (clone $q)->where('ma_cau_hoi', $id)->lockForUpdate()->first()
                 ?? throw new NotFoundException('Không tìm thấy câu hỏi');
@@ -709,7 +763,7 @@ final class QuestionBankService
         $archiveOriginal = (bool) ($d['archiveOriginal'] ?? false);
 
         return $this->db()->transaction(function () use ($actor, $id, $body, $archiveOriginal) {
-            UnitOfWork::acquireAdvisoryLock($this->db()->getPdo(), 20261216, 1);
+            UnitOfWork::acquireAdvisoryLock($this->db()->getPdo(), 20261218, UnitOfWork::hashStringToInt($id));
             $q = $this->db()->table('cau_hoi');
             $orig = (clone $q)->where('ma_cau_hoi', $id)->lockForUpdate()->first()
                 ?? throw new NotFoundException('Không tìm thấy câu hỏi gốc để nhân bản');
@@ -751,6 +805,7 @@ final class QuestionBankService
                 'the' => $orig->the,
                 'muc_truy_cap' => $targetTier,
                 'trang_thai' => 'draft',
+                'content_hash' => self::contentHash((string) $orig->noi_dung),
                 'created_by' => $actor,
             ]);
 
@@ -775,9 +830,38 @@ final class QuestionBankService
         $allowPartial = (bool) ($data['allowPartial'] ?? false);
 
         return $this->db()->transaction(function () use ($actor, $data, $apply, $allowPartial) {
-            if ($apply) {
-                UnitOfWork::acquireAdvisoryLock($this->db()->getPdo(), 20261216, 1);
+            // Thu thập trước danh sách chủ đề & ngân hàng để khóa phân mảnh tăng dần (chống deadlock) và tránh N+1 query trong vòng lặp
+            $candidateBankIds = [];
+            $candidateTopicIds = [];
+            foreach ($data['rows'] as $rowInput) {
+                if (is_array($rowInput)) {
+                    $bId = trim((string) ($rowInput['bankId'] ?? ''));
+                    $tId = trim((string) ($rowInput['topicId'] ?? ''));
+                    if ($bId !== '') {
+                        $candidateBankIds[] = $bId;
+                    }
+                    if ($tId !== '') {
+                        $candidateTopicIds[] = $tId;
+                    }
+                }
             }
+            $candidateBankIds = array_values(array_unique($candidateBankIds));
+            $candidateTopicIds = array_values(array_unique($candidateTopicIds));
+
+            if ($apply && $candidateTopicIds !== []) {
+                $this->acquireTopicLocks($candidateTopicIds);
+            }
+
+            $bankQuery = $this->db()->table('ngan_hang_cau_hoi')->whereIn('ma_ngan_hang', $candidateBankIds ?: ['__none__']);
+            $topicQuery = $this->db()->table('chu_de')->whereIn('ma_chu_de', $candidateTopicIds ?: ['__none__']);
+            $preloadedBanks = ($apply ? $bankQuery->orderBy('ma_ngan_hang')->sharedLock() : $bankQuery)
+                ->get()
+                ->keyBy('ma_ngan_hang')
+                ->all();
+            $preloadedTopics = ($apply ? $topicQuery->orderBy('ma_chu_de')->sharedLock() : $topicQuery)
+                ->get()
+                ->keyBy('ma_chu_de')
+                ->all();
 
             $seen = [];
             $items = [];
@@ -797,7 +881,7 @@ final class QuestionBankService
                 try {
                     $input['status'] = 'draft';
                     $d = $this->questionData($input);
-                    $this->checkDomain($d, $apply);
+                    $this->checkDomain($d, $apply, true, $preloadedBanks, $preloadedTopics);
 
                     $key = self::json([
                         $d['ma_chu_de'],
