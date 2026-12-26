@@ -2,15 +2,23 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUp,
   CheckCircle2,
   Clock,
   Eye,
   FileText,
+  Loader2,
+  Lock,
   Pencil,
+  Plus,
   RefreshCw,
   RotateCcw,
+  Search,
   Send,
   ShieldAlert,
+  Trash2,
   X,
 } from 'lucide-react';
 import { formatApiError } from '../../../services/http/apiClient';
@@ -19,6 +27,8 @@ import {
   qtndApi,
   type AccessTier,
   type QtndExamDetailResponse,
+  type QtndExamQuestionRow,
+  type QtndExamReplacementCandidate,
   type QtndExamRow,
   type QtndExamStatus,
 } from '../../../services/qtndApi';
@@ -49,6 +59,26 @@ const PART_TITLES: Record<string, string> = {
   phan_III: 'Phần III · Câu trắc nghiệm trả lời ngắn',
 };
 
+const SHOW_ANSWERS_LABELS: Record<'sau_khi_nop' | 'sau_khi_dong' | 'khong_hien', string> = {
+  sau_khi_nop: 'Hiện ngay sau khi nộp bài',
+  sau_khi_dong: 'Chỉ hiện sau khi đóng đề',
+  khong_hien: 'Không hiện đáp án/lời giải',
+};
+
+function toDatetimeLocalValue(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function defaultPointsForPart(part: 'phan_I' | 'phan_II' | 'phan_III'): number {
+  if (part === 'phan_II') return 1.0;
+  if (part === 'phan_III') return 0.5;
+  return 0.25;
+}
+
 export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
   catalog,
   refreshSignal,
@@ -73,13 +103,30 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
 
-  // Metadata edit state
+  // Metadata edit state (bao gồm 7 cấu hình ca thi của `de_thi`)
   const [editingMeta, setEditingMeta] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editDuration, setEditDuration] = useState(50);
   const [editType, setEditType] = useState<'luyen_de' | 'thi_thu' | 'chuyen_de' | 'kiem_tra_dau_vao'>('thi_thu');
   const [editTier, setEditTier] = useState<AccessTier>('free');
   const [editPassText, setEditPassText] = useState('5.00');
+  const [editYear, setEditYear] = useState<string>('');
+  const [editMaxAttempts, setEditMaxAttempts] = useState<string>('');
+  const [editOpenAt, setEditOpenAt] = useState<string>('');
+  const [editCloseAt, setEditCloseAt] = useState<string>('');
+  const [editShuffleQuestions, setEditShuffleQuestions] = useState<boolean>(false);
+  const [editShuffleOptions, setEditShuffleOptions] = useState<boolean>(false);
+  const [editShowAnswers, setEditShowAnswers] = useState<'sau_khi_nop' | 'sau_khi_dong' | 'khong_hien'>('sau_khi_nop');
+
+  // Exam Composer Modal State (Swap or Add question on draft exam)
+  const [composerMode, setComposerMode] = useState<
+    | { kind: 'swap'; sourceQuestion: QtndExamQuestionRow }
+    | { kind: 'add'; part: 'phan_I' | 'phan_II' | 'phan_III'; pointsText: string }
+    | null
+  >(null);
+  const [candidateSearch, setCandidateSearch] = useState('');
+  const [candidates, setCandidates] = useState<QtndExamReplacementCandidate[]>([]);
+  const [loadingCandidates, setLoadingCandidates] = useState(false);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -125,6 +172,13 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
       setEditType(detail.item.loai_de);
       setEditTier(detail.item.muc_truy_cap);
       setEditPassText(Number(detail.item.nguong_dat).toFixed(2));
+      setEditYear(detail.item.nam != null ? String(detail.item.nam) : '');
+      setEditMaxAttempts(detail.item.so_lan_lam_toi_da != null ? String(detail.item.so_lan_lam_toi_da) : '');
+      setEditOpenAt(toDatetimeLocalValue(detail.item.mo_luc));
+      setEditCloseAt(toDatetimeLocalValue(detail.item.dong_luc));
+      setEditShuffleQuestions(Boolean(detail.item.xao_tron_cau));
+      setEditShuffleOptions(Boolean(detail.item.xao_tron_phuong_an));
+      setEditShowAnswers(detail.item.hien_dap_an ?? 'sau_khi_nop');
     } catch (err) {
       setError(formatApiError(err, 'Không tải được chi tiết đề thi.'));
     } finally {
@@ -146,6 +200,12 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
       setActionError('Ngưỡng điểm đạt không hợp lệ (hỗ trợ cả dấu phẩy và dấu chấm).');
       return;
     }
+    const openIso = editOpenAt.trim() ? new Date(editOpenAt).toISOString() : null;
+    const closeIso = editCloseAt.trim() ? new Date(editCloseAt).toISOString() : null;
+    if (openIso && closeIso && new Date(closeIso).getTime() <= new Date(openIso).getTime()) {
+      setActionError('Thời gian đóng đề phải sau thời gian mở đề.');
+      return;
+    }
     setActionBusy(true);
     setActionError('');
     try {
@@ -155,17 +215,160 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
         examType: editType,
         tier: editTier,
         passCents: Math.round(parsedPass * 100),
+        year: editYear.trim() ? Number(editYear) : null,
+        maxAttempts: editMaxAttempts.trim() ? Number(editMaxAttempts) : null,
+        openAt: openIso,
+        closeAt: closeIso,
+        shuffleQuestions: editShuffleQuestions,
+        shuffleOptions: editShuffleOptions,
+        showAnswersPolicy: editShowAnswers,
         expectedVersion: selectedDetail.item.phien_ban,
       });
       setSelectedDetail(updated);
       setEditingMeta(false);
       setLocalRev((v) => v + 1);
-      onNotify?.(`Đã cập nhật thông tin đề thi "${updated.item.tieu_de}".`);
+      onNotify?.(`Đã cập nhật thông tin & cấu hình ca thi cho đề "${updated.item.tieu_de}".`);
     } catch (err) {
       setActionError(formatApiError(err, 'Không thể cập nhật thông tin đề thi.'));
     } finally {
       setActionBusy(false);
     }
+  };
+
+  const canComposeStructure = Boolean(
+    selectedDetail &&
+      selectedDetail.item.trang_thai === 'draft' &&
+      selectedDetail.validation.attemptCount === 0,
+  );
+
+  useEffect(() => {
+    if (!composerMode || !selectedDetail) return;
+    let active = true;
+    setLoadingCandidates(true);
+    qtndApi
+      .getExamReplacementCandidates(selectedDetail.item.ma_de, {
+        questionId: composerMode.kind === 'swap' ? composerMode.sourceQuestion.ma_cau_hoi : undefined,
+        part: composerMode.kind === 'add' ? composerMode.part : undefined,
+        q: candidateSearch.trim() || undefined,
+        limit: 30,
+      })
+      .then((res) => {
+        if (active) setCandidates(res.items ?? []);
+      })
+      .catch((err) => {
+        if (active) setActionError(formatApiError(err, 'Không tải được danh sách câu hỏi ứng viên.'));
+      })
+      .finally(() => {
+        if (active) setLoadingCandidates(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [composerMode, candidateSearch, selectedDetail?.item.ma_de]);
+
+  const commitQuestionList = async (
+    nextItems: Array<{ ma_cau_hoi: string; phan_thi: 'phan_I' | 'phan_II' | 'phan_III'; diem_toi_da: number }>,
+    successMsg: string,
+  ) => {
+    if (!selectedDetail) return;
+    setActionBusy(true);
+    setActionError('');
+    try {
+      const updated = await qtndApi.updateExamQuestions(selectedDetail.item.ma_de, {
+        expectedVersion: selectedDetail.item.phien_ban,
+        items: nextItems,
+      });
+      setSelectedDetail(updated);
+      setLocalRev((v) => v + 1);
+      onNotify?.(successMsg);
+    } catch (err) {
+      setActionError(formatApiError(err, 'Không thể cập nhật danh sách câu hỏi của đề nháp.'));
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleSwapQuestion = async (replacementQuestionId: string) => {
+    if (!selectedDetail || composerMode?.kind !== 'swap') return;
+    setActionBusy(true);
+    setActionError('');
+    try {
+      const updated = await qtndApi.swapExamQuestion(
+        selectedDetail.item.ma_de,
+        composerMode.sourceQuestion.ma_cau_hoi,
+        {
+          replacementQuestionId,
+          expectedVersion: selectedDetail.item.phien_ban,
+        },
+      );
+      setSelectedDetail(updated);
+      setComposerMode(null);
+      setCandidateSearch('');
+      setLocalRev((v) => v + 1);
+      onNotify?.(`Đã hoán đổi câu ${composerMode.sourceQuestion.thu_tu} thành công.`);
+    } catch (err) {
+      setActionError(formatApiError(err, 'Không thể hoán đổi câu hỏi.'));
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleAddCandidateQuestion = async (candidate: QtndExamReplacementCandidate) => {
+    if (!selectedDetail || composerMode?.kind !== 'add') return;
+    const pts = parseDecimalInput(composerMode.pointsText);
+    if (pts === null || pts <= 0) {
+      setActionError('Điểm tối đa của câu mới thêm phải lớn hơn 0.');
+      return;
+    }
+    const existing = selectedDetail.questions.map((q) => ({
+      ma_cau_hoi: q.ma_cau_hoi,
+      phan_thi: (q.phan_thi as 'phan_I' | 'phan_II' | 'phan_III') || 'phan_I',
+      diem_toi_da: Number(q.diem_toi_da),
+    }));
+    existing.push({
+      ma_cau_hoi: candidate.ma_cau_hoi,
+      phan_thi: composerMode.part,
+      diem_toi_da: pts,
+    });
+    await commitQuestionList(existing, `Đã thêm câu hỏi ${candidate.ma_cau_hoi} vào đề nháp.`);
+    setComposerMode(null);
+    setCandidateSearch('');
+  };
+
+  const handleRemoveQuestion = async (questionId: string) => {
+    if (!selectedDetail) return;
+    const remaining = selectedDetail.questions
+      .filter((q) => q.ma_cau_hoi !== questionId)
+      .map((q) => ({
+        ma_cau_hoi: q.ma_cau_hoi,
+        phan_thi: (q.phan_thi as 'phan_I' | 'phan_II' | 'phan_III') || 'phan_I',
+        diem_toi_da: Number(q.diem_toi_da),
+      }));
+    await commitQuestionList(remaining, 'Đã gỡ câu hỏi khỏi đề thi nháp.');
+  };
+
+  const handleMoveQuestionInPart = async (
+    partKey: 'phan_I' | 'phan_II' | 'phan_III',
+    questionId: string,
+    delta: -1 | 1,
+  ) => {
+    if (!selectedDetail) return;
+    const partList = selectedDetail.questions.filter((q) => q.phan_thi === partKey);
+    const idx = partList.findIndex((q) => q.ma_cau_hoi === questionId);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= partList.length) return;
+    const reorderedPart = [...partList];
+    const [moved] = reorderedPart.splice(idx, 1);
+    reorderedPart.splice(targetIdx, 0, moved);
+
+    const rebuilt: Array<{ ma_cau_hoi: string; phan_thi: 'phan_I' | 'phan_II' | 'phan_III'; diem_toi_da: number }> = [];
+    for (const p of ['phan_I', 'phan_II', 'phan_III'] as const) {
+      const src = p === partKey ? reorderedPart : selectedDetail.questions.filter((q) => q.phan_thi === p);
+      for (const q of src) {
+        rebuilt.push({ ma_cau_hoi: q.ma_cau_hoi, phan_thi: p, diem_toi_da: Number(q.diem_toi_da) });
+      }
+    }
+    await commitQuestionList(rebuilt, 'Đã cập nhật thứ tự câu hỏi trong đề nháp.');
   };
 
   const handleStatusChange = async (exam: QtndExamRow, nextStatus: QtndExamStatus) => {
@@ -534,7 +737,45 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
             </div>
           )}
 
-          {/* Edit Exam Metadata Form */}
+          {/* Tóm tắt 7 cấu hình ca thi hiện tại */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-[#0b1120] border border-slate-800 rounded-xl p-3 text-slate-300">
+            <div>
+              <span className="text-slate-500 block">Năm / Số lượt tối đa</span>
+              <strong className="text-white">
+                {selectedDetail.item.nam ?? '—'} ·{' '}
+                {selectedDetail.item.so_lan_lam_toi_da != null
+                  ? `${selectedDetail.item.so_lan_lam_toi_da} lần`
+                  : 'Không giới hạn'}
+              </strong>
+            </div>
+            <div>
+              <span className="text-slate-500 block">Mở đề · Đóng đề</span>
+              <strong className="text-white">
+                {selectedDetail.item.mo_luc
+                  ? new Date(selectedDetail.item.mo_luc).toLocaleString('vi-VN')
+                  : 'Mở tự do'}{' '}
+                →{' '}
+                {selectedDetail.item.dong_luc
+                  ? new Date(selectedDetail.item.dong_luc).toLocaleString('vi-VN')
+                  : 'Không đóng'}
+              </strong>
+            </div>
+            <div>
+              <span className="text-slate-500 block">Xáo trộn đề thi</span>
+              <strong className="text-cyan-300">
+                {selectedDetail.item.xao_tron_cau ? 'Trộn câu' : 'Giữ thứ tự câu'} ·{' '}
+                {selectedDetail.item.xao_tron_phuong_an ? 'Trộn A/B/C/D' : 'Giữ A/B/C/D'}
+              </strong>
+            </div>
+            <div>
+              <span className="text-slate-500 block">Chính sách hiện đáp án</span>
+              <strong className="text-emerald-300">
+                {SHOW_ANSWERS_LABELS[selectedDetail.item.hien_dap_an] ?? selectedDetail.item.hien_dap_an}
+              </strong>
+            </div>
+          </div>
+
+          {/* Edit Exam Metadata & 7 Session Config Form */}
           {editingMeta && (
             <div className="p-4 rounded-xl bg-[#0b1120] border border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
               <label className="grid gap-1 lg:col-span-2">
@@ -595,6 +836,78 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
                   onChange={(e) => setEditPassText(e.target.value)}
                 />
               </label>
+              <label className="grid gap-1">
+                <span className="text-xs font-semibold text-slate-300">Năm thi / Bộ đề (`nam`)</span>
+                <input
+                  type="number"
+                  min={2000}
+                  max={2100}
+                  placeholder="VD: 2026"
+                  className={inputCls}
+                  value={editYear}
+                  onChange={(e) => setEditYear(e.target.value)}
+                />
+              </label>
+              <label className="grid gap-1">
+                <span className="text-xs font-semibold text-slate-300">Số lần làm tối đa (`so_lan_lam_toi_da`)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  placeholder="Để trống = không giới hạn"
+                  className={inputCls}
+                  value={editMaxAttempts}
+                  onChange={(e) => setEditMaxAttempts(e.target.value)}
+                />
+              </label>
+              <label className="grid gap-1">
+                <span className="text-xs font-semibold text-slate-300">Chính sách hiện đáp án (`hien_dap_an`)</span>
+                <select
+                  className={inputCls}
+                  value={editShowAnswers}
+                  onChange={(e) => setEditShowAnswers(e.target.value as typeof editShowAnswers)}
+                >
+                  <option value="sau_khi_nop">Hiện ngay sau khi nộp bài</option>
+                  <option value="sau_khi_dong">Chỉ hiện sau khi đóng đề</option>
+                  <option value="khong_hien">Không hiện đáp án/lời giải</option>
+                </select>
+              </label>
+              <label className="grid gap-1">
+                <span className="text-xs font-semibold text-slate-300">Thời gian mở đề (`mo_luc`)</span>
+                <input
+                  type="datetime-local"
+                  className={inputCls}
+                  value={editOpenAt}
+                  onChange={(e) => setEditOpenAt(e.target.value)}
+                />
+              </label>
+              <label className="grid gap-1">
+                <span className="text-xs font-semibold text-slate-300">Thời gian đóng đề (`dong_luc`)</span>
+                <input
+                  type="datetime-local"
+                  className={inputCls}
+                  value={editCloseAt}
+                  onChange={(e) => setEditCloseAt(e.target.value)}
+                />
+              </label>
+              <div className="flex flex-col justify-center gap-2 pt-1 text-xs text-slate-200">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editShuffleQuestions}
+                    onChange={(e) => setEditShuffleQuestions(e.target.checked)}
+                  />
+                  <span>Xáo trộn thứ tự câu trong từng phần (`xao_tron_cau`)</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editShuffleOptions}
+                    onChange={(e) => setEditShuffleOptions(e.target.checked)}
+                  />
+                  <span>Xáo trộn phương án A/B/C/D (`xao_tron_phuong_an`)</span>
+                </label>
+              </div>
               <div className="sm:col-span-2 lg:col-span-3 flex items-center gap-2 pt-1">
                 <button
                   type="button"
@@ -615,6 +928,45 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
             </div>
           )}
 
+          {/* Exam Composer Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0b1120] border border-slate-800 px-3.5 py-2.5 text-xs">
+            <div className="flex items-center gap-2 text-slate-300">
+              {canComposeStructure ? (
+                <span className="text-emerald-300 font-semibold">
+                  Chế độ Soạn đề (Bản nháp): có thể hoán đổi câu tương đương, thêm, xóa hoặc đổi thứ tự câu hỏi.
+                </span>
+              ) : (
+                <span className="text-amber-300 inline-flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5" />
+                  Đề thi đã xuất bản / lưu trữ hoặc đã có lượt làm bài — cấu trúc câu hỏi được khóa toàn vẹn.
+                </span>
+              )}
+            </div>
+            {canComposeStructure && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['phan_I', 'phan_II', 'phan_III'] as const).map((pKey, i) => (
+                  <button
+                    key={pKey}
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => {
+                      setCandidateSearch('');
+                      setComposerMode({
+                        kind: 'add',
+                        part: pKey,
+                        pointsText: defaultPointsForPart(pKey).toFixed(2),
+                      });
+                    }}
+                    className={`${btnSecondary} !py-1 !px-2.5 !text-[11px] inline-flex items-center gap-1`}
+                  >
+                    <Plus className="w-3 h-3 text-emerald-400" />
+                    <span>Thêm câu Phần {i + 1}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Questions Grouped by 3 Parts */}
           <div className="space-y-4 max-h-[460px] overflow-y-auto pr-1">
             {groupedParts.length === 0 ? (
@@ -625,7 +977,7 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
                   <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 border-b border-slate-800 pb-1">
                     {part.title} ({part.questions.length} câu)
                   </div>
-                  {part.questions.map((q) => {
+                  {part.questions.map((q, partIdx) => {
                     const opts = Array.isArray(q.du_lieu_cau_hoi?.phuong_an)
                       ? q.du_lieu_cau_hoi.phuong_an
                       : [];
@@ -652,9 +1004,55 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
                               <span className="text-slate-400">{q.ten_chu_de}</span>
                             )}
                           </div>
-                          <span className="px-2 py-0.5 rounded border border-slate-700 text-slate-300">
-                            Gói hiệu lực: {TIER_LABELS[q.effective_tier] || q.effective_tier}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded border border-slate-700 text-slate-300">
+                              Gói hiệu lực: {TIER_LABELS[q.effective_tier] || q.effective_tier}
+                            </span>
+                            {canComposeStructure && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={actionBusy}
+                                  onClick={() => {
+                                    setCandidateSearch('');
+                                    setComposerMode({ kind: 'swap', sourceQuestion: q });
+                                  }}
+                                  className="px-2 py-0.5 rounded bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                  title="Hoán đổi câu hỏi tương đương"
+                                >
+                                  <ArrowLeftRight className="w-3 h-3" />
+                                  <span>Đổi câu</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionBusy || partIdx === 0}
+                                  onClick={() => void handleMoveQuestionInPart(part.key, q.ma_cau_hoi, -1)}
+                                  className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-300 cursor-pointer"
+                                  title="Đưa lên"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionBusy || partIdx === part.questions.length - 1}
+                                  onClick={() => void handleMoveQuestionInPart(part.key, q.ma_cau_hoi, 1)}
+                                  className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-300 cursor-pointer"
+                                  title="Đưa xuống"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionBusy}
+                                  onClick={() => void handleRemoveQuestion(q.ma_cau_hoi)}
+                                  className="p-1 rounded bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 cursor-pointer"
+                                  title="Gỡ câu khỏi đề nháp"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
 
                         <div className="text-slate-100 text-sm">
@@ -717,6 +1115,119 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
                 </div>
               ))
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal chọn câu hỏi tương đương / thêm câu mới vào đề nháp */}
+      {composerMode && selectedDetail && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-3xl max-h-[85vh] flex flex-col rounded-2xl bg-[#0d1428] border border-slate-700 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <h4 className="text-sm sm:text-base font-bold text-white">
+                  {composerMode.kind === 'swap'
+                    ? `Hoán đổi Câu ${composerMode.sourceQuestion.thu_tu} (${composerMode.sourceQuestion.ten_chu_de || composerMode.sourceQuestion.ma_chu_de})`
+                    : `Thêm câu hỏi vào ${PART_TITLES[composerMode.part]}`}
+                </h4>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Chỉ hiển thị câu hỏi đã xuất bản, cùng môn, đúng định dạng và không vượt gói truy cập ({TIER_LABELS[selectedDetail.item.muc_truy_cap]}).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setComposerMode(null)}
+                className="p-2 rounded-lg text-slate-400 hover:text-white border border-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-5 py-3 border-b border-slate-800 bg-[#0b1120] flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={candidateSearch}
+                  onChange={(e) => setCandidateSearch(e.target.value)}
+                  placeholder="Tìm câu hỏi theo nội dung, mã câu hoặc tên chủ đề..."
+                  className={`${inputCls} w-full pl-9`}
+                />
+              </div>
+              {composerMode.kind === 'add' && (
+                <label className="flex items-center gap-2 text-xs text-slate-300">
+                  <span>Điểm tối đa:</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    className={`${inputCls} w-20`}
+                    value={composerMode.pointsText}
+                    onChange={(e) =>
+                      setComposerMode({ ...composerMode, pointsText: e.target.value })
+                    }
+                  />
+                </label>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-2.5">
+              {loadingCandidates ? (
+                <div className="py-12 flex items-center justify-center gap-2 text-slate-400 text-xs">
+                  <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+                  <span>Đang tìm câu hỏi tương đương...</span>
+                </div>
+              ) : candidates.length === 0 ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  Không có câu hỏi ứng viên phù hợp (chưa nằm trong đề và thỏa gói truy cập).
+                </div>
+              ) : (
+                candidates.map((cand) => (
+                  <div
+                    key={cand.ma_cau_hoi}
+                    className="p-3.5 rounded-xl bg-[#0b1120] border border-slate-800 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                  >
+                    <div className="space-y-1.5 min-w-0 flex-1 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-slate-400">{cand.ma_cau_hoi}</span>
+                        <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200">
+                          {LEVEL_LABELS[cand.muc_do] || cand.muc_do}
+                        </span>
+                        <span className="text-slate-300">{cand.ten_chu_de}</span>
+                        {cand.same_topic && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                            Cùng chủ đề
+                          </span>
+                        )}
+                        {cand.same_level && (
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">
+                            Cùng mức độ
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-sm text-slate-100">
+                        <RichLessonContent content={cand.noi_dung} />
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() =>
+                        composerMode.kind === 'swap'
+                          ? void handleSwapQuestion(cand.ma_cau_hoi)
+                          : void handleAddCandidateQuestion(cand)
+                      }
+                      className={`${btnPrimary} shrink-0`}
+                    >
+                      {composerMode.kind === 'swap' ? 'Chọn thay thế' : 'Thêm vào đề'}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

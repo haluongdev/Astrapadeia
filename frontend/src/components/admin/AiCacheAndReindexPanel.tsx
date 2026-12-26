@@ -21,6 +21,7 @@ import { formatApiError } from '../../services/http/apiClient';
 
 interface AiCacheAndReindexPanelProps {
   onHealthUpdate?: (health: RagHealthResponse) => void;
+  readOnly?: boolean;
 }
 
 const fmtNum = (n: number): string => n.toLocaleString('vi-VN');
@@ -57,6 +58,7 @@ const statusBadge = (status: RagReindexRunItem['status']): { label: string; cls:
 
 export const AiCacheAndReindexPanel: React.FC<AiCacheAndReindexPanelProps> = ({
   onHealthUpdate,
+  readOnly = false,
 }) => {
   const [health, setHealth] = useState<RagHealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -124,8 +126,8 @@ export const AiCacheAndReindexPanel: React.FC<AiCacheAndReindexPanelProps> = ({
     };
   }, [activeRunUuid, activeRunStatus, loadHealth]);
 
-  const canManageCache = Boolean(health?.permissions?.canManageCache);
-  const canTriggerReindex = Boolean(health?.permissions?.canTriggerReindex);
+  const canManageCache = !readOnly && Boolean(health?.permissions?.canManageCache);
+  const canTriggerReindex = !readOnly && Boolean(health?.permissions?.canTriggerReindex);
   const isReindexActive =
     trackedRun !== null && (trackedRun.status === 'queued' || trackedRun.status === 'running');
 

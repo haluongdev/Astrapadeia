@@ -35,6 +35,7 @@ final class AssetUpload
         'jpeg' => ['image/jpeg'],
         'png' => ['image/png'],
         'webp' => ['image/webp'],
+        'gif' => ['image/gif'],
         'mp4' => ['video/mp4'],
         'webm' => ['video/webm'],
     ];
@@ -155,7 +156,7 @@ final class AssetUpload
         $head = (string) file_get_contents($path, false, null, 0, min($size, 4096));
         $valid = match ($ext) {
             'pdf' => $this->pdfEnvelope($path, $head, $size),
-            'jpg', 'jpeg', 'png', 'webp' => $this->validateImage($path, $head, $ext, $mime),
+            'jpg', 'jpeg', 'png', 'webp', 'gif' => $this->validateImage($path, $head, $ext, $mime),
             'webm' => $this->validateWebm($path, $head),
             'mp4' => $this->validateMp4($path, $head, $size),
             'txt' => mb_check_encoding((string) file_get_contents($path), 'UTF-8') && !str_contains($head, "\0"),
@@ -476,6 +477,7 @@ final class AssetUpload
             'jpg', 'jpeg' => str_starts_with($head, "\xFF\xD8\xFF"),
             'png' => str_starts_with($head, "\x89PNG\r\n\x1A\n"),
             'webp' => strlen($head) >= 12 && substr($head, 0, 4) === 'RIFF' && substr($head, 8, 4) === 'WEBP',
+            'gif' => str_starts_with($head, 'GIF87a') || str_starts_with($head, 'GIF89a'),
             default => false,
         };
         if (!$magicOk) {

@@ -59,6 +59,11 @@ final class CurriculumApiController
         return ScholyxJsonResponse::make($this->service->deleteComment($lessonId, $commentId, ScholyxRequestInput::actorId($req)));
     }
 
+    public function listModerationComments(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->listCommentsForModeration($req->query()));
+    }
+
     public function getLessonQuestions(Request $req): JsonResponse
     {
         $lessonId = (string)ScholyxRequestInput::route($req, 'lessonId', '');

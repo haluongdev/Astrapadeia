@@ -99,6 +99,7 @@ export interface QtndQuestionPayload {
 
 export interface QtndQuestionImageUploadResponse {
   url: string;
+  assetId?: string;
   filename: string;
   size: number;
   mimeType: string;
@@ -197,6 +198,13 @@ export interface QtndExamRow {
   muc_truy_cap: AccessTier;
   thang_diem: number;
   nguong_dat: number;
+  nam: number | null;
+  so_lan_lam_toi_da: number | null;
+  mo_luc: string | null;
+  dong_luc: string | null;
+  xao_tron_cau: boolean;
+  xao_tron_phuong_an: boolean;
+  hien_dap_an: 'sau_khi_nop' | 'sau_khi_dong' | 'khong_hien';
   phien_ban: number;
   ma_khuon: string | null;
   ten_khuon: string | null;
@@ -208,6 +216,22 @@ export interface QtndExamRow {
   so_luot_lam: number;
   created_at: string | null;
   updated_at: string | null;
+}
+
+export interface QtndExamReplacementCandidate {
+  ma_cau_hoi: string;
+  noi_dung: string;
+  dinh_dang_cau: QtndQuestionFormat;
+  phan_thi_de_xuat: 'phan_I' | 'phan_II' | 'phan_III';
+  muc_do: QtndQuestionLevel;
+  ma_chu_de: string;
+  ten_chu_de: string;
+  ma_ngan_hang: string | null;
+  ten_ngan_hang: string | null;
+  effective_tier: AccessTier;
+  same_topic: boolean;
+  same_level: boolean;
+  match_score: number;
 }
 
 export interface QtndExamQuestionRow {
@@ -493,11 +517,49 @@ export const qtndApi = {
       examType?: 'luyen_de' | 'thi_thu' | 'chuyen_de' | 'kiem_tra_dau_vao';
       tier?: AccessTier;
       passCents?: number;
+      year?: number | null;
+      maxAttempts?: number | null;
+      openAt?: string | null;
+      closeAt?: string | null;
+      shuffleQuestions?: boolean;
+      shuffleOptions?: boolean;
+      showAnswersPolicy?: 'sau_khi_nop' | 'sau_khi_dong' | 'khong_hien';
       expectedVersion: number;
     },
   ) => qtnd.patch<QtndExamDetailResponse>(`/exams/${encodeURIComponent(id)}`, body),
   updateExamStatus: (id: string, body: { status: QtndExamStatus; expectedVersion: number }) =>
     qtnd.patch<QtndExamDetailResponse>(`/exams/${encodeURIComponent(id)}/status`, body),
+  getExamReplacementCandidates: (
+    id: string,
+    params?: { questionId?: string; part?: 'phan_I' | 'phan_II' | 'phan_III'; q?: string; limit?: number },
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.questionId) query.set('questionId', params.questionId);
+    if (params?.part) query.set('part', params.part);
+    if (params?.q?.trim()) query.set('q', params.q.trim());
+    if (params?.limit) query.set('limit', String(params.limit));
+    const qs = query.toString();
+    return request<{ examId: string; items: QtndExamReplacementCandidate[]; totalEligible: number }>(
+      `/api/cms/qtnd/exams/${encodeURIComponent(id)}/replacement-candidates${qs ? `?${qs}` : ''}`,
+      { cache: 'no-store' },
+    );
+  },
+  swapExamQuestion: (
+    id: string,
+    questionId: string,
+    body: { replacementQuestionId: string; expectedVersion: number },
+  ) =>
+    qtnd.post<QtndExamDetailResponse>(
+      `/exams/${encodeURIComponent(id)}/questions/${encodeURIComponent(questionId)}/swap`,
+      body,
+    ),
+  updateExamQuestions: (
+    id: string,
+    body: {
+      expectedVersion: number;
+      items: Array<{ ma_cau_hoi: string; phan_thi: 'phan_I' | 'phan_II' | 'phan_III'; diem_toi_da: number }>;
+    },
+  ) => qtnd.put<QtndExamDetailResponse>(`/exams/${encodeURIComponent(id)}/questions`, body),
 
   // Grading & Regrade
   listGradingQueue: () => grading.get<{ items: GradingQueueItem[] }>('/queue'),

@@ -1,4 +1,17 @@
 import type { LessonKeyPoint } from "../../types";
+import {
+  isValidQuestionImageUrl,
+  resolveQuestionImageUrl,
+} from "../../utils/questionMedia";
+
+export function isValidKeyPointImageUrl(url?: string | null): boolean {
+  if (!url) return false;
+  return isValidQuestionImageUrl(url);
+}
+
+export function resolveKeyPointImageUrl(url?: string | null): string | null {
+  return resolveQuestionImageUrl(url);
+}
 
 /**
  * Chuẩn hóa patch ảnh minh họa của đầu mục kiến thức trọng tâm:

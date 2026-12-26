@@ -39,7 +39,20 @@ final class AssetRepository
             ->selectRaw("case when a.loai_tai_nguyen = 'video' and a.nguon_tai_nguyen = 'upload' then split_part(a.ten_file_luu_tru, '.', 1) end as media_version")
             ->addSelect('a.ten_file_goc', 'a.nguoi_tai_len', 'a.created_at', 'a.updated_at', 'uploader.full_name as uploader_name')
             ->selectSub(DB::connection('pgsql')->table('bai_giang_tai_nguyen')->whereColumn('tai_nguyen_id', 'a.id')->selectRaw('count(*)'), 'lesson_count')
-            ->selectSub(DB::connection('pgsql')->table('chu_de_tai_nguyen')->whereColumn('tai_nguyen_id', 'a.id')->selectRaw('count(*)'), 'topic_count');
+            ->selectSub(DB::connection('pgsql')->table('chu_de_tai_nguyen')->whereColumn('tai_nguyen_id', 'a.id')->selectRaw('count(*)'), 'topic_count')
+            ->selectSub(
+                DB::connection('pgsql')->table('cau_hoi')
+                    ->whereRaw("(du_lieu_cau_hoi->>'imageUrl') = ('/api/media/cms-images/' || a.id::text)")
+                    ->selectRaw('count(*)'),
+                'question_count'
+            )
+            ->selectSub(
+                DB::connection('pgsql')->table('bai_giang')
+                    ->whereNotNull('cms_published_key_points')
+                    ->whereRaw("cms_published_key_points::text LIKE ('%/api/media/cms-images/' || a.id::text || '%')")
+                    ->selectRaw('count(*)'),
+                'key_point_count'
+            );
     }
 
     public static function linked(string $parent, string $id, bool $onlyActive = false): Builder

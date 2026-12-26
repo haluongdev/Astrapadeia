@@ -13,7 +13,12 @@ import { InfoTooltip } from "../common/InfoTooltip";
 import { RichLessonContent } from "../common/RichLessonContent";
 import { MathEditorDialog } from "../math-editor/MathEditorDialog";
 import { useMathEditor } from "../math-editor/useMathEditor";
-import { normalizeKeyPointImage } from "./keyPointsUtils";
+import { CmsMediaPickerModal } from "../common/CmsMediaPickerModal";
+import {
+  isValidKeyPointImageUrl,
+  normalizeKeyPointImage,
+  resolveKeyPointImageUrl,
+} from "./keyPointsUtils";
 
 interface KeyPointsManagerPanelProps {
   lessonId: string;
@@ -42,6 +47,7 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
   } | null>(null);
   const kpTextareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const mathEditor = useMathEditor();
+  const [mediaPickerIdx, setMediaPickerIdx] = useState<number | null>(null);
   const draftMode = draftItems !== undefined;
   const items = draftItems ?? legacyItems;
   const loadedLessonId = draftMode ? lessonId : legacyLoadedId;
@@ -430,16 +436,28 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
               )}
             </div>
 
-            {/* Quản lý hình ảnh minh họa link ngoài + ghi rõ nguồn */}
+            {/* Quản lý hình ảnh minh họa (Kho Media CMS hoặc HTTPS URL + ghi rõ nguồn) */}
             <div className="p-3.5 rounded-lg bg-[#0b1120] border border-slate-800 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
                   <ImageIcon className="w-3.5 h-3.5" />
-                  <span>Hình ảnh minh họa (HTTPS URL & Ghi nguồn trích dẫn)</span>
+                  <span>Hình ảnh minh họa (Kho Media CMS hoặc HTTPS URL)</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  {kp.image?.url && /^https:\/\//i.test(kp.image.url) && (
-                    <span className="text-[11px] text-emerald-400">Hợp lệ HTTPS</span>
+                  {kp.image?.url && isValidKeyPointImageUrl(kp.image.url) && (
+                    <span className="text-[11px] text-emerald-400">
+                      {kp.image.url.startsWith("/api/media/") ? "Kho Media CMS" : "Hợp lệ HTTPS"}
+                    </span>
+                  )}
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => setMediaPickerIdx(idx)}
+                      className="px-2.5 py-1 rounded-md bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-[11px] font-semibold text-cyan-200 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ImageIcon className="w-3 h-3" />
+                      <span>Chọn từ Kho Media / Tải ảnh</span>
+                    </button>
                   )}
                   {kp.image && (
                     <button
@@ -454,12 +472,12 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 <input
-                  type="url"
+                  type="text"
                   value={kp.image?.url || ""}
                   onChange={(e) =>
                     handleUpdateImage(idx, "url", e.target.value)
                   }
-                  placeholder="Link ảnh trực tiếp (https://...)"
+                  placeholder="Link ảnh (https://... hoặc chọn từ Kho Media CMS)"
                   className="px-3 py-2 rounded-lg bg-[#111827] border border-slate-700 text-xs sm:text-sm text-white"
                 />
                 <input
@@ -477,40 +495,69 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
                   onChange={(e) =>
                     handleUpdateImage(idx, "sourceName", e.target.value)
                   }
-                  placeholder="Tên nguồn (VD: Wikimedia Commons, OpenStax...)"
+                  placeholder="Tên nguồn (VD: Kho Media CMS, Wikimedia Commons...)"
                   className="px-3 py-2 rounded-lg bg-[#111827] border border-slate-700 text-xs sm:text-sm text-white"
                 />
                 <input
-                  type="url"
+                  type="text"
                   value={kp.image?.sourceUrl || ""}
                   onChange={(e) =>
                     handleUpdateImage(idx, "sourceUrl", e.target.value)
                   }
-                  placeholder="Link trang nguồn gốc (https://...)"
+                  placeholder="Link trang nguồn gốc (https://... hoặc để trống)"
                   className="px-3 py-2 rounded-lg bg-[#111827] border border-slate-700 text-xs sm:text-sm text-white"
                 />
               </div>
-              {kp.image?.url && /^https:\/\//i.test(kp.image.url) && (
-                <div className="pt-1 flex items-center gap-3">
-                  <img
-                    src={kp.image.url}
-                    alt={kp.image.caption || kp.title}
-                    referrerPolicy="no-referrer"
-                    className="h-20 w-auto max-w-[180px] rounded-lg border border-slate-700 bg-white/95 p-1 object-contain"
-                  />
-                  <div className="text-xs text-slate-400">
-                    <div className="font-medium text-slate-200">
-                      {kp.image.caption || "Chưa nhập chú thích"}
+              {(() => {
+                const resolved = resolveKeyPointImageUrl(kp.image?.url);
+                if (!resolved) return null;
+                return (
+                  <div className="pt-1 flex items-center gap-3">
+                    <img
+                      src={resolved}
+                      alt={kp.image?.caption || kp.title}
+                      referrerPolicy="no-referrer"
+                      className="h-20 w-auto max-w-[180px] rounded-lg border border-slate-700 bg-white/95 p-1 object-contain"
+                    />
+                    <div className="text-xs text-slate-400">
+                      <div className="font-medium text-slate-200">
+                        {kp.image?.caption || "Chưa nhập chú thích"}
+                      </div>
+                      {kp.image?.sourceName && <div>Nguồn: {kp.image.sourceName}</div>}
                     </div>
-                    {kp.image.sourceName && <div>Nguồn: {kp.image.sourceName}</div>}
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         ))}
       </fieldset>
       <MathEditorDialog {...mathEditor.dialogProps} />
+      <CmsMediaPickerModal
+        open={mediaPickerIdx !== null}
+        title="Chọn ảnh minh họa Kiến thức trọng tâm"
+        selectedUrl={mediaPickerIdx !== null ? items[mediaPickerIdx]?.image?.url ?? "" : ""}
+        onClose={() => setMediaPickerIdx(null)}
+        onSelect={(sel) => {
+          if (mediaPickerIdx === null) return;
+          setItems((prev) =>
+            prev.map((it, i) =>
+              i === mediaPickerIdx
+                ? {
+                    ...it,
+                    image: {
+                      url: sel.url,
+                      caption: it.image?.caption?.trim() || sel.title,
+                      sourceName: it.image?.sourceName?.trim() || sel.sourceName,
+                      sourceUrl: sel.url,
+                    },
+                  }
+                : it,
+            ),
+          );
+          setMediaPickerIdx(null);
+        }}
+      />
     </div>
   );
 };

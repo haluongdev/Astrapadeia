@@ -36,7 +36,12 @@ const SUBJECT_OPTIONS = [
 const pct = (rate: number): string => `${(rate * 100).toFixed(1)}%`;
 const fmtNum = (n: number): string => n.toLocaleString('vi-VN');
 
-export const AiObservabilityPanel: React.FC = () => {
+interface AiObservabilityPanelProps {
+  mode?: 'qtv' | 'qtnd';
+}
+
+export const AiObservabilityPanel: React.FC<AiObservabilityPanelProps> = ({ mode = 'qtv' }) => {
+  const isQtndReadOnly = mode === 'qtnd';
   const [subTab, setSubTab] = useState<'overview' | 'feedback' | 'cache_reindex'>('overview');
   const [ragHealthBadge, setRagHealthBadge] = useState<{ hasDrift: boolean; needsReindex: number; active: boolean }>({
     hasDrift: false,
@@ -175,7 +180,7 @@ export const AiObservabilityPanel: React.FC = () => {
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
-            <span>Observability &amp; Token Accounting</span>
+            <span>{isQtndReadOnly ? 'Chẩn đoán truy vấn RAG' : 'Observability & Token Accounting'}</span>
           </button>
           <button
             type="button"
@@ -204,7 +209,7 @@ export const AiObservabilityPanel: React.FC = () => {
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>Semantic Cache &amp; Auto-Reindex</span>
+            <span>{isQtndReadOnly ? 'Sức khỏe Chunking & Embedding (Chỉ đọc)' : 'Semantic Cache & Auto-Reindex'}</span>
             {(ragHealthBadge.active || ragHealthBadge.hasDrift || ragHealthBadge.needsReindex > 0) && (
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] ${
@@ -265,9 +270,12 @@ export const AiObservabilityPanel: React.FC = () => {
       </div>
 
       {subTab === 'feedback' ? (
-        <AiFeedbackLoopPanel variant="qtv" />
+        <AiFeedbackLoopPanel variant={isQtndReadOnly ? 'qtnd' : 'qtv'} />
       ) : subTab === 'cache_reindex' ? (
-        <AiCacheAndReindexPanel onHealthUpdate={handleRagHealthUpdate} />
+        <AiCacheAndReindexPanel
+          onHealthUpdate={handleRagHealthUpdate}
+          readOnly={isQtndReadOnly}
+        />
       ) : (
         <>
           {summaryError && (

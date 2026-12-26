@@ -40,6 +40,8 @@ final class QtndExamService
             ->selectRaw(
                 'd.ma_de, d.ma_mon, m.ten_mon, d.tieu_de, d.ten_de, d.loai_de,
                  d.thoi_gian_phut, d.trang_thai, d.muc_truy_cap, d.thang_diem, d.nguong_dat,
+                 d.nam, d.so_lan_lam_toi_da, d.mo_luc, d.dong_luc,
+                 d.xao_tron_cau, d.xao_tron_phuong_an, d.hien_dap_an,
                  d.phien_ban, d.ma_khuon, km.ten_khuon, d.created_at, d.updated_at,
                  COALESCE(qa.so_cau_thuc_te, 0)::int AS so_cau_thuc_te,
                  COALESCE(qa.tong_diem_toi_da, 0)::numeric(6,2) AS tong_diem_toi_da,
@@ -117,6 +119,13 @@ final class QtndExamService
                 'd.muc_truy_cap',
                 'd.thang_diem',
                 'd.nguong_dat',
+                'd.nam',
+                'd.so_lan_lam_toi_da',
+                'd.mo_luc',
+                'd.dong_luc',
+                'd.xao_tron_cau',
+                'd.xao_tron_phuong_an',
+                'd.hien_dap_an',
                 'd.phien_ban',
                 'd.ma_khuon',
                 'km.ten_khuon',
@@ -189,21 +198,54 @@ final class QtndExamService
 
     public function update(string $actor, string $id, array $body): array
     {
-        $d = QuestionBankService::validate($body, [
+        $normalized = $body;
+        $aliasMap = [
+            'nam' => 'year',
+            'so_lan_lam_toi_da' => 'maxAttempts',
+            'mo_luc' => 'openAt',
+            'dong_luc' => 'closeAt',
+            'xao_tron_cau' => 'shuffleQuestions',
+            'xao_tron_phuong_an' => 'shuffleOptions',
+            'hien_dap_an' => 'showAnswersPolicy',
+        ];
+        foreach ($aliasMap as $snake => $camel) {
+            if (!array_key_exists($camel, $normalized) && array_key_exists($snake, $normalized)) {
+                $normalized[$camel] = $normalized[$snake];
+            }
+        }
+        foreach (['openAt', 'closeAt'] as $tsKey) {
+            if (array_key_exists($tsKey, $normalized) && is_string($normalized[$tsKey]) && trim($normalized[$tsKey]) === '') {
+                $normalized[$tsKey] = null;
+            }
+        }
+        foreach (['year', 'maxAttempts'] as $intKey) {
+            if (array_key_exists($intKey, $normalized) && ($normalized[$intKey] === '' || $normalized[$intKey] === null)) {
+                $normalized[$intKey] = null;
+            }
+        }
+
+        $d = QuestionBankService::validate($normalized, [
             'title' => 'sometimes|string|max:250',
             'duration' => 'sometimes|integer|min:1|max:600',
             'examType' => 'sometimes|in:luyen_de,thi_thu,chuyen_de,kiem_tra_dau_vao',
             'tier' => 'sometimes|in:public,free,vip',
             'passCents' => 'sometimes|integer|min:0|max:9999',
+            'year' => 'nullable|integer|min:2000|max:2100',
+            'maxAttempts' => 'nullable|integer|min:1|max:100',
+            'openAt' => 'nullable|date',
+            'closeAt' => 'nullable|date',
+            'shuffleQuestions' => 'sometimes|boolean',
+            'shuffleOptions' => 'sometimes|boolean',
+            'showAnswersPolicy' => 'sometimes|in:sau_khi_nop,sau_khi_dong,khong_hien',
             'expectedVersion' => 'required|integer|min:1',
         ]);
 
         $db = $this->shared->db();
-        return $db->transaction(function () use ($db, $actor, $id, $body, $d) {
+        return $db->transaction(function () use ($db, $actor, $id, $normalized, $d) {
             UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261222, UnitOfWork::hashStringToInt($id));
             $old = $db->table('de_thi')->where('ma_de', $id)->lockForUpdate()->first()
                 ?? throw new NotFoundException('Không tìm thấy đề thi.');
-            QuestionBankService::version($old, $body);
+            QuestionBankService::version($old, $normalized);
 
             $newTitle = isset($d['title']) ? trim((string) $d['title']) : (string) $old->tieu_de;
             if ($newTitle === '') {
@@ -219,6 +261,40 @@ final class QtndExamService
             if ($newPassCents > $scaleCents) {
                 throw new BadRequestException('Ngưỡng đạt không được lớn hơn thang điểm của đề thi.');
             }
+
+            $newYear = array_key_exists('year', $normalized)
+                ? ($d['year'] !== null ? (int) $d['year'] : null)
+                : ($old->nam !== null ? (int) $old->nam : null);
+            $newMaxAttempts = array_key_exists('maxAttempts', $normalized)
+                ? ($d['maxAttempts'] !== null ? (int) $d['maxAttempts'] : null)
+                : ($old->so_lan_lam_toi_da !== null ? (int) $old->so_lan_lam_toi_da : null);
+            $newOpenAt = array_key_exists('openAt', $normalized)
+                ? ($d['openAt'] !== null ? date('c', strtotime((string) $d['openAt'])) : null)
+                : ($old->mo_luc !== null ? (string) $old->mo_luc : null);
+            $newCloseAt = array_key_exists('closeAt', $normalized)
+                ? ($d['closeAt'] !== null ? date('c', strtotime((string) $d['closeAt'])) : null)
+                : ($old->dong_luc !== null ? (string) $old->dong_luc : null);
+
+            if ($newOpenAt !== null && $newCloseAt !== null) {
+                $openTs = strtotime($newOpenAt);
+                $closeTs = strtotime($newCloseAt);
+                if ($openTs === false || $closeTs === false || $closeTs <= $openTs) {
+                    throw new BadRequestException(
+                        'Thời gian đóng đề phải sau thời gian mở đề.',
+                        'INVALID_EXAM_WINDOW'
+                    );
+                }
+            }
+
+            $newShuffleQuestions = array_key_exists('shuffleQuestions', $d)
+                ? (bool) $d['shuffleQuestions']
+                : (bool) ($old->xao_tron_cau ?? false);
+            $newShuffleOptions = array_key_exists('shuffleOptions', $d)
+                ? (bool) $d['shuffleOptions']
+                : (bool) ($old->xao_tron_phuong_an ?? false);
+            $newShowAnswers = array_key_exists('showAnswersPolicy', $d)
+                ? (string) $d['showAnswersPolicy']
+                : (string) ($old->hien_dap_an ?? 'sau_khi_nop');
 
             $rows = $this->loadExamQuestionRows($id, true);
             $tierChanged = $newTier !== (string) $old->muc_truy_cap;
@@ -242,6 +318,13 @@ final class QtndExamService
                 'loai_de' => $newType,
                 'muc_truy_cap' => $newTier,
                 'nguong_dat' => sprintf('%d.%02d', intdiv($newPassCents, 100), $newPassCents % 100),
+                'nam' => $newYear,
+                'so_lan_lam_toi_da' => $newMaxAttempts,
+                'mo_luc' => $newOpenAt,
+                'dong_luc' => $newCloseAt,
+                'xao_tron_cau' => $newShuffleQuestions,
+                'xao_tron_phuong_an' => $newShuffleOptions,
+                'hien_dap_an' => $newShowAnswers,
                 'phien_ban' => (int) $old->phien_ban + 1,
                 'updated_at' => $db->raw('NOW()'),
             ]);
@@ -250,10 +333,401 @@ final class QtndExamService
                 'tierFrom' => $old->muc_truy_cap,
                 'tierTo' => $newTier,
                 'duration' => $newDuration,
+                'year' => $newYear,
+                'maxAttempts' => $newMaxAttempts,
+                'shuffleQuestions' => $newShuffleQuestions,
+                'shuffleOptions' => $newShuffleOptions,
+                'showAnswersPolicy' => $newShowAnswers,
             ]);
 
             return $this->detail($id);
         });
+    }
+
+    /**
+     * Gợi ý các câu hỏi tương đương đã xuất bản để hoán đổi hoặc thêm mới vào đề nháp.
+     */
+    public function replacementCandidates(string $examId, array $query = []): array
+    {
+        $db = $this->shared->db();
+        $exam = $db->table('de_thi')
+            ->where('ma_de', $examId)
+            ->first(['ma_de', 'ma_mon', 'muc_truy_cap', 'trang_thai'])
+            ?? throw new NotFoundException('Không tìm thấy đề thi.');
+
+        $existingIds = $db->table('cau_hoi_trong_de')
+            ->where('ma_de', $examId)
+            ->pluck('ma_cau_hoi')
+            ->all();
+
+        $sourceQuestionId = trim((string) ($query['questionId'] ?? ''));
+        $part = trim((string) ($query['part'] ?? ''));
+        $preferredTopicId = trim((string) ($query['topicId'] ?? ''));
+        $preferredLevel = trim((string) ($query['level'] ?? ''));
+        $requiredFormat = null;
+
+        if ($sourceQuestionId !== '') {
+            $slot = $db->table('cau_hoi_trong_de as ctd')
+                ->join('cau_hoi as q', 'q.ma_cau_hoi', '=', 'ctd.ma_cau_hoi')
+                ->where('ctd.ma_de', $examId)
+                ->where('ctd.ma_cau_hoi', $sourceQuestionId)
+                ->first(['ctd.phan_thi', 'q.dinh_dang_cau', 'q.ma_chu_de', 'q.muc_do']);
+            if (!$slot) {
+                throw new NotFoundException('Không tìm thấy câu hỏi nguồn trong đề thi.');
+            }
+            $part = (string) $slot->phan_thi;
+            $requiredFormat = (string) $slot->dinh_dang_cau;
+            if ($preferredTopicId === '') {
+                $preferredTopicId = (string) $slot->ma_chu_de;
+            }
+            if ($preferredLevel === '') {
+                $preferredLevel = (string) $slot->muc_do;
+            }
+        } elseif ($part !== '') {
+            $requiredFormat = self::formatForPart($part);
+        }
+
+        $q = $db->table('cau_hoi as q')
+            ->join('chu_de as t', 't.ma_chu_de', '=', 'q.ma_chu_de')
+            ->leftJoin('ngan_hang_cau_hoi as b', 'b.ma_ngan_hang', '=', 'q.ma_ngan_hang')
+            ->where('t.ma_mon', $exam->ma_mon)
+            ->where('t.trang_thai', 'published')
+            ->where('q.trang_thai', 'published')
+            ->where('q.da_duyet', true)
+            ->where(static function ($sub): void {
+                $sub->whereNull('q.ma_ngan_hang')
+                    ->orWhere('b.trang_thai', 'active');
+            });
+
+        if ($existingIds !== []) {
+            $q->whereNotIn('q.ma_cau_hoi', $existingIds);
+        }
+        if ($requiredFormat !== null) {
+            $q->where('q.dinh_dang_cau', $requiredFormat);
+        }
+
+        $strictTopic = trim((string) ($query['filterTopicId'] ?? ''));
+        if ($strictTopic !== '') {
+            $q->where('q.ma_chu_de', $strictTopic);
+        }
+        $strictLevel = trim((string) ($query['filterLevel'] ?? ''));
+        if (in_array($strictLevel, ['biet', 'hieu', 'van_dung'], true)) {
+            $q->where('q.muc_do', $strictLevel);
+        }
+
+        $search = trim((string) ($query['q'] ?? ''));
+        if ($search !== '') {
+            $like = '%' . addcslashes(mb_substr($search, 0, 120), '\\%_') . '%';
+            $q->where(static function ($sub) use ($like): void {
+                $sub->where('q.noi_dung', 'ilike', $like)
+                    ->orWhere('q.ma_cau_hoi', 'ilike', $like)
+                    ->orWhere('t.ten_chu_de', 'ilike', $like);
+            });
+        }
+
+        $limit = max(1, min(50, (int) ($query['limit'] ?? 25)));
+        $examTierRank = QuestionBankService::tierRank((string) $exam->muc_truy_cap);
+
+        $rawRows = $q->select(
+            'q.ma_cau_hoi',
+            'q.noi_dung',
+            'q.dinh_dang_cau',
+            'q.muc_do',
+            'q.muc_truy_cap',
+            'q.ma_chu_de',
+            'q.ma_ngan_hang',
+            'q.phien_ban',
+            't.ten_chu_de',
+            'b.ten_ngan_hang',
+            'b.muc_truy_cap as bank_muc_truy_cap'
+        )
+            ->orderByDesc('q.updated_at')
+            ->limit(250)
+            ->get();
+
+        $candidates = [];
+        foreach ($rawRows as $row) {
+            $effectiveTier = QuestionBankService::effectiveTier(
+                $row->bank_muc_truy_cap !== null ? (string) $row->bank_muc_truy_cap : null,
+                (string) $row->muc_truy_cap
+            );
+            if (QuestionBankService::tierRank($effectiveTier) > $examTierRank) {
+                continue;
+            }
+            $sameTopic = $preferredTopicId !== '' && (string) $row->ma_chu_de === $preferredTopicId;
+            $sameLevel = $preferredLevel !== '' && (string) $row->muc_do === $preferredLevel;
+            $matchScore = ($sameTopic ? 2 : 0) + ($sameLevel ? 1 : 0);
+
+            $candidates[] = [
+                'ma_cau_hoi' => (string) $row->ma_cau_hoi,
+                'noi_dung' => (string) $row->noi_dung,
+                'dinh_dang_cau' => (string) $row->dinh_dang_cau,
+                'phan_thi_de_xuat' => self::partForFormat((string) $row->dinh_dang_cau),
+                'muc_do' => (string) $row->muc_do,
+                'ma_chu_de' => (string) $row->ma_chu_de,
+                'ten_chu_de' => (string) $row->ten_chu_de,
+                'ma_ngan_hang' => $row->ma_ngan_hang !== null ? (string) $row->ma_ngan_hang : null,
+                'ten_ngan_hang' => $row->ten_ngan_hang !== null ? (string) $row->ten_ngan_hang : null,
+                'effective_tier' => $effectiveTier,
+                'same_topic' => $sameTopic,
+                'same_level' => $sameLevel,
+                'match_score' => $matchScore,
+            ];
+        }
+
+        usort($candidates, static fn (array $a, array $b): int => $b['match_score'] <=> $a['match_score']);
+        return [
+            'examId' => $examId,
+            'items' => array_slice($candidates, 0, $limit),
+            'totalEligible' => count($candidates),
+        ];
+    }
+
+    /**
+     * Hoán đổi 1-1 câu hỏi tương đương trong đề thi nháp (giữ nguyên phần thi, thứ tự, điểm tối đa).
+     */
+    public function swapQuestion(string $actor, string $examId, string $oldQuestionId, array $body): array
+    {
+        $d = QuestionBankService::validate($body, [
+            'replacementQuestionId' => 'required|string|max:120',
+            'expectedVersion' => 'required|integer|min:1',
+        ]);
+        $replacementId = trim((string) $d['replacementQuestionId']);
+        if ($replacementId === $oldQuestionId) {
+            throw new BadRequestException('Câu hỏi thay thế phải khác câu hỏi hiện tại.');
+        }
+
+        $db = $this->shared->db();
+        return $db->transaction(function () use ($db, $actor, $examId, $oldQuestionId, $replacementId, $body): array {
+            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261222, UnitOfWork::hashStringToInt($examId));
+            $exam = $db->table('de_thi')->where('ma_de', $examId)->lockForUpdate()->first()
+                ?? throw new NotFoundException('Không tìm thấy đề thi.');
+            QuestionBankService::version($exam, $body);
+            $this->assertDraftAndEditable($exam);
+
+            $slot = $db->table('cau_hoi_trong_de')
+                ->where('ma_de', $examId)
+                ->where('ma_cau_hoi', $oldQuestionId)
+                ->lockForUpdate()
+                ->first();
+            if (!$slot) {
+                throw new NotFoundException('Câu hỏi cần thay thế không nằm trong đề thi.');
+            }
+
+            if ($db->table('cau_hoi_trong_de')->where('ma_de', $examId)->where('ma_cau_hoi', $replacementId)->exists()) {
+                throw new BadRequestException('Câu hỏi thay thế đã tồn tại trong đề thi này.');
+            }
+
+            $candidate = $db->table('cau_hoi as q')
+                ->join('chu_de as t', 't.ma_chu_de', '=', 'q.ma_chu_de')
+                ->leftJoin('ngan_hang_cau_hoi as b', 'b.ma_ngan_hang', '=', 'q.ma_ngan_hang')
+                ->where('q.ma_cau_hoi', $replacementId)
+                ->lock('FOR SHARE OF q, t')
+                ->first([
+                    'q.ma_cau_hoi', 'q.dinh_dang_cau', 'q.trang_thai', 'q.da_duyet',
+                    'q.muc_truy_cap', 'q.phien_ban', 'q.ma_ngan_hang',
+                    't.ma_mon', 't.trang_thai as topic_trang_thai',
+                    'b.trang_thai as bank_trang_thai', 'b.muc_truy_cap as bank_muc_truy_cap',
+                ]);
+            if (!$candidate) {
+                throw new NotFoundException('Không tìm thấy câu hỏi thay thế.');
+            }
+
+            $this->assertQuestionEligibleForSlot($exam, $candidate, (string) $slot->phan_thi);
+
+            $db->table('cau_hoi_trong_de')
+                ->where('id', $slot->id)
+                ->update([
+                    'ma_cau_hoi' => $replacementId,
+                    'phien_ban_cau_hoi' => (int) ($candidate->phien_ban ?? 1),
+                ]);
+
+            $db->table('de_thi')->where('ma_de', $examId)->update([
+                'phien_ban' => (int) $exam->phien_ban + 1,
+                'updated_at' => $db->raw('NOW()'),
+            ]);
+
+            $this->shared->audit($actor, 'CMS_EXAM_QUESTION_SWAP', $examId, [
+                'from' => $oldQuestionId,
+                'to' => $replacementId,
+                'part' => $slot->phan_thi,
+                'order' => (int) $slot->thu_tu,
+            ]);
+
+            return $this->detail($examId);
+        });
+    }
+
+    /**
+     * Thêm, xóa hoặc sắp xếp lại danh sách câu hỏi (`cau_hoi_trong_de`) của đề thi nháp.
+     */
+    public function updateQuestions(string $actor, string $examId, array $body): array
+    {
+        $d = QuestionBankService::validate($body, [
+            'expectedVersion' => 'required|integer|min:1',
+            'items' => 'present|array|max:200',
+            'items.*.ma_cau_hoi' => 'required|string|max:120|distinct',
+            'items.*.phan_thi' => 'required|in:phan_I,phan_II,phan_III',
+            'items.*.diem_toi_da' => 'required|numeric|gt:0|max:10',
+        ]);
+
+        $db = $this->shared->db();
+        return $db->transaction(function () use ($db, $actor, $examId, $body, $d): array {
+            UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261222, UnitOfWork::hashStringToInt($examId));
+            $exam = $db->table('de_thi')->where('ma_de', $examId)->lockForUpdate()->first()
+                ?? throw new NotFoundException('Không tìm thấy đề thi.');
+            QuestionBankService::version($exam, $body);
+            $this->assertDraftAndEditable($exam);
+
+            $items = $d['items'];
+            $questionIds = array_map(static fn (array $it): string => (string) $it['ma_cau_hoi'], $items);
+
+            /** @var \Illuminate\Support\Collection<string, object> $questionMap */
+            $questionMap = collect();
+            if ($questionIds !== []) {
+                $questionMap = $db->table('cau_hoi as q')
+                    ->join('chu_de as t', 't.ma_chu_de', '=', 'q.ma_chu_de')
+                    ->leftJoin('ngan_hang_cau_hoi as b', 'b.ma_ngan_hang', '=', 'q.ma_ngan_hang')
+                    ->whereIn('q.ma_cau_hoi', $questionIds)
+                    ->orderBy('q.ma_cau_hoi')
+                    ->lock('FOR SHARE OF q, t')
+                    ->get([
+                        'q.ma_cau_hoi', 'q.dinh_dang_cau', 'q.trang_thai', 'q.da_duyet',
+                        'q.muc_truy_cap', 'q.phien_ban', 'q.ma_ngan_hang',
+                        't.ma_mon', 't.trang_thai as topic_trang_thai',
+                        'b.trang_thai as bank_trang_thai', 'b.muc_truy_cap as bank_muc_truy_cap',
+                    ])
+                    ->keyBy('ma_cau_hoi');
+            }
+
+            // Nhóm ổn định theo thứ tự Phần I -> Phần II -> Phần III, giữ nguyên thứ tự người dùng chọn trong từng phần
+            $byPart = ['phan_I' => [], 'phan_II' => [], 'phan_III' => []];
+            foreach ($items as $entry) {
+                $qid = (string) $entry['ma_cau_hoi'];
+                $part = (string) $entry['phan_thi'];
+                $points = round((float) $entry['diem_toi_da'], 2);
+                if ($points <= 0) {
+                    throw new BadRequestException("Điểm tối đa của câu {$qid} phải lớn hơn 0.");
+                }
+                $qRow = $questionMap->get($qid);
+                if (!$qRow) {
+                    throw new BadRequestException("Không tìm thấy câu hỏi '{$qid}'.");
+                }
+                $this->assertQuestionEligibleForSlot($exam, $qRow, $part, requirePublished: false);
+                $byPart[$part][] = [
+                    'ma_cau_hoi' => $qid,
+                    'phan_thi' => $part,
+                    'diem_toi_da' => $points,
+                    'phien_ban_cau_hoi' => (int) ($qRow->phien_ban ?? 1),
+                ];
+            }
+
+            $ordered = [...$byPart['phan_I'], ...$byPart['phan_II'], ...$byPart['phan_III']];
+
+            $db->table('cau_hoi_trong_de')->where('ma_de', $examId)->delete();
+            if ($ordered !== []) {
+                $insertRows = [];
+                foreach ($ordered as $idx => $row) {
+                    $insertRows[] = [
+                        'ma_de' => $examId,
+                        'ma_cau_hoi' => $row['ma_cau_hoi'],
+                        'phan_thi' => $row['phan_thi'],
+                        'thu_tu' => $idx + 1,
+                        'diem_toi_da' => sprintf('%.2f', $row['diem_toi_da']),
+                        'phien_ban_cau_hoi' => $row['phien_ban_cau_hoi'],
+                    ];
+                }
+                $db->table('cau_hoi_trong_de')->insert($insertRows);
+            }
+
+            $db->table('de_thi')->where('ma_de', $examId)->update([
+                'phien_ban' => (int) $exam->phien_ban + 1,
+                'updated_at' => $db->raw('NOW()'),
+            ]);
+
+            $this->shared->audit($actor, 'CMS_EXAM_QUESTIONS_UPDATED', $examId, [
+                'questionCount' => count($ordered),
+                'phan_I' => count($byPart['phan_I']),
+                'phan_II' => count($byPart['phan_II']),
+                'phan_III' => count($byPart['phan_III']),
+            ]);
+
+            return $this->detail($examId);
+        });
+    }
+
+    private function assertDraftAndEditable(object $exam): void
+    {
+        if ((string) $exam->trang_thai !== 'draft') {
+            throw new AppError(
+                'Chỉ được thêm, xóa, sắp xếp hoặc hoán đổi câu hỏi khi đề thi đang ở trạng thái Bản nháp.',
+                409,
+                'EXAM_LOCKED'
+            );
+        }
+        $attemptCount = (int) $this->shared->db()->table('bai_lam')->where('ma_de', (string) $exam->ma_de)->count();
+        if ($attemptCount > 0) {
+            throw new AppError(
+                "Đề thi đã có {$attemptCount} lượt học sinh làm bài; không thể chỉnh sửa cấu trúc câu hỏi.",
+                409,
+                'EXAM_LOCKED',
+                ['attemptCount' => $attemptCount]
+            );
+        }
+    }
+
+    private function assertQuestionEligibleForSlot(object $exam, object $candidate, string $part, bool $requirePublished = true): void
+    {
+        if ((string) $candidate->ma_mon !== (string) $exam->ma_mon) {
+            throw new BadRequestException("Câu hỏi {$candidate->ma_cau_hoi} không thuộc môn học của đề thi.");
+        }
+        $expectedFormat = self::formatForPart($part);
+        if ((string) $candidate->dinh_dang_cau !== $expectedFormat) {
+            throw new BadRequestException(
+                "Câu hỏi {$candidate->ma_cau_hoi} có định dạng {$candidate->dinh_dang_cau} không khớp với {$part} (yêu cầu {$expectedFormat})."
+            );
+        }
+        if ($requirePublished) {
+            if ((string) $candidate->trang_thai !== 'published' || !(bool) $candidate->da_duyet) {
+                throw new BadRequestException("Câu hỏi {$candidate->ma_cau_hoi} chưa được xuất bản/phê duyệt.");
+            }
+            if ((string) ($candidate->topic_trang_thai ?? 'published') !== 'published') {
+                throw new BadRequestException("Câu hỏi {$candidate->ma_cau_hoi} thuộc chủ đề chưa xuất bản.");
+            }
+            if ($candidate->ma_ngan_hang !== null && (string) ($candidate->bank_trang_thai ?? '') !== 'active') {
+                throw new BadRequestException("Câu hỏi {$candidate->ma_cau_hoi} thuộc ngân hàng không hoạt động.");
+            }
+        }
+        $effectiveTier = QuestionBankService::effectiveTier(
+            $candidate->bank_muc_truy_cap !== null ? (string) $candidate->bank_muc_truy_cap : null,
+            (string) $candidate->muc_truy_cap
+        );
+        if (QuestionBankService::tierRank($effectiveTier) > QuestionBankService::tierRank((string) $exam->muc_truy_cap)) {
+            throw new BadRequestException(
+                "Câu hỏi {$candidate->ma_cau_hoi} có gói truy cập hiệu lực ({$effectiveTier}) cao hơn gói của đề ({$exam->muc_truy_cap}).",
+                'EXAM_TIER_OR_PUBLISH_VIOLATION'
+            );
+        }
+    }
+
+    private static function formatForPart(string $part): string
+    {
+        return match ($part) {
+            'phan_I' => 'nhieu_lua_chon',
+            'phan_II' => 'dung_sai',
+            'phan_III' => 'tra_loi_ngan',
+            default => throw new BadRequestException('Phần thi không hợp lệ.'),
+        };
+    }
+
+    private static function partForFormat(string $format): string
+    {
+        return match ($format) {
+            'nhieu_lua_chon' => 'phan_I',
+            'dung_sai' => 'phan_II',
+            'tra_loi_ngan' => 'phan_III',
+            default => 'phan_I',
+        };
     }
 
     public function updateStatus(string $actor, string $id, array $body): array
@@ -426,6 +900,13 @@ final class QtndExamService
             'muc_truy_cap' => (string) $row->muc_truy_cap,
             'thang_diem' => (float) $row->thang_diem,
             'nguong_dat' => (float) $row->nguong_dat,
+            'nam' => isset($row->nam) && $row->nam !== null ? (int) $row->nam : null,
+            'so_lan_lam_toi_da' => isset($row->so_lan_lam_toi_da) && $row->so_lan_lam_toi_da !== null ? (int) $row->so_lan_lam_toi_da : null,
+            'mo_luc' => isset($row->mo_luc) && $row->mo_luc !== null ? DatabaseConnection::toIso8601((string) $row->mo_luc) : null,
+            'dong_luc' => isset($row->dong_luc) && $row->dong_luc !== null ? DatabaseConnection::toIso8601((string) $row->dong_luc) : null,
+            'xao_tron_cau' => (bool) ($row->xao_tron_cau ?? false),
+            'xao_tron_phuong_an' => (bool) ($row->xao_tron_phuong_an ?? false),
+            'hien_dap_an' => (string) ($row->hien_dap_an ?? 'sau_khi_nop'),
             'phien_ban' => (int) ($row->phien_ban ?? 1),
             'ma_khuon' => $row->ma_khuon !== null ? (string) $row->ma_khuon : null,
             'ten_khuon' => $row->ten_khuon !== null ? (string) $row->ten_khuon : null,

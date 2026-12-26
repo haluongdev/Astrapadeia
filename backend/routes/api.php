@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\AuthApiController;
 use App\Http\Controllers\Api\AuthOtpMailController;
 use App\Http\Controllers\Api\BillingApiController;
 use App\Http\Controllers\Api\CmsApiController;
+use App\Http\Controllers\Api\CmsCurriculumTreeApiController;
 use App\Http\Controllers\Api\LessonRevisionApiController;
 use App\Http\Controllers\Api\CmsAssetApiController;
 use App\Http\Controllers\Api\CourseApiController;
@@ -169,11 +170,29 @@ Route::prefix('cms')->middleware('auth:scholyx')->group(static function (): void
         Route::put('/matrices/{id}', [$api, 'saveMatrix']);
         Route::patch('/matrices/{id}/status', [$api, 'updateMatrixStatus']);
         Route::post('/matrices/{id}/generate', [$api, 'generate']);
+        Route::get('/exams/{id}/replacement-candidates', [$api, 'examReplacementCandidates']);
+        Route::post('/exams/{id}/questions/{questionId}/swap', [$api, 'swapExamQuestion']);
+        Route::put('/exams/{id}/questions', [$api, 'updateExamQuestions']);
         Route::get('/exams/{id?}', [$api, 'exams']);
         Route::patch('/exams/{id}', [$api, 'updateExam']);
         Route::patch('/exams/{id}/status', [$api, 'updateExamStatus']);
     });
+    Route::get('/assets', [CmsAssetApiController::class, 'index'])
+        ->middleware('scholyx.permission:cms.lessons,cms.questions');
     Route::middleware('scholyx.permission:cms.lessons')->group(static function (): void {
+        Route::prefix('curriculum')->group(static function (): void {
+            Route::get('/tree', [CmsCurriculumTreeApiController::class, 'tree']);
+            Route::post('/courses', [CmsCurriculumTreeApiController::class, 'createCourse']);
+            Route::patch('/courses/{id}', [CmsCurriculumTreeApiController::class, 'updateCourse']);
+            Route::patch('/courses/{id}/status', [CmsCurriculumTreeApiController::class, 'updateCourseStatus']);
+            Route::post('/subjects', [CmsCurriculumTreeApiController::class, 'createSubject']);
+            Route::patch('/subjects/{id}', [CmsCurriculumTreeApiController::class, 'updateSubject']);
+            Route::patch('/subjects/{id}/status', [CmsCurriculumTreeApiController::class, 'updateSubjectStatus']);
+            Route::post('/topics', [CmsCurriculumTreeApiController::class, 'createTopic']);
+            Route::post('/topics/reorder', [CmsCurriculumTreeApiController::class, 'reorderTopics']);
+            Route::patch('/topics/{id}', [CmsCurriculumTreeApiController::class, 'updateTopic']);
+            Route::patch('/topics/{id}/status', [CmsCurriculumTreeApiController::class, 'updateTopicStatus']);
+        });
         Route::get('/lesson-catalog', [CmsApiController::class, 'catalog']);
         Route::get('/lessons/{id}', [CmsApiController::class, 'lesson']);
         Route::prefix('/lessons/{id}/revisions')->group(static function (): void {
@@ -186,7 +205,6 @@ Route::prefix('cms')->middleware('auth:scholyx')->group(static function (): void
             Route::post('/restore', [LessonRevisionApiController::class, 'restore']);
             Route::post('/publish', [LessonRevisionApiController::class, 'publish']);
         });
-        Route::get('/assets', [CmsAssetApiController::class, 'index']);
         Route::post('/assets', [CmsAssetApiController::class, 'store']);
         Route::post('/assets/presign-upload', [CmsAssetApiController::class, 'presignUpload']);
         Route::post('/assets/complete-upload', [CmsAssetApiController::class, 'completePresignedUpload']);
@@ -301,10 +319,12 @@ Route::prefix('lessons')->group(static function (): void {
         ->middleware(['auth:scholyx', 'scholyx.permission:content.published.view']);
 });
 
-// 11. Question Bank & Public Question Illustration Media (`/api/questions`, `/api/media/questions/*`)
+// 11. Question Bank & Public Illustration Media (`/api/questions`, `/api/media/questions/*`, `/api/media/cms-images/*`)
 Route::get('/questions', [QuestionApiController::class, 'list']);
 Route::get('/media/questions/{filename}', [\App\Http\Controllers\Api\QtndDomainApiController::class, 'serveQuestionImage'])
     ->where('filename', '.+');
+Route::get('/media/cms-images/{assetId}', [CmsAssetApiController::class, 'publicImage'])
+    ->whereUuid('assetId');
 
 // 12. Practice & Mistake Notebook (`/api/practice/*`)
 Route::prefix('practice')->group(static function (): void {
@@ -417,9 +437,10 @@ Route::prefix('curriculum')->group(static function (): void {
         Route::post('/lessons/{lessonId}/comments', [CurriculumApiController::class, 'addComment']);
     });
 
-    // QTND / QTV: quản lý kiến thức trọng tâm + ảnh minh họa, duyệt/xóa bình luận, upload câu hỏi
+    // QTND: quản lý kiến thức trọng tâm + ảnh minh họa, kiểm duyệt bình luận, upload câu hỏi
     Route::middleware(['auth:scholyx', 'scholyx.permission:cms.lessons'])->group(static function (): void {
         Route::put('/admin/lessons/{lessonId}/key-points', [CurriculumApiController::class, 'saveLessonKeyPoints']);
+        Route::get('/admin/comments', [CurriculumApiController::class, 'listModerationComments']);
         Route::delete('/admin/lessons/{lessonId}/comments/{commentId}', [CurriculumApiController::class, 'deleteComment']);
     });
 

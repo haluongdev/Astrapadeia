@@ -8,12 +8,14 @@ import {
   ExternalLink,
   AlertCircle,
   Sparkles,
+  MessageCircle,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { feedbackApi, type FeedbackRow } from '../../services/adminApi';
 import { aiApi } from '../../services/aiApi';
 import { formatApiError } from '../../services/http/apiClient';
 import { AiFeedbackLoopPanel } from './AiFeedbackLoopPanel';
+import { LessonCommentModerationPanel } from './LessonCommentModerationPanel';
 
 const TYPE_META: Record<string, { label: string; cls: string }> = {
   question_error: {
@@ -52,7 +54,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 export const QtndFeedbackPanel: React.FC = () => {
   const { feedbacks, replyFeedback, navigateTo } = useApp();
 
-  const [activeSubTab, setActiveSubTab] = useState<'content' | 'ai'>('content');
+  const [activeSubTab, setActiveSubTab] = useState<'content' | 'comments' | 'ai'>('content');
   const [aiOpenCount, setAiOpenCount] = useState<number>(0);
 
   const [items, setItems] = useState<FeedbackRow[]>([]);
@@ -201,6 +203,18 @@ export const QtndFeedbackPanel: React.FC = () => {
         </button>
         <button
           type="button"
+          onClick={() => setActiveSubTab('comments')}
+          className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition cursor-pointer ${
+            activeSubTab === 'comments'
+              ? 'bg-cyan-600 text-white shadow'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <MessageCircle className="w-4 h-4" />
+          <span>Bình luận bài giảng</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveSubTab('ai')}
           className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition cursor-pointer ${
             activeSubTab === 'ai'
@@ -223,6 +237,8 @@ export const QtndFeedbackPanel: React.FC = () => {
           variant="qtnd"
           onCountsChange={(c) => setAiOpenCount(c.open)}
         />
+      ) : activeSubTab === 'comments' ? (
+        <LessonCommentModerationPanel />
       ) : (
         <>
           {/* Header & Summary Counters */}

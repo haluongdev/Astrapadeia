@@ -1,6 +1,7 @@
 import { resolveApiUrl } from '../services/http/apiClient';
 
 export const QUESTION_IMAGE_MEDIA_PREFIX = '/api/media/questions/';
+export const CMS_IMAGE_MEDIA_PREFIX = '/api/media/cms-images/';
 export const QUESTION_IMAGE_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 export const QUESTION_IMAGE_ALLOWED_MIME_TYPES = [
   'image/png',
@@ -13,19 +14,28 @@ export const QUESTION_IMAGE_ACCEPT_ATTR = QUESTION_IMAGE_ALLOWED_MIME_TYPES.join
 
 const INTERNAL_QUESTION_IMAGE_REGEX =
   /^\/api\/media\/questions\/[A-Za-z0-9_-]{1,128}\.(?:jpg|jpeg|png|webp|gif)$/i;
+const INTERNAL_CMS_IMAGE_REGEX =
+  /^\/api\/media\/cms-images\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // eslint-disable-next-line no-control-regex
 const CONTROL_OR_SPACE_REGEX = /[\x00-\x1F\x7F\s]/;
 
+export function isInternalCmsImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.includes('..') || trimmed.includes('\\')) return false;
+  return INTERNAL_CMS_IMAGE_REGEX.test(trimmed);
+}
+
 export function isInternalQuestionImageUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed || trimmed.includes('..') || trimmed.includes('\\')) return false;
-  return INTERNAL_QUESTION_IMAGE_REGEX.test(trimmed);
+  return INTERNAL_QUESTION_IMAGE_REGEX.test(trimmed) || INTERNAL_CMS_IMAGE_REGEX.test(trimmed);
 }
 
 /**
- * Validates a question `imageUrl`:
- * - Accepts internal uploaded paths (`/api/media/questions/{safeFilename}`)
+ * Validates a question or key-point `imageUrl`:
+ * - Accepts unified CMS asset image paths (`/api/media/cms-images/{uuid}`)
+ * - Accepts legacy uploaded paths (`/api/media/questions/{safeFilename}`)
  * - Keeps backward compatibility with legacy `https://...` URLs
  * - Rejects `javascript:`, `data:`, `file:`, `http:`, `..` path traversal, and invalid syntax
  */
@@ -35,8 +45,12 @@ export function isValidQuestionImageUrl(url: string): boolean {
   if (CONTROL_OR_SPACE_REGEX.test(trimmed)) return false;
   if (trimmed.includes('..') || trimmed.includes('\\')) return false;
 
+  if (trimmed.startsWith(CMS_IMAGE_MEDIA_PREFIX)) {
+    return isInternalCmsImageUrl(trimmed);
+  }
+
   if (trimmed.startsWith(QUESTION_IMAGE_MEDIA_PREFIX)) {
-    return isInternalQuestionImageUrl(trimmed);
+    return INTERNAL_QUESTION_IMAGE_REGEX.test(trimmed);
   }
 
   if (!/^https:\/\/.+/i.test(trimmed)) {

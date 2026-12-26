@@ -244,12 +244,13 @@ final class CurriculumService
             }
             if (!empty($item['image']) && is_array($item['image']) && !empty($item['image']['url'])) {
                 $imgUrl = trim((string)$item['image']['url']);
-                if (preg_match('#^https?://#i', $imgUrl)) {
+                if (self::isAllowedKeyPointImageUrl($imgUrl)) {
+                    $sourceUrl = trim((string)($item['image']['sourceUrl'] ?? ''));
                     $entry['image'] = [
                         'url' => $imgUrl,
                         'caption' => trim(strip_tags((string)($item['image']['caption'] ?? 'Hình minh họa kiến thức'))),
-                        'sourceName' => trim(strip_tags((string)($item['image']['sourceName'] ?? 'Nguồn Internet'))),
-                        'sourceUrl' => trim((string)($item['image']['sourceUrl'] ?? $imgUrl)),
+                        'sourceName' => trim(strip_tags((string)($item['image']['sourceName'] ?? (str_starts_with($imgUrl, '/api/media/') ? 'Kho Media CMS' : 'Nguồn Internet')))),
+                        'sourceUrl' => $sourceUrl !== '' && self::isAllowedKeyPointImageUrl($sourceUrl) ? $sourceUrl : $imgUrl,
                     ];
                 }
             }
@@ -257,6 +258,21 @@ final class CurriculumService
         }
 
         return $clean;
+    }
+
+    public static function isAllowedKeyPointImageUrl(string $url): bool
+    {
+        $trimmed = trim($url);
+        if ($trimmed === '' || strlen($trimmed) > 2048 || str_contains($trimmed, '..') || str_contains($trimmed, '\\')) {
+            return false;
+        }
+        if (preg_match('/\A\/api\/media\/cms-images\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i', $trimmed) === 1) {
+            return true;
+        }
+        if (preg_match('/\A\/api\/media\/questions\/[A-Za-z0-9_-]{1,128}\.(?:jpg|jpeg|png|webp|gif)\z/i', $trimmed) === 1) {
+            return true;
+        }
+        return preg_match('#^https?://#i', $trimmed) === 1 && filter_var($trimmed, FILTER_VALIDATE_URL) !== false;
     }
 
     private function saveLegacyLessonKeyPoints(string $lessonId, array $clean): array
@@ -425,6 +441,112 @@ final class CurriculumService
         }
         $this->writeJson('lesson_comments.json', $all);
         return ['ok' => true, 'deletedId' => $commentId];
+    }
+
+    /**
+     * Hàng đợi kiểm duyệt bình luận bài giảng toàn hệ thống cho QTND (`bai_giang_binh_luan`).
+     *
+     * @param array<string, mixed> $query
+     * @return array<string, mixed>
+     */
+    public function listCommentsForModeration(array $query = []): array
+    {
+        $page = max(1, (int) ($query['page'] ?? 1));
+        $limit = max(1, min(100, (int) ($query['limit'] ?? 30)));
+        $offset = ($page - 1) * $limit;
+        $status = trim((string) ($query['status'] ?? 'active'));
+        if (!in_array($status, ['active', 'deleted', 'all'], true)) {
+            $status = 'active';
+        }
+
+        if (!$this->usesCommentsTable()) {
+            return ['items' => [], 'total' => 0, 'page' => $page, 'limit' => $limit, 'hasMore' => false];
+        }
+
+        $db = DB::connection('pgsql');
+        $q = $db->table('bai_giang_binh_luan as c')
+            ->leftJoin('bai_giang as l', 'l.ma_bai_giang', '=', 'c.ma_bai_giang')
+            ->leftJoin('chu_de as t', 't.ma_chu_de', '=', 'l.ma_chu_de')
+            ->leftJoin('mon_hoc as m', 'm.ma_mon', '=', 't.ma_mon')
+            ->select(
+                'c.id',
+                'c.ma_bai_giang',
+                'c.ma_tai_khoan',
+                'c.ten_nguoi_dung',
+                'c.vai_tro',
+                'c.noi_dung',
+                'c.parent_id',
+                'c.luot_thich',
+                'c.created_at',
+                'c.deleted_at',
+                'l.tieu_de as ten_bai_giang',
+                't.ma_chu_de',
+                't.ten_chu_de',
+                't.ma_mon',
+                'm.ten_mon'
+            );
+
+        if ($status === 'active') {
+            $q->whereNull('c.deleted_at');
+        } elseif ($status === 'deleted') {
+            $q->whereNotNull('c.deleted_at');
+        }
+
+        $lessonId = trim((string) ($query['lessonId'] ?? ''));
+        if ($lessonId !== '') {
+            $q->where('c.ma_bai_giang', $lessonId);
+        }
+
+        $subjectId = trim((string) ($query['subjectId'] ?? ''));
+        if ($subjectId !== '') {
+            $q->where('t.ma_mon', $subjectId);
+        }
+
+        $search = trim((string) ($query['q'] ?? ''));
+        if ($search !== '') {
+            $like = '%' . addcslashes(mb_substr($search, 0, 120), '\\%_') . '%';
+            $q->where(static function ($sub) use ($like): void {
+                $sub->where('c.noi_dung', 'ilike', $like)
+                    ->orWhere('c.ten_nguoi_dung', 'ilike', $like)
+                    ->orWhere('l.tieu_de', 'ilike', $like);
+            });
+        }
+
+        $total = (clone $q)->count('c.id');
+        $rows = $q->orderByDesc('c.created_at')
+            ->orderByDesc('c.id')
+            ->offset($offset)
+            ->limit($limit)
+            ->get();
+
+        $items = [];
+        foreach ($rows as $r) {
+            $items[] = [
+                'id' => (string) $r->id,
+                'lessonId' => (string) $r->ma_bai_giang,
+                'lessonTitle' => $r->ten_bai_giang !== null ? (string) $r->ten_bai_giang : (string) $r->ma_bai_giang,
+                'topicId' => $r->ma_chu_de !== null ? (string) $r->ma_chu_de : null,
+                'topicTitle' => $r->ten_chu_de !== null ? (string) $r->ten_chu_de : null,
+                'subjectId' => $r->ma_mon !== null ? (string) $r->ma_mon : null,
+                'subjectName' => $r->ten_mon !== null ? (string) $r->ten_mon : null,
+                'userId' => (string) ($r->ma_tai_khoan ?? 'user'),
+                'userName' => (string) $r->ten_nguoi_dung,
+                'userRole' => (string) $r->vai_tro,
+                'content' => (string) $r->noi_dung,
+                'parentId' => $r->parent_id !== null ? (string) $r->parent_id : null,
+                'likes' => (int) ($r->luot_thich ?? 0),
+                'createdAt' => $r->created_at ? date('Y-m-d H:i', strtotime((string) $r->created_at)) : null,
+                'deletedAt' => $r->deleted_at ? date('Y-m-d H:i', strtotime((string) $r->deleted_at)) : null,
+            ];
+        }
+
+        return [
+            'items' => $items,
+            'total' => $total,
+            'page' => $page,
+            'limit' => $limit,
+            'hasMore' => ($offset + count($items)) < $total,
+        ];
     }
 
     // -------------------------------------------------------------------------

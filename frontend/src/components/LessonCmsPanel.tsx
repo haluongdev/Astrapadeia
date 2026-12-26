@@ -8,6 +8,7 @@ import {
 import type { LessonKeyPoint } from "../types";
 import { PublishedLessonPreview } from "./learning/PublishedLessonPreview";
 import { KeyPointsManagerPanel } from "./admin/KeyPointsManagerPanel";
+import { CurriculumTreePanel } from "./admin/CurriculumTreePanel";
 import React, { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Archive,
@@ -1876,11 +1877,14 @@ function TopicAssets({
 export const LessonCmsPanel: React.FC = () => {
   const { currentUser, notifyCmsContentChanged, screenParams } = useApp();
   const isQtndWorkspace = currentUser.role === "qtnd";
-  const [view, setView] = useState<"lessons" | "assets" | "topics">(() =>
-    screenParams?.view === "assets" || screenParams?.view === "topics"
+  const [view, setView] = useState<"lessons" | "assets" | "topics" | "curriculum">(() =>
+    screenParams?.view === "assets" ||
+    screenParams?.view === "topics" ||
+    screenParams?.view === "curriculum"
       ? screenParams.view
       : "lessons",
   );
+  const [catalogRev, setCatalogRev] = useState(0);
   const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
   const [catalog, setCatalog] = useState<CmsCatalog>();
   const [filters, setFilters] = useState({
@@ -1923,7 +1927,7 @@ export const LessonCmsPanel: React.FC = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [catalogRev]);
 
   useEffect(() => {
     let active = true;
@@ -2130,7 +2134,8 @@ export const LessonCmsPanel: React.FC = () => {
     if (
       screenParams?.view === "lessons" ||
       screenParams?.view === "assets" ||
-      screenParams?.view === "topics"
+      screenParams?.view === "topics" ||
+      screenParams?.view === "curriculum"
     ) {
       setView(screenParams.view);
       if (screenParams.view !== "lessons") {
@@ -2170,6 +2175,7 @@ export const LessonCmsPanel: React.FC = () => {
             {(
               [
                 ["lessons", "Bài giảng"],
+                ["curriculum", "Cây chương trình"],
                 ["assets", "Kho tài nguyên"],
                 ["topics", "Tài nguyên chủ đề"],
               ] as const
@@ -2207,6 +2213,15 @@ export const LessonCmsPanel: React.FC = () => {
         >
           {notice}
         </p>
+      )}
+
+      {view === "curriculum" && (
+        <CurriculumTreePanel
+          onMutated={() => {
+            setCatalogRev((n) => n + 1);
+            notifyCmsContentChanged();
+          }}
+        />
       )}
 
       {view === "assets" && (

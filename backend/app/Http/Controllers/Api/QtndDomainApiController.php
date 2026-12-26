@@ -55,4 +55,25 @@ final class QtndDomainApiController
     }
     public function updateExam(Request $r): JsonResponse { return Reply::noStore($this->exams->update(Input::actorId($r),(string)Input::route($r,'id'),Input::body($r))); }
     public function updateExamStatus(Request $r): JsonResponse { return Reply::noStore($this->exams->updateStatus(Input::actorId($r),(string)Input::route($r,'id'),Input::body($r))); }
+    public function examReplacementCandidates(Request $r): JsonResponse
+    {
+        return Reply::noStore($this->exams->replacementCandidates((string) Input::route($r, 'id'), $r->query()));
+    }
+    public function swapExamQuestion(Request $r): JsonResponse
+    {
+        return Reply::noStore($this->exams->swapQuestion(
+            Input::actorId($r),
+            (string) Input::route($r, 'id'),
+            (string) Input::route($r, 'questionId'),
+            Input::body($r)
+        ));
+    }
+    public function updateExamQuestions(Request $r): JsonResponse
+    {
+        return Reply::noStore($this->exams->updateQuestions(
+            Input::actorId($r),
+            (string) Input::route($r, 'id'),
+            Input::body($r)
+        ));
+    }
 }

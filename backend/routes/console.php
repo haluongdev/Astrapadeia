@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 use Scholyx\Shared\Database\DatabaseConnection;
 
 Artisan::command('scholyx:health', function (): void {
@@ -61,6 +62,10 @@ Artisan::command('scholyx:cms-prune-video-versions {--apply : Actually remove ex
     });
     $this->info('Retired versions removed: ' . $removed);
 })->purpose('Clean up expired, no-longer-addressable video versions');
+
+Schedule::command('scholyx:cms-prune-video-versions --apply')
+    ->dailyAt('03:00')
+    ->withoutOverlapping();
 
 Artisan::command('rag:pgvector-sync {--dim=768 : Target vector dimension (768/1536 -> vector, >2000 -> halfvec)}', function (): int {
     $dim = max(64, min(4000, (int) $this->option('dim')));

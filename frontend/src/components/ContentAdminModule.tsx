@@ -10,6 +10,7 @@ import {
 import { QtndDomainPanel } from './admin/QtndDomainPanel';
 import { QtndGradingPanel } from './admin/QtndGradingPanel';
 import { QtndFeedbackPanel } from './admin/QtndFeedbackPanel';
+import { AiObservabilityPanel } from './admin/AiObservabilityPanel';
 import { QtndAiDraftEditModal } from './admin/qtnd/QtndAiDraftEditModal';
 import { QtndExamManagerPanel } from './admin/qtnd/QtndExamManagerPanel';
 import {
@@ -109,6 +110,7 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({
   const [draftQuestions, setDraftQuestions] = useState<AIDraftQuestion[]>([]);
   const [editingDraft, setEditingDraft] = useState<AIDraftQuestion | null>(null);
   const [cmsNotice, setCmsNotice] = useState<string | null>(null);
+  const [ragSubTab, setRagSubTab] = useState<'docs' | 'observability'>('docs');
 
   const showToast = (msg: string) => {
     setCmsNotice(msg);
@@ -943,13 +945,44 @@ export const ContentAdminModule: React.FC<ContentAdminModuleProps> = ({
       {/* #24 · Phúc khảo & Chấm lại bài thi */}
       {activeTab === 'grading' && <QtndGradingPanel />}
 
-      {/* #25 · Kho tri thức RAG & Lập chỉ mục */}
+      {/* #25 · Kho tri thức RAG & Quan sát sức khỏe RAG (Chế độ chỉ đọc cho QTND) */}
       {activeTab === 'rag' && (
-        <QtndDomainPanel
-          key="rag"
-          section="rag"
-          onOpenAiGenerateFromDoc={handleJumpFromRagToAi}
-        />
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 bg-[#0b1120] p-1.5 rounded-xl border border-slate-800 w-fit">
+            <button
+              type="button"
+              onClick={() => setRagSubTab('docs')}
+              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
+                ragSubTab === 'docs'
+                  ? 'bg-emerald-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Kho tài liệu RAG &amp; Lập chỉ mục
+            </button>
+            <button
+              type="button"
+              onClick={() => setRagSubTab('observability')}
+              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
+                ragSubTab === 'observability'
+                  ? 'bg-cyan-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Sức khỏe &amp; Chẩn đoán RAG (Chỉ đọc)
+            </button>
+          </div>
+
+          {ragSubTab === 'docs' ? (
+            <QtndDomainPanel
+              key="rag"
+              section="rag"
+              onOpenAiGenerateFromDoc={handleJumpFromRagToAi}
+            />
+          ) : (
+            <AiObservabilityPanel mode="qtnd" />
+          )}
+        </div>
       )}
 
       {/* #26 · Hộp thư Phản hồi & Chất lượng nội dung */}

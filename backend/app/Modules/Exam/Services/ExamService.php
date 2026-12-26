@@ -306,14 +306,16 @@ final class ExamService
                 $deadlineTs = $deadlineIso ? strtotime($deadlineIso) : null;
 
                 if ($deadlineTs === null || $deadlineTs > $nowTs) {
-                    $savedAnswers = $practiceRepo->loadSavedAnswers((string)$openAttempt['ma_bai_lam']);
+                    $openAttemptId = (string)$openAttempt['ma_bai_lam'];
+                    $savedAnswers = $practiceRepo->loadSavedAnswers($openAttemptId);
+                    $orderedForOpen = self::applyStoredDisplayOrder($pdo, $openAttemptId, $sanitizedQuestions);
                     $remainingSeconds = $deadlineTs !== null
                         ? max(0, $deadlineTs - $nowTs)
                         : ((int)$exam['thoi_gian_phut'] * 60);
 
                     return [
                         'recovered' => true,
-                        'attemptId' => $openAttempt['ma_bai_lam'],
+                        'attemptId' => $openAttemptId,
                         'exam' => $exam,
                         'sections' => $sections,
                         'startedAt' => DatabaseConnection::toIso8601((string)$openAttempt['thoi_gian_bat_dau']),
@@ -321,7 +323,7 @@ final class ExamService
                         'serverNow' => $nowIso,
                         'remainingSeconds' => $remainingSeconds,
                         'savedAnswers' => count($savedAnswers) > 0 ? $savedAnswers : new \stdClass(),
-                        'questions' => $sanitizedQuestions,
+                        'questions' => $orderedForOpen,
                     ];
                 }
 
@@ -340,6 +342,13 @@ final class ExamService
             $maBaiLam = sprintf('BL_EXAM_%s_%s_%d', $examId, substr($accountId, 0, 8), $nowMs);
             $mode = ($exam['loai_de'] ?? '') === 'kiem_tra_dau_vao' ? 'kiem_tra_dau_vao' : 'thi_thu';
             $durationMins = (int)$exam['thoi_gian_phut'];
+
+            $orderedQuestions = !empty($exam['xao_tron_cau'])
+                ? self::shuffleQuestionsWithinSections($questions, $maBaiLam)
+                : $questions;
+            $orderedSanitized = !empty($exam['xao_tron_cau'])
+                ? self::shuffleQuestionsWithinSections($sanitizedQuestions, $maBaiLam)
+                : $sanitizedQuestions;
 
             $insStmt = $pdo->prepare(
                 "INSERT INTO bai_lam (
@@ -366,11 +375,12 @@ final class ExamService
                  VALUES (:attempt_id, :q_id, :thu_tu, :diem_toi_da)
                  ON CONFLICT (ma_bai_lam, ma_cau_hoi) DO NOTHING'
             );
-            foreach ($questions as $q) {
+            foreach ($orderedQuestions as $idx => $q) {
+                $displayOrder = !empty($exam['xao_tron_cau']) ? ($idx + 1) : (int)$q['thu_tu_trong_de'];
                 $qInsStmt->execute([
                     ':attempt_id' => $maBaiLam,
                     ':q_id' => $q['ma_cau_hoi'],
-                    ':thu_tu' => (int)$q['thu_tu_trong_de'],
+                    ':thu_tu' => $displayOrder,
                     ':diem_toi_da' => $q['diem_toi_da'],
                 ]);
             }
@@ -389,9 +399,72 @@ final class ExamService
                 'serverNow' => $serverNowIso,
                 'remainingSeconds' => $remainingSeconds,
                 'savedAnswers' => new \stdClass(),
-                'questions' => $sanitizedQuestions,
+                'questions' => $orderedSanitized,
             ];
         });
+    }
+
+    /**
+     * Xáo trộn câu hỏi tất định theo `ma_bai_lam` trong từng phần thi (`phan_I`, `phan_II`, `phan_III`),
+     * giữ nguyên thứ tự các phần và cập nhật `thu_tu_trong_de` liên tục từ 1.
+     *
+     * @param array<int, array<string, mixed>> $questions
+     * @return array<int, array<string, mixed>>
+     */
+    private static function shuffleQuestionsWithinSections(array $questions, string $attemptSeed): array
+    {
+        $partPriority = ['phan_I' => 1, 'phan_II' => 2, 'phan_III' => 3];
+        $grouped = [];
+        foreach ($questions as $q) {
+            $part = (string)($q['phan_thi'] ?? 'phan_I');
+            $grouped[$part][] = $q;
+        }
+        uksort($grouped, static fn (string $a, string $b): int => ($partPriority[$a] ?? 99) <=> ($partPriority[$b] ?? 99));
+
+        $result = [];
+        $order = 1;
+        foreach ($grouped as $items) {
+            usort($items, static function (array $a, array $b) use ($attemptSeed): int {
+                $ha = hash('sha256', $attemptSeed . ':' . (string)($a['ma_cau_hoi'] ?? ''));
+                $hb = hash('sha256', $attemptSeed . ':' . (string)($b['ma_cau_hoi'] ?? ''));
+                return strcmp($ha, $hb);
+            });
+            foreach ($items as $item) {
+                $item['thu_tu_trong_de'] = $order++;
+                $result[] = $item;
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * Khôi phục đúng thứ tự hiển thị (`thu_tu_hien_thi`) đã chốt trong `cau_tra_loi` của phiên làm bài.
+     *
+     * @param array<int, array<string, mixed>> $questions
+     * @return array<int, array<string, mixed>>
+     */
+    private static function applyStoredDisplayOrder(PDO $pdo, string $attemptId, array $questions): array
+    {
+        $stmt = $pdo->prepare('SELECT ma_cau_hoi, thu_tu_hien_thi FROM cau_tra_loi WHERE ma_bai_lam = :id');
+        $stmt->execute([':id' => $attemptId]);
+        $orderMap = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            if ($r['thu_tu_hien_thi'] !== null) {
+                $orderMap[(string)$r['ma_cau_hoi']] = (int)$r['thu_tu_hien_thi'];
+            }
+        }
+        if ($orderMap === []) {
+            return $questions;
+        }
+        foreach ($questions as &$q) {
+            $qid = (string)($q['ma_cau_hoi'] ?? '');
+            if (isset($orderMap[$qid])) {
+                $q['thu_tu_trong_de'] = $orderMap[$qid];
+            }
+        }
+        unset($q);
+        usort($questions, static fn (array $a, array $b): int => ((int)($a['thu_tu_trong_de'] ?? 0)) <=> ((int)($b['thu_tu_trong_de'] ?? 0)));
+        return $questions;
     }
 
     /**
@@ -464,14 +537,18 @@ final class ExamService
         }
 
         $storedStmt = $pdo->prepare(
-            'SELECT ma_cau_hoi, dap_an_da_luu, danh_dau_xem_lai FROM cau_tra_loi WHERE ma_bai_lam = :id'
+            'SELECT ma_cau_hoi, dap_an_da_luu, danh_dau_xem_lai, thu_tu_hien_thi FROM cau_tra_loi WHERE ma_bai_lam = :id'
         );
         $storedStmt->execute([':id' => $attemptId]);
         $storedRows = $storedStmt->fetchAll(PDO::FETCH_ASSOC);
 
         $mergedAnswers = [];
+        $displayOrderMap = [];
         foreach ($storedRows as $row) {
             $qId = (string)$row['ma_cau_hoi'];
+            if ($row['thu_tu_hien_thi'] !== null) {
+                $displayOrderMap[$qId] = (int)$row['thu_tu_hien_thi'];
+            }
             $saved = DatabaseConnection::decodeJson($row['dap_an_da_luu'] ?? '{}', []);
             if (!is_array($saved)) {
                 $saved = [];
@@ -626,7 +703,7 @@ final class ExamService
             $userAns = $mergedAnswers[$qId] ?? [];
             $rowItem = array_merge($item, [
                 'sectionId' => $q['phan_thi'] ?? 'phan_I',
-                'orderInExam' => (int)($q['thu_tu_trong_de'] ?? 0),
+                'orderInExam' => (int)($displayOrderMap[$qId] ?? $q['thu_tu_trong_de'] ?? 0),
                 'topicName' => $q['ten_chu_de'] ?? $item['topicId'],
                 'subjectId' => $q['ma_mon'] ?? $exam['ma_mon'],
                 'content' => $q['noi_dung'] ?? '',
@@ -640,6 +717,7 @@ final class ExamService
             }
             $detailedItems[] = $rowItem;
         }
+        usort($detailedItems, static fn (array $a, array $b): int => ((int)($a['orderInExam'] ?? 0)) <=> ((int)($b['orderInExam'] ?? 0)));
 
         $weakTopics = [];
         foreach ($enrichedTopicBreakdown as $topicId => $tb) {
@@ -664,6 +742,8 @@ final class ExamService
             'examTitle' => $exam['tieu_de'],
             'subjectId' => $exam['ma_mon'],
             'subjectName' => $exam['ten_mon'] ?? $exam['ma_mon'],
+            'shuffleOptions' => (bool)($exam['xao_tron_phuong_an'] ?? false),
+            'shuffleQuestions' => (bool)($exam['xao_tron_cau'] ?? false),
             'status' => $graded['status'],
             'autoSubmitted' => $isPastDeadline,
             'alreadySubmitted' => false,
@@ -784,7 +864,7 @@ final class ExamService
             $userAns = $mergedAnswers[$qId] ?? [];
             $rowItem = array_merge($item, [
                 'sectionId' => $q['phan_thi'] ?? 'phan_I',
-                'orderInExam' => (int)($q['thu_tu_trong_de'] ?? 0),
+                'orderInExam' => (int)($displayOrderMap[$qId] ?? $q['thu_tu_trong_de'] ?? 0),
                 'topicName' => $q['ten_chu_de'] ?? $item['topicId'],
                 'subjectId' => $q['ma_mon'] ?? $exam['ma_mon'],
                 'content' => $q['noi_dung'] ?? '',
@@ -798,6 +878,7 @@ final class ExamService
             }
             $detailedItems[] = $rowItem;
         }
+        usort($detailedItems, static fn (array $a, array $b): int => ((int)($a['orderInExam'] ?? 0)) <=> ((int)($b['orderInExam'] ?? 0)));
 
         $weakTopics = [];
         foreach ($enrichedTopicBreakdown as $topicId => $tb) {
@@ -824,6 +905,8 @@ final class ExamService
             'examTitle' => $exam['tieu_de'],
             'subjectId' => $exam['ma_mon'],
             'subjectName' => $exam['ten_mon'] ?? $exam['ma_mon'],
+            'shuffleOptions' => (bool)($exam['xao_tron_phuong_an'] ?? false),
+            'shuffleQuestions' => (bool)($exam['xao_tron_cau'] ?? false),
             'status' => $attempt['trang_thai'],
             'autoSubmitted' => false,
             'alreadySubmitted' => $alreadySubmitted,

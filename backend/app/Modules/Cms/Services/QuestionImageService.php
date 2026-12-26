@@ -25,6 +25,7 @@ final class QuestionImageService
 {
     public const PUBLIC_SUBDIR = 'question-images';
     public const URL_PREFIX = '/api/media/questions/';
+    public const CMS_IMAGE_URL_PREFIX = '/api/media/cms-images/';
     public const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
     private const MAX_PIXELS = 25_000_000;
 
@@ -76,7 +77,13 @@ final class QuestionImageService
             return false;
         }
 
-        // Case 1: Internal uploaded question image route
+        // Case 0: Unified CMS Asset image route (`/api/media/cms-images/{uuid}`)
+        if (str_starts_with($trimmed, self::CMS_IMAGE_URL_PREFIX)) {
+            $assetId = substr($trimmed, strlen(self::CMS_IMAGE_URL_PREFIX));
+            return Str::isUuid($assetId);
+        }
+
+        // Case 1: Legacy uploaded question image route (`/api/media/questions/{safeFilename}`)
         if (str_starts_with($trimmed, self::URL_PREFIX)) {
             $filename = substr($trimmed, strlen(self::URL_PREFIX));
             return self::isValidFilename($filename);
@@ -204,17 +211,37 @@ final class QuestionImageService
         }
 
         $canonicalExt = self::MIME_TO_CANONICAL_EXT[$detectedMime];
-        $filename = Str::uuid()->toString() . '.' . $canonicalExt;
+        $assetId = Str::uuid()->toString();
+        $storedName = Str::uuid()->toString() . '.' . $canonicalExt;
+        $folder = CmsStorage::folder('image', false);
+        $objectKey = $folder . '/' . $storedName;
+        $checksum = hash_file('sha256', $path);
+        if ($checksum === false) {
+            throw new AppError('Không thể tính mã kiểm tra toàn vẹn SHA-256 cho ảnh.', 500, 'CHECKSUM_FAILED');
+        }
+
+        $targetDisk = CmsStorage::activeDiskName();
+        $originalName = AssetUpload::sanitizeOriginalFilename($file->getClientOriginalName(), $storedName);
+        $displayTitle = mb_substr(pathinfo($originalName, PATHINFO_FILENAME) ?: ('Ảnh câu hỏi ' . substr($assetId, 0, 8)), 0, 200);
 
         try {
-            $disk = Storage::disk('public');
-            $disk->makeDirectory(self::PUBLIC_SUBDIR);
-            $stored = $disk->putFileAs(self::PUBLIC_SUBDIR, $file, $filename);
-            $expectedRelative = self::PUBLIC_SUBDIR . '/' . $filename;
-            if ($stored === false || !$disk->exists($expectedRelative)) {
-                throw new \RuntimeException('Failed to persist question image to public disk.');
+            $disk = CmsStorage::disk($targetDisk);
+            $isLocal = CmsStorage::isLocalAdapter($disk);
+            if ($isLocal) {
+                CmsStorage::directory($disk, $folder);
+                $stored = $disk->putFileAs($folder, $file, $storedName, ['visibility' => 'private']);
+            } else {
+                $stored = $disk->putFileAs($folder, $file, $storedName);
+            }
+            if ($stored === false || !is_string($stored) || !CmsStorage::validKey($stored)) {
+                throw new \RuntimeException('Failed to persist question image to CmsStorage.');
             }
         } catch (\Throwable $e) {
+            try {
+                CmsStorage::deleteSafely($objectKey, $targetDisk);
+            } catch (\Throwable $cleanup) {
+                report($cleanup);
+            }
             report($e);
             throw new AppError(
                 'Không thể lưu ảnh minh họa lên kho lưu trữ. Vui lòng thử lại sau.',
@@ -223,21 +250,62 @@ final class QuestionImageService
             );
         }
 
-        if ($actor !== '') {
-            try {
-                $pdo = DB::connection('pgsql')->getPdo();
-                (new AuditLogRepository($pdo))->record($actor, 'CMS_QUESTION_IMAGE_UPLOAD', $filename, [
-                    'mimeType' => $detectedMime,
-                    'size' => $size,
+        try {
+            DB::connection('pgsql')->transaction(static function () use (
+                $assetId,
+                $displayTitle,
+                $originalName,
+                $storedName,
+                $stored,
+                $canonicalExt,
+                $detectedMime,
+                $size,
+                $targetDisk,
+                $checksum,
+                $actor
+            ): void {
+                $uploaderUuid = Str::isUuid($actor) ? $actor : null;
+                DB::connection('pgsql')->table('cms_assets')->insert([
+                    'id' => $assetId,
+                    'ten_tai_nguyen' => $displayTitle,
+                    'mo_ta' => 'Ảnh minh họa tải lên từ trình biên soạn câu hỏi / kiến thức trọng tâm',
+                    'loai_tai_nguyen' => 'image',
+                    'nguon_tai_nguyen' => 'upload',
+                    'ten_file_goc' => $originalName,
+                    'ten_file_luu_tru' => $storedName,
+                    'duong_dan' => $stored,
+                    'dinh_dang' => $canonicalExt,
+                    'mime_type' => $detectedMime,
+                    'dung_luong' => $size,
+                    'storage_disk' => $targetDisk,
+                    'checksum_sha256' => $checksum,
+                    'trang_thai' => 'active',
+                    'nguoi_tai_len' => $uploaderUuid,
                 ]);
-            } catch (\Throwable $auditErr) {
-                report($auditErr);
+
+                if ($actor !== '') {
+                    $pdo = DB::connection('pgsql')->getPdo();
+                    (new AuditLogRepository($pdo))->record($actor, 'CMS_QUESTION_IMAGE_UPLOAD', 'cms_assets:' . $assetId, [
+                        'assetId' => $assetId,
+                        'mimeType' => $detectedMime,
+                        'size' => $size,
+                        'disk' => $targetDisk,
+                    ]);
+                }
+            });
+        } catch (\Throwable $dbErr) {
+            try {
+                CmsStorage::deleteSafely($stored, $targetDisk);
+            } catch (\Throwable $cleanup) {
+                report($cleanup);
             }
+            throw $dbErr;
         }
 
         return [
-            'url' => self::URL_PREFIX . $filename,
-            'filename' => $filename,
+            'url' => self::CMS_IMAGE_URL_PREFIX . $assetId,
+            'assetId' => $assetId,
+            'filename' => $storedName,
             'size' => $size,
             'mimeType' => $detectedMime,
         ];

@@ -148,6 +148,8 @@ export interface ApiExam {
   so_lan_lam_toi_da: number | null;
   mo_luc?: string | null;
   dong_luc?: string | null;
+  xao_tron_cau?: boolean;
+  xao_tron_phuong_an?: boolean;
   hien_dap_an?: "sau_khi_nop" | "sau_khi_dong" | "khong_hien";
   muc_truy_cap: "public" | "free" | "vip";
   so_phan?: number;
@@ -201,6 +203,8 @@ export interface ApiSubmissionResult {
   examTitle?: string;
   subjectId?: string;
   subjectName?: string;
+  shuffleOptions?: boolean;
+  shuffleQuestions?: boolean;
   practiceId?: string | null;
   status: "da_cham" | "cho_cham";
   autoSubmitted?: boolean;

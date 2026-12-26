@@ -3,9 +3,6 @@ import {
   AlertTriangle,
   Archive,
   Check,
-  ChevronDown,
-  ChevronRight,
-  Code2,
   Copy,
   Eye,
   ImageOff,
@@ -34,21 +31,18 @@ import {
 import type { TextEditableElement } from '../../../utils/math/mathInsertion';
 import { QtndMathInput } from './QtndMathInput';
 import { QtndQuestionPreview } from './QtndQuestionPreview';
+import { CmsMediaPickerModal } from '../../common/CmsMediaPickerModal';
 import {
   appendQuestionTagsFromRaw,
-  asObject,
   btnPrimary,
   btnSecondary,
   effectiveTierOf,
   getShortAnswerQd764Warning,
   hasQuestionTag,
   inputCls,
-  pretty,
   QUESTION_IMAGE_ACCEPT_ATTR,
   QUESTION_TAG_MAX_COUNT,
   QUESTION_TAG_QUICK_SUGGESTIONS,
-  questionDraftToPayload,
-  questionPayloadToDraft,
   resolveQuestionImageUrl,
   TIER_LABELS,
   TIER_OPTIONS,
@@ -98,9 +92,7 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageUploadError, setImageUploadError] = useState('');
   const [isDraggingImage, setIsDraggingImage] = useState(false);
-  const [showRawJson, setShowRawJson] = useState(false);
-  const [rawJsonText, setRawJsonText] = useState('');
-  const [rawJsonError, setRawJsonError] = useState('');
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [archiveOrigOnClone, setArchiveOrigOnClone] = useState(true);
   const imageFileInputRef = useRef<HTMLInputElement | null>(null);
   const draftRef = useRef(draft);
@@ -198,31 +190,6 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
 
   const removeTag = (idx: number) => {
     onChange({ ...draft, tags: draft.tags.filter((_, i) => i !== idx) });
-  };
-
-  const toggleRawJson = () => {
-    if (!showRawJson) {
-      const { expectedVersion: _v, ...editablePayload } = questionDraftToPayload(draft);
-      setRawJsonText(pretty(editablePayload));
-      setRawJsonError('');
-    }
-    setShowRawJson((v) => !v);
-  };
-
-  const applyRawJson = () => {
-    try {
-      const parsed = asObject(JSON.parse(rawJsonText));
-      const next = questionPayloadToDraft(parsed, draft);
-      onChange(next);
-      setRawJsonError('');
-      setShowRawJson(false);
-    } catch (e) {
-      setRawJsonError(
-        e instanceof Error
-          ? `JSON không hợp lệ (${e.message}). Lưu ý công thức LaTeX trong JSON phải escape hai dấu gạch chéo (\\\\frac, \\\\sqrt).`
-          : 'Cú pháp JSON không hợp lệ.',
-      );
-    }
   };
 
   const updateOption = (idx: number, val: string) => {
@@ -778,7 +745,16 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
                   <span className="text-[11px] text-slate-400">
                     Có thể kéo thả hoặc nhấn <kbd className="px-1 py-0.5 rounded bg-slate-800 text-slate-200 font-mono text-[10px]">Ctrl+V</kbd> vào khung để thay ảnh
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy || inUse || uploadingImage}
+                      onClick={() => setMediaPickerOpen(true)}
+                      className={`${btnSecondary} inline-flex items-center gap-1.5 !py-1.5 !px-2.5 !text-xs`}
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Chọn từ Kho Media</span>
+                    </button>
                     <button
                       type="button"
                       disabled={busy || inUse || uploadingImage}
@@ -786,7 +762,7 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
                       className={`${btnSecondary} inline-flex items-center gap-1.5 !py-1.5 !px-2.5 !text-xs`}
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Đổi ảnh khác</span>
+                      <span>Tải ảnh khác</span>
                     </button>
                     <button
                       type="button"
@@ -817,15 +793,26 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
                     Hỗ trợ PNG, JPG, WEBP, GIF · Dung lượng tối đa 5MB
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy || inUse || uploadingImage}
-                  onClick={() => imageFileInputRef.current?.click()}
-                  className={`${btnSecondary} inline-flex items-center gap-1.5 !py-1.5 !px-3 !text-xs mt-1`}
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Chọn ảnh từ máy</span>
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                  <button
+                    type="button"
+                    disabled={busy || inUse || uploadingImage}
+                    onClick={() => setMediaPickerOpen(true)}
+                    className={`${btnSecondary} inline-flex items-center gap-1.5 !py-1.5 !px-3 !text-xs`}
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Chọn từ Kho Media</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || inUse || uploadingImage}
+                    onClick={() => imageFileInputRef.current?.click()}
+                    className={`${btnSecondary} inline-flex items-center gap-1.5 !py-1.5 !px-3 !text-xs`}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Tải ảnh từ máy</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -948,46 +935,6 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
         onOpenMath={onOpenMath}
       />
 
-      {/* Collapsible Advanced Raw JSON Drawer */}
-      <div className="pt-2 border-t border-slate-800 space-y-2">
-        <button
-          type="button"
-          onClick={toggleRawJson}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-emerald-300 cursor-pointer"
-        >
-          {showRawJson ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-          <Code2 className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Trình xem / chỉnh sửa JSON nâng cao (tách biệt state form, bảo vệ expectedVersion)</span>
-        </button>
-
-        {showRawJson && (
-          <div className="space-y-2">
-            <p className="text-[11px] text-slate-400">
-              Lưu ý: Ký tự gạch chéo trong LaTeX phải viết đôi (ví dụ <code className="text-emerald-300">\\frac&#123;1&#125;&#123;2&#125;</code>) khi sửa trực tiếp JSON. Bấm <strong>Áp dụng JSON vào biểu mẫu</strong> để đồng bộ.
-            </p>
-            <textarea
-              rows={7}
-              className={`${inputCls} block font-mono text-xs`}
-              value={rawJsonText}
-              spellCheck={false}
-              onChange={(e) => {
-                setRawJsonText(e.target.value);
-                setRawJsonError('');
-              }}
-            />
-            {rawJsonError && <p className="text-xs text-rose-300">{rawJsonError}</p>}
-            <div className="flex items-center gap-2">
-              <button type="button" className={btnSecondary} onClick={applyRawJson}>
-                Áp dụng JSON vào biểu mẫu
-              </button>
-              <button type="button" className={btnSecondary} onClick={() => setShowRawJson(false)}>
-                Hủy chỉnh JSON
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
       {/* Inline Client Validation Summary */}
       {validationErrors.length > 0 && !inUse && (
         <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-200 space-y-1">
@@ -1040,6 +987,17 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
 
       {/* Full Student-Accurate Question Preview */}
       {showPreview && <QtndQuestionPreview draft={draft} />}
+      <CmsMediaPickerModal
+        open={mediaPickerOpen}
+        title="Chọn ảnh minh họa câu hỏi từ Kho Media CMS"
+        selectedUrl={draft.imageUrl}
+        onClose={() => setMediaPickerOpen(false)}
+        onSelect={(sel) => {
+          setImgThumbError(false);
+          onChange({ ...draftRef.current, imageUrl: sel.url });
+          setMediaPickerOpen(false);
+        }}
+      />
     </div>
   );
 };

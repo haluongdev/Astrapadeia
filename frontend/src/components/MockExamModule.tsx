@@ -28,6 +28,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { resolveQuestionImageUrl } from '../utils/questionMedia';
+import {
+  getDisplayedOptionEntries,
+  getDisplayLabelForOriginalIndex,
+} from '../utils/examShuffleUtils';
 import { assemblePractice7030FromQTND, getLessonExerciseSetFromQTND } from '../services/questionPoolService';
 import { PAST_NATIONAL_EXAMS } from '../data/curriculum/pastNationalExams';
 import { Question, CognitiveLevel, QuestionType, UserExamAnswer, ExamSubmission } from '../types';
@@ -2029,32 +2033,131 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                         );
                       })()}
 
-                      <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-xs space-y-1.5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-slate-400">Câu trả lời của bạn:</span>
-                          <span className="font-semibold text-white">{item.userAnswerSummary || 'Bỏ trống'}</span>
-                        </div>
+                      {(() => {
+                        const reviewShuffleEnabled = Boolean(
+                          serverResult.shuffleOptions ?? activeExam?.xao_tron_phuong_an,
+                        );
+                        const reviewOptions = Array.isArray(item.questionData?.phuong_an)
+                          ? (item.questionData.phuong_an as unknown[]).map((o) => String(o))
+                          : [];
+                        const selectedOriginalIdx =
+                          typeof item.userAnswer?.selectedOptionIndex === 'number'
+                            ? item.userAnswer.selectedOptionIndex
+                            : typeof (item.userAnswer as Record<string, unknown> | undefined)?.index === 'number'
+                            ? Number((item.userAnswer as Record<string, unknown>).index)
+                            : null;
+                        const correctOriginalIdx =
+                          typeof item.correctAnswer?.index === 'number'
+                            ? Number(item.correctAnswer.index)
+                            : null;
+                        const displayedReviewEntries =
+                          item.format === 'nhieu_lua_chon' && reviewOptions.length > 0
+                            ? getDisplayedOptionEntries(
+                                reviewOptions,
+                                serverResult.attemptId,
+                                item.questionId,
+                                reviewShuffleEnabled,
+                              )
+                            : [];
+                        const selectedDisplayLabel =
+                          item.format === 'nhieu_lua_chon' && reviewOptions.length > 0
+                            ? getDisplayLabelForOriginalIndex(
+                                reviewOptions.length,
+                                selectedOriginalIdx,
+                                serverResult.attemptId,
+                                item.questionId,
+                                reviewShuffleEnabled,
+                              )
+                            : null;
+                        const correctDisplayLabel =
+                          item.format === 'nhieu_lua_chon' && reviewOptions.length > 0
+                            ? getDisplayLabelForOriginalIndex(
+                                reviewOptions.length,
+                                correctOriginalIdx,
+                                serverResult.attemptId,
+                                item.questionId,
+                                reviewShuffleEnabled,
+                              )
+                            : null;
 
-                        {serverResult.canShowSolutions !== false && item.correctAnswer && (
-                          <div className="flex items-center gap-2">
-                            <span className="text-slate-400">Đáp án chuẩn:</span>
-                            <span className="font-semibold text-emerald-400">
-                              {item.format === 'nhieu_lua_chon'
-                                ? `Đáp án ${
-                                    item.correctAnswer.dap_an ??
-                                    ['A', 'B', 'C', 'D'][Number(item.correctAnswer.index ?? 0)]
-                                  }`
-                                : item.format === 'dung_sai' && item.correctAnswer.menh_de
-                                ? Object.entries(item.correctAnswer.menh_de as Record<string, boolean>)
-                                    .map(([k, v]) => `${k}: ${v ? 'Đúng' : 'Sai'}`)
-                                    .join(', ')
-                                : item.format === 'tra_loi_ngan'
-                                ? String(item.correctAnswer.gia_tri ?? item.correctAnswer.dap_an ?? '')
-                                : String(item.correctAnswer.tom_tat ?? 'Xem hướng dẫn chấm')}
-                            </span>
+                        return (
+                          <div className="space-y-2">
+                            {displayedReviewEntries.length > 0 && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                                {displayedReviewEntries.map((entry) => {
+                                  const isStudentChoice =
+                                    selectedOriginalIdx !== null &&
+                                    entry.originalIdx === selectedOriginalIdx;
+                                  const isCorrectChoice =
+                                    serverResult.canShowSolutions !== false &&
+                                    correctOriginalIdx !== null &&
+                                    entry.originalIdx === correctOriginalIdx;
+                                  const rowCls = isCorrectChoice
+                                    ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-100'
+                                    : isStudentChoice
+                                    ? 'border-rose-500/60 bg-rose-500/15 text-rose-100'
+                                    : 'border-white/10 bg-black/25 text-slate-300';
+                                  return (
+                                    <div
+                                      key={entry.originalIdx}
+                                      className={`px-3 py-2 rounded-lg border flex items-center justify-between gap-2 ${rowCls}`}
+                                    >
+                                      <span className="min-w-0">
+                                        <strong className="mr-1.5">{entry.label}.</strong>
+                                        {entry.text}
+                                      </span>
+                                      <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold">
+                                        {isStudentChoice && (
+                                          <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/30">
+                                            Bạn chọn
+                                          </span>
+                                        )}
+                                        {isCorrectChoice && (
+                                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 text-emerald-200 border border-emerald-400/40">
+                                            Đáp án đúng
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-xs space-y-1.5">
+                              <div className="flex items-center gap-2">
+                                <span className="text-slate-400">Câu trả lời của bạn:</span>
+                                <span className="font-semibold text-white">
+                                  {selectedDisplayLabel
+                                    ? `Đáp án ${selectedDisplayLabel}`
+                                    : item.userAnswerSummary || 'Bỏ trống'}
+                                </span>
+                              </div>
+
+                              {serverResult.canShowSolutions !== false && item.correctAnswer && (
+                                <div className="flex items-center gap-2">
+                                  <span className="text-slate-400">Đáp án chuẩn:</span>
+                                  <span className="font-semibold text-emerald-400">
+                                    {item.format === 'nhieu_lua_chon'
+                                      ? `Đáp án ${
+                                          correctDisplayLabel ??
+                                          item.correctAnswer.dap_an ??
+                                          ['A', 'B', 'C', 'D'][Number(item.correctAnswer.index ?? 0)]
+                                        }`
+                                      : item.format === 'dung_sai' && item.correctAnswer.menh_de
+                                      ? Object.entries(item.correctAnswer.menh_de as Record<string, boolean>)
+                                          .map(([k, v]) => `${k}: ${v ? 'Đúng' : 'Sai'}`)
+                                          .join(', ')
+                                      : item.format === 'tra_loi_ngan'
+                                      ? String(item.correctAnswer.gia_tri ?? item.correctAnswer.dap_an ?? '')
+                                      : String(item.correctAnswer.tom_tat ?? 'Xem hướng dẫn chấm')}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
                           </div>
-                        )}
-                      </div>
+                        );
+                      })()}
 
                       {serverResult.canShowSolutions !== false && item.explanation && (
                         <div className="p-3.5 rounded-xl bg-[#080d22] border border-indigo-500/20 text-xs text-slate-300 space-y-1">
@@ -2290,16 +2393,22 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                     );
                   })()}
 
-                  {/* 1. Multiple Choice (`nhieu_lua_chon`) */}
+                  {/* 1. Multiple Choice (`nhieu_lua_chon`) — hỗ trợ xao_tron_phuong_an tất định theo attemptId */}
                   {currentQ.type === 'choice' && currentQ.options && (
                     <div className="space-y-2.5">
-                      {currentQ.options.map((opt, idx) => {
-                        const isSelected = userAnswers[currentQ.id]?.selectedOptionIndex === idx;
+                      {getDisplayedOptionEntries(
+                        currentQ.options,
+                        activeAttemptId,
+                        currentQ.id,
+                        Boolean(activeExam?.xao_tron_phuong_an),
+                      ).map((entry) => {
+                        const isSelected =
+                          userAnswers[currentQ.id]?.selectedOptionIndex === entry.originalIdx;
                         return (
                           <div
-                            key={idx}
-                            onClick={() => handleSelectOption(idx)}
-                            data-testid={`exam-option-${idx}`}
+                            key={entry.originalIdx}
+                            onClick={() => handleSelectOption(entry.originalIdx)}
+                            data-testid={`exam-option-${entry.displayIdx}`}
                             className={`p-3.5 rounded-xl cursor-pointer border text-sm font-medium transition flex items-center gap-3 ${
                               isSelected
                                 ? 'bg-indigo-600/30 border-cyan-400 text-white'
@@ -2313,9 +2422,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                                   : 'border-slate-500 text-slate-400'
                               }`}
                             >
-                              {['A', 'B', 'C', 'D'][idx]}
+                              {entry.label}
                             </div>
-                            <span>{opt}</span>
+                            <span>{entry.text}</span>
                           </div>
                         );
                       })}

@@ -187,9 +187,27 @@ final class LessonRevisionService
             'keyPoints.*.content' => 'required|string', 'keyPoints.*.category' => 'required|in:khai_niem,cong_thuc,phuong_phap,vi_du,luu_y',
             'keyPoints.*.videoTimestampSec' => 'nullable|integer|min:0', 'keyPoints.*.formulas' => 'nullable|array|list|max:50',
             'keyPoints.*.formulas.*' => 'string', 'keyPoints.*.image' => 'nullable|array:url,caption,sourceName,sourceUrl',
-            'keyPoints.*.image.url' => 'required_with:keyPoints.*.image|url:http,https',
+            'keyPoints.*.image.url' => [
+                'required_with:keyPoints.*.image',
+                'string',
+                'max:2048',
+                static function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (!is_string($value) || !CurriculumService::isAllowedKeyPointImageUrl($value)) {
+                        $fail('Đường dẫn ảnh minh họa phải là URL https:// hoặc ảnh từ Kho Media CMS.');
+                    }
+                },
+            ],
             'keyPoints.*.image.caption' => 'nullable|string', 'keyPoints.*.image.sourceName' => 'nullable|string',
-            'keyPoints.*.image.sourceUrl' => 'nullable|url:http,https',
+            'keyPoints.*.image.sourceUrl' => [
+                'nullable',
+                'string',
+                'max:2048',
+                static function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_string($value) && trim($value) !== '' && !CurriculumService::isAllowedKeyPointImageUrl($value)) {
+                        $fail('Đường dẫn nguồn ảnh không hợp lệ.');
+                    }
+                },
+            ],
         ]);
         if ($validator->fails()) {
             throw new BadRequestException('Bản nháp không hợp lệ', 'VALIDATION_ERROR', $validator->errors()->toArray());

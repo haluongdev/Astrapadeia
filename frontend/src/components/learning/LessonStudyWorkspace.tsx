@@ -43,6 +43,7 @@ import {
 } from "../common/SubjectQuestionIllustration";
 import { InfoTooltip } from "../common/InfoTooltip";
 import { curriculumApi } from "../../services/curriculumApi";
+import { resolveQuestionImageUrl } from "../../utils/questionMedia";
 import { learningApi, type ApiLesson } from "../../services/learningApi";
 import {
   assetUrl,
@@ -830,10 +831,10 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
                       </ul>
                     )}
 
-                    {/* Hình ảnh minh họa link trực tiếp từ nguồn ngoài + fallback SVG an toàn */}
+                    {/* Hình ảnh minh họa từ Kho Media CMS hoặc nguồn ngoài + fallback SVG an toàn */}
                     {kp.image && kp.image.url && (
                       <SafeExternalImage
-                        src={kp.image.url}
+                        src={resolveQuestionImageUrl(kp.image.url) || kp.image.url}
                         alt={kp.image.caption}
                         source={kp.image.sourceName}
                         subjectId={lesson.subjectId}

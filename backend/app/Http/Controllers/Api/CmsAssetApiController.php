@@ -26,6 +26,14 @@ use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 
 final class CmsAssetApiController
 {
+    /** @var list<string> */
+    public const PUBLIC_IMAGE_MIME_ALLOWLIST = [
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/gif',
+    ];
+
     public function __construct(private readonly AssetUpload $upload)
     {
     }
@@ -346,10 +354,40 @@ final class CmsAssetApiController
             if (!$asset) {
                 throw new NotFoundException('Không tìm thấy tài nguyên');
             }
-            foreach (['bai_giang_tai_nguyen', 'chu_de_tai_nguyen'] as $table) {
-                if (DB::connection('pgsql')->table($table)->where('tai_nguyen_id', $assetId)->exists()) {
-                    throw new AppError('Tài nguyên đang được sử dụng', 409, 'ASSET_IN_USE');
-                }
+            $usageSources = [];
+            if (DB::connection('pgsql')->table('bai_giang_tai_nguyen')->where('tai_nguyen_id', $assetId)->exists()) {
+                $usageSources[] = 'bài giảng';
+            }
+            if (DB::connection('pgsql')->table('chu_de_tai_nguyen')->where('tai_nguyen_id', $assetId)->exists()) {
+                $usageSources[] = 'chủ đề';
+            }
+            $cmsImageUrl = '/api/media/cms-images/' . $assetId;
+            if (DB::connection('pgsql')->table('cau_hoi')->whereRaw("(du_lieu_cau_hoi->>'imageUrl') = ?", [$cmsImageUrl])->exists()) {
+                $usageSources[] = 'câu hỏi';
+            }
+            if (
+                DB::connection('pgsql')->table('bai_giang')
+                    ->whereNotNull('cms_published_key_points')
+                    ->whereRaw('cms_published_key_points::text LIKE ?', ['%' . $cmsImageUrl . '%'])
+                    ->exists()
+            ) {
+                $usageSources[] = 'kiến thức trọng tâm bài giảng';
+            }
+            if (
+                DB::connection('pgsql')->table('cms_lesson_revisions')
+                    ->where('state', 'draft')
+                    ->whereRaw('snapshot::text LIKE ?', ['%' . $assetId . '%'])
+                    ->exists()
+            ) {
+                $usageSources[] = 'bản nháp revision bài giảng';
+            }
+            if ($usageSources !== []) {
+                throw new AppError(
+                    'Tài nguyên đang được sử dụng trong ' . implode(', ', $usageSources) . '; không thể xóa.',
+                    409,
+                    'ASSET_IN_USE',
+                    ['sources' => $usageSources]
+                );
             }
             $versions = DB::connection('pgsql')->table('cms_video_versions')
                 ->where('asset_id', $assetId)
@@ -433,6 +471,76 @@ final class CmsAssetApiController
     public function adminFile(Request $request, string $assetId): Response
     {
         return $this->file($request, DB::connection('pgsql')->table('cms_assets')->where('id', $assetId)->first());
+    }
+
+    /**
+     * Public read-only image endpoint (`/api/media/cms-images/{assetId}`) for question & KeyPoints illustrations.
+     * Strictly allowlists raster image MIME types (`jpeg`, `png`, `webp`, `gif`), enforces `nosniff`,
+     * and supports both local `cms_private` and cloud S3/R2 disks in `CmsStorage`.
+     */
+    public function publicImage(string $assetId): Response
+    {
+        if (!Str::isUuid($assetId)) {
+            throw new NotFoundException('Không tìm thấy ảnh minh họa');
+        }
+
+        $asset = DB::connection('pgsql')->table('cms_assets')
+            ->where('id', $assetId)
+            ->where('trang_thai', 'active')
+            ->where('nguon_tai_nguyen', 'upload')
+            ->where('loai_tai_nguyen', 'image')
+            ->first();
+
+        if (!$asset) {
+            throw new NotFoundException('Không tìm thấy ảnh minh họa');
+        }
+
+        $mime = strtolower(trim((string) ($asset->mime_type ?? '')));
+        if (!in_array($mime, self::PUBLIC_IMAGE_MIME_ALLOWLIST, true)) {
+            throw new NotFoundException('Định dạng ảnh không được phép phục vụ công khai');
+        }
+
+        if (!is_string($asset->duong_dan) || !CmsStorage::validKey($asset->duong_dan)) {
+            throw new NotFoundException('Không tìm thấy ảnh minh họa');
+        }
+
+        $diskName = (string) ($asset->storage_disk ?? CmsStorage::PRIVATE);
+        try {
+            $disk = CmsStorage::disk($diskName);
+            CmsStorage::assertContained($disk, $asset->duong_dan);
+        } catch (\RuntimeException $error) {
+            report($error);
+            throw new NotFoundException('Không tìm thấy ảnh minh họa');
+        }
+
+        $fallbackName = 'image.' . (string) ($asset->dinh_dang ?: 'png');
+        $safeName = preg_replace('/["\\\\\r\n]/', '_', (string) ($asset->ten_file_goc ?: $fallbackName)) ?: $fallbackName;
+
+        if (!CmsStorage::isLocalAdapter($disk)) {
+            $signedUrl = CmsStorage::signedDownloadUrl($asset->duong_dan, $diskName, null, [
+                'ResponseContentType' => $mime,
+                'ResponseContentDisposition' => sprintf('%s; filename="%s"', ResponseHeaderBag::DISPOSITION_INLINE, $safeName),
+            ]);
+            return new RedirectResponse($signedUrl, 302, [
+                'Cache-Control' => 'private, max-age=60',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cross-Origin-Resource-Policy' => 'cross-origin',
+            ]);
+        }
+
+        if (!$disk->exists($asset->duong_dan)) {
+            throw new NotFoundException('Không tìm thấy ảnh minh họa');
+        }
+
+        $response = new BinaryFileResponse($disk->path($asset->duong_dan), 200, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'public, max-age=31536000, immutable',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cross-Origin-Resource-Policy' => 'cross-origin',
+        ], true);
+        $response->setEtag(hash('sha256', (string) ($asset->checksum_sha256 ?: $asset->duong_dan)));
+        $response->setContentDisposition(ResponseHeaderBag::DISPOSITION_INLINE, $safeName, $fallbackName);
+        return $response;
     }
 
     public function lessonFile(Request $request, string $lessonId, string $assetId): Response

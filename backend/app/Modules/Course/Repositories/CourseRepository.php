@@ -66,16 +66,18 @@ final class CourseRepository
     public function listSubjects(?string $courseId = null): array
     {
         $params = [];
-        $where = '';
+        $clauses = ["m.trang_thai = 'published'", "k.trang_thai = 'published'"];
         if ($courseId !== null && $courseId !== '') {
             $params[':course_id'] = $courseId;
-            $where = 'WHERE ma_khoa = :course_id';
+            $clauses[] = 'm.ma_khoa = :course_id';
         }
+        $where = 'WHERE ' . implode(' AND ', $clauses);
         $stmt = $this->pdo->prepare(
-            "SELECT ma_mon, ma_khoa, ten_mon, thu_tu, he_so_diem, la_mon_bat_buoc
-             FROM mon_hoc
+            "SELECT m.ma_mon, m.ma_khoa, m.ten_mon, m.thu_tu, m.he_so_diem, m.la_mon_bat_buoc
+             FROM mon_hoc m
+             JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              {$where}
-             ORDER BY thu_tu ASC, ma_mon ASC"
+             ORDER BY m.thu_tu ASC, m.ma_mon ASC"
         );
         $stmt->execute($params);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -93,21 +95,23 @@ final class CourseRepository
     public function listTopics(?string $subjectId = null, ?int $grade = null): array
     {
         $params = [];
-        $clauses = ["trang_thai = 'published'"];
+        $clauses = ["c.trang_thai = 'published'", "m.trang_thai = 'published'", "k.trang_thai = 'published'"];
         if ($subjectId !== null && $subjectId !== '') {
             $params[':subject_id'] = $subjectId;
-            $clauses[] = 'ma_mon = :subject_id';
+            $clauses[] = 'c.ma_mon = :subject_id';
         }
         if ($grade !== null) {
             $params[':grade'] = $grade;
-            $clauses[] = '(khoi_lop IS NULL OR khoi_lop = :grade)';
+            $clauses[] = '(c.khoi_lop IS NULL OR c.khoi_lop = :grade)';
         }
         $whereSql = implode(' AND ', $clauses);
         $stmt = $this->pdo->prepare(
-            "SELECT ma_chu_de, ma_mon, ten_chu_de, la_trong_tam, ma_chu_de_cha, khoi_lop, thu_tu, trang_thai
-             FROM chu_de
+            "SELECT c.ma_chu_de, c.ma_mon, c.ten_chu_de, c.la_trong_tam, c.ma_chu_de_cha, c.khoi_lop, c.thu_tu, c.trang_thai
+             FROM chu_de c
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              WHERE {$whereSql}
-             ORDER BY ma_mon ASC, thu_tu ASC, ma_chu_de ASC"
+             ORDER BY c.ma_mon ASC, c.thu_tu ASC, c.ma_chu_de ASC"
         );
         $stmt->execute($params);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
