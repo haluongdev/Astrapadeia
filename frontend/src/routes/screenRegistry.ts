@@ -284,7 +284,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     category: 'Quản trị nội dung (QTND)',
     description: 'Quản lý cây chương mục môn học, biên soạn và xuất bản bài học với công thức, video và tài liệu đính kèm.',
     iconName: 'BookOpen',
-    allowedRoles: ['qtnd', 'qtv'],
+    allowedRoles: ['qtnd'],
     sourceScreens: 'Navbar (QTND), Hệ thống phân quyền',
     targetScreens: 'Ngân hàng câu hỏi (22), Ma trận đề (23), Xem trước bài học (08)',
     implementationStatus: 'Hoàn thành'
@@ -297,7 +297,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     category: 'Quản trị nội dung (QTND)',
     description: 'Ngân hàng câu hỏi đa định dạng, công cụ biên soạn câu hỏi chi tiết và nhập liệu hàng loạt qua file mẫu Excel/CSV.',
     iconName: 'HelpCircle',
-    allowedRoles: ['qtnd', 'qtv'],
+    allowedRoles: ['qtnd'],
     sourceScreens: 'Navbar (QTND), Bài học CMS (21)',
     targetScreens: 'Ma trận đề thi (23), Phản hồi chất lượng (26)',
     implementationStatus: 'Hoàn thành'
@@ -310,7 +310,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     category: 'Quản trị nội dung (QTND)',
     description: 'Thiết lập ma trận nhận thức 4:3:3 theo Quyết định 764 và công cụ sinh đề trắc nghiệm bằng AI từ ngân hàng câu hỏi.',
     iconName: 'Sparkles',
-    allowedRoles: ['qtnd', 'qtv'],
+    allowedRoles: ['qtnd'],
     sourceScreens: 'Navbar (QTND), Ngân hàng câu hỏi (22)',
     targetScreens: 'Xem trước đề thi (13), Chấm lại câu trắc nghiệm (24)',
     implementationStatus: 'Hoàn thành'
@@ -323,7 +323,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     category: 'Quản trị nội dung (QTND)',
     description: 'Chấm lại điểm bài thi trắc nghiệm, lưu điểm cũ/mới, lý do và người thực hiện.',
     iconName: 'Edit3',
-    allowedRoles: ['qtnd', 'qtv'],
+    allowedRoles: ['qtnd'],
     sourceScreens: 'Navbar (QTND)',
     targetScreens: 'Phản hồi chất lượng (26), Ngân hàng câu hỏi (22)',
     implementationStatus: 'Hoàn thành'
@@ -336,7 +336,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     category: 'Quản trị nội dung (QTND)',
     description: 'Quản lý tài liệu nguồn phục vụ RAG cho Trợ lý AI: tải lên tài liệu, kiểm duyệt bản quyền và thu hồi tài liệu.',
     iconName: 'Upload',
-    allowedRoles: ['qtnd', 'qtv'],
+    allowedRoles: ['qtnd'],
     sourceScreens: 'Navbar (QTND)',
     targetScreens: 'Trợ lý AI (18 - Kiểm thử RAG), Phản hồi chất lượng (26)',
     implementationStatus: 'Hoàn thành'
@@ -349,7 +349,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     category: 'Quản trị nội dung (QTND)',
     description: 'Xử lý báo lỗi câu hỏi từ học sinh, tỷ lệ đúng thực tế và phản hồi trực tiếp cho người học.',
     iconName: 'MessageSquare',
-    allowedRoles: ['qtnd', 'qtv'],
+    allowedRoles: ['qtnd'],
     sourceScreens: 'Navbar (QTND - Menu Khám Phá)',
     targetScreens: 'Ngân hàng câu hỏi (22), Bài học CMS (21)',
     implementationStatus: 'Hoàn thành'

@@ -6,6 +6,7 @@ namespace Scholyx\Modules\AI\Services;
 
 use Illuminate\Support\Str;
 use PDO;
+use Scholyx\Modules\AI\Repositories\AIRepository;
 use Scholyx\Modules\Curriculum\Services\CurriculumService;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
@@ -123,6 +124,12 @@ final class LessonRagSyncService
                 $pdo->prepare('DELETE FROM tai_lieu_tri_thuc_doan WHERE ma_tai_lieu = :id')
                     ->execute([':id' => $targetDocId]);
 
+                try {
+                    (new AIRepository($pdo))->invalidateSemanticCacheForDoc($targetDocId);
+                } catch (\Throwable) {
+                    // Non-fatal: bỏ qua nếu bảng rag_semantic_cache chưa khởi tạo
+                }
+
                 return [
                     'action' => 'revoked',
                     'ma_bai_giang' => $lessonId,
@@ -209,6 +216,12 @@ final class LessonRagSyncService
                     'ma_tai_lieu' => $targetDocId,
                     'needs_indexing' => false,
                 ];
+            }
+
+            try {
+                (new AIRepository($pdo))->invalidateSemanticCacheForDoc($targetDocId);
+            } catch (\Throwable) {
+                // Non-fatal: bỏ qua nếu bảng rag_semantic_cache chưa khởi tạo
             }
 
             $needsIndexing = ((int)($saved['so_doan'] ?? 0) === 0)

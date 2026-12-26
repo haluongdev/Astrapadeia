@@ -50,12 +50,19 @@ final class GradingController
 
             $oldScore = $attempt['tong_diem'] === null ? null : (float)$attempt['tong_diem'];
             $recalculatedScore = $input['newScore'];
+            $scaleMax = !empty($attempt['ma_de'])
+                ? $repo->getExamScale((string)$attempt['ma_de'])
+                : 10.0;
+            $studentAccountId = (string)($attempt['ma_tai_khoan'] ?? '');
+            $practiceRepo = new PracticeRepository($pdo);
+            $quota = $studentAccountId !== '' ? $practiceRepo->getAccountPracticeQuota($studentAccountId) : null;
+            $affectedTopicIds = [];
 
             if ($input['answers'] !== null) {
                 if (!empty($attempt['ma_de'])) {
                     $questions = (new ExamRepository($pdo))->loadGradeableQuestions((string)$attempt['ma_de']);
                 } elseif (!empty($attempt['ma_bai_luyen_tap'])) {
-                    $questions = (new PracticeRepository($pdo))->loadAttemptQuestionsForGrading($attemptId);
+                    $questions = $practiceRepo->loadAttemptQuestionsForGrading($attemptId);
                 } else {
                     throw new BadRequestException('Bài làm không gắn với đề thi hoặc bài luyện tập');
                 }
@@ -76,8 +83,9 @@ final class GradingController
                 $graded = $gradingService->gradeAttempt($questions, $savedAnswers);
 
                 $recalculatedScore = !empty($attempt['ma_bai_luyen_tap'])
-                    ? ($graded['maxScore'] > 0 ? round(($graded['totalScore'] / $graded['maxScore']) * 10, 2) : 0.0)
-                    : (float)$graded['totalScore'];
+                    ? ($graded['maxScore'] > 0 ? round(($graded['totalScore'] / $graded['maxScore']) * 10.0, 2) : 0.0)
+                    : round((float)$graded['totalScore'], 2);
+                $recalculatedScore = min($scaleMax, max(0.0, $recalculatedScore));
 
                 $updateQStmt = $pdo->prepare(
                     'UPDATE cau_tra_loi
@@ -92,38 +100,156 @@ final class GradingController
                         ':attempt_id' => $attemptId,
                         ':question_id' => $item['questionId'],
                     ]);
+
+                    if ($studentAccountId !== '') {
+                        if (!$item['isCorrect'] && !$item['isUnanswered'] && !$item['requiresManualGrading']) {
+                            $practiceRepo->recordMistake(
+                                $studentAccountId,
+                                (string)$item['questionId'],
+                                $attemptId,
+                                $quota['mistakeBookLimit'] ?? null
+                            );
+                        } elseif ($item['isCorrect']) {
+                            $practiceRepo->markMistakeResolved($studentAccountId, (string)$item['questionId']);
+                        }
+                    }
+                    if (!empty($item['topicId'])) {
+                        $affectedTopicIds[] = (string)$item['topicId'];
+                    }
                 }
 
-                $updateAttemptStmt = $pdo->prepare(
-                    'UPDATE bai_lam
-                     SET tong_diem = :score,
-                         diem_tam_tinh = :score,
-                         trang_thai = :status,
-                         diem_theo_chu_de = CAST(:topics AS jsonb),
-                         so_cau_dung = :correct,
-                         so_cau_sai = :wrong,
-                         so_cau_bo_trong = :unanswered
-                     WHERE ma_bai_lam = :id'
+                $enrichedTopics = [];
+                foreach ($graded['topicBreakdown'] as $topicId => $tb) {
+                    $topicName = (string)$topicId;
+                    foreach ($questions as $q) {
+                        if ((string)($q['ma_chu_de'] ?? '') === (string)$topicId && !empty($q['ten_chu_de'])) {
+                            $topicName = (string)$q['ten_chu_de'];
+                            break;
+                        }
+                    }
+                    $enrichedTopics[$topicId] = array_merge(['topicName' => $topicName], $tb);
+                }
+
+                $repo->updateAttemptStatsAndScore(
+                    $attemptId,
+                    $recalculatedScore,
+                    $graded['status'],
+                    $enrichedTopics,
+                    $graded['correctCount'],
+                    $graded['wrongCount'],
+                    $graded['unansweredCount']
                 );
-                $updateAttemptStmt->execute([
-                    ':id' => $attemptId,
-                    ':score' => $recalculatedScore,
-                    ':status' => $graded['status'],
-                    ':topics' => json_encode($graded['topicBreakdown'] ?: new \stdClass(), JSON_UNESCAPED_UNICODE) ?: '{}',
-                    ':correct' => $graded['correctCount'],
-                    ':wrong' => $graded['wrongCount'],
-                    ':unanswered' => $graded['unansweredCount'],
-                ]);
             } elseif ($input['questionId'] !== null && $recalculatedScore !== null) {
-                $oldQuestionScore = $repo->getQuestionScore($attemptId, $input['questionId']);
-                if ($oldQuestionScore === null) {
+                $targetRow = $repo->getQuestionAnswerDetail($attemptId, $input['questionId']);
+                if ($targetRow === null) {
                     throw new NotFoundException('Không tìm thấy câu hỏi trong bài làm');
                 }
-                $repo->updateQuestionScore($attemptId, $input['questionId'], $recalculatedScore);
-                $nextAttemptScore = round(($oldScore ?? 0.0) - $oldQuestionScore + $recalculatedScore, 2);
-                $recalculatedScore = $nextAttemptScore;
-                $repo->updateAttemptScore($attemptId, $nextAttemptScore);
+                $questionMax = $targetRow['diem_toi_da'] !== null
+                    ? round((float)$targetRow['diem_toi_da'], 2)
+                    : ((string)($targetRow['dinh_dang_cau'] ?? '') === 'dung_sai' ? 1.0 : 0.25);
+                if ($recalculatedScore < 0.0 || $recalculatedScore > $questionMax + 1e-6) {
+                    throw new BadRequestException(
+                        sprintf('Điểm của câu hỏi %s phải nằm trong khoảng 0 đến %.2f', $input['questionId'], $questionMax)
+                    );
+                }
+
+                $repo->updateQuestionScore($attemptId, $input['questionId'], round($recalculatedScore, 2));
+
+                // Tính lại toàn bộ tổng điểm, số câu đúng/sai/bỏ trống và phân tích theo chủ đề từ bảng cau_tra_loi
+                $allRows = $repo->loadAttemptQuestionRows($attemptId);
+                $sumEarned = 0.0;
+                $sumMax = 0.0;
+                $correctCount = 0;
+                $wrongCount = 0;
+                $unansweredCount = 0;
+                $topicBreakdown = [];
+
+                foreach ($allRows as $row) {
+                    $qId = (string)$row['ma_cau_hoi'];
+                    $format = (string)($row['dinh_dang_cau'] ?? 'nhieu_lua_chon');
+                    $topicId = (string)($row['ma_chu_de'] ?? '');
+                    $topicName = (string)($row['ten_chu_de'] ?? $topicId);
+                    $maxQ = $row['diem_toi_da'] !== null
+                        ? (float)$row['diem_toi_da']
+                        : ($format === 'dung_sai' ? 1.0 : 0.25);
+                    $earnedQ = $row['diem_dat'] !== null ? (float)$row['diem_dat'] : 0.0;
+                    $savedAns = DatabaseConnection::decodeJson($row['dap_an_da_luu'] ?? '{}', []);
+
+                    $isEmpty = GradingService::isAnswerEmpty($format, $savedAns);
+                    $isUnanswered = $isEmpty && $earnedQ <= 0.0;
+                    // Khớp 100% quy tắc GradingService::gradeQuestion(): chỉ tính đúng hoàn toàn khi đạt trọn diem_toi_da (kể cả p2_tf4/dung_sai).
+                    $isFullCorrect = $maxQ > 0.0 && ($earnedQ + 1e-6 >= $maxQ);
+
+                    if ($isUnanswered) {
+                        $unansweredCount++;
+                    } elseif ($isFullCorrect) {
+                        $correctCount++;
+                    } else {
+                        $wrongCount++;
+                    }
+
+                    $sumEarned += $earnedQ;
+                    $sumMax += $maxQ;
+
+                    if ($topicId !== '') {
+                        if (!isset($topicBreakdown[$topicId])) {
+                            $topicBreakdown[$topicId] = [
+                                'topicName' => $topicName,
+                                'earned' => 0.0,
+                                'max' => 0.0,
+                                'correct' => 0,
+                                'total' => 0,
+                            ];
+                        }
+                        $topicBreakdown[$topicId]['earned'] = round($topicBreakdown[$topicId]['earned'] + $earnedQ, 2);
+                        $topicBreakdown[$topicId]['max'] = round($topicBreakdown[$topicId]['max'] + $maxQ, 2);
+                        $topicBreakdown[$topicId]['total'] += 1;
+                        if ($isFullCorrect) {
+                            $topicBreakdown[$topicId]['correct'] += 1;
+                        }
+                        $affectedTopicIds[] = $topicId;
+                    }
+
+                    if ($qId === $input['questionId'] && $studentAccountId !== '') {
+                        if ($isFullCorrect) {
+                            $practiceRepo->markMistakeResolved($studentAccountId, $qId);
+                        } elseif (!$isUnanswered) {
+                            $practiceRepo->recordMistake(
+                                $studentAccountId,
+                                $qId,
+                                $attemptId,
+                                $quota['mistakeBookLimit'] ?? null
+                            );
+                        }
+                    }
+                }
+
+                $nextAttemptScore = !empty($attempt['ma_bai_luyen_tap'])
+                    ? ($sumMax > 0.0 ? round(($sumEarned / $sumMax) * 10.0, 2) : 0.0)
+                    : round($sumEarned, 2);
+                if ($nextAttemptScore > $scaleMax + 1e-6) {
+                    throw new BadRequestException(
+                        sprintf('Tổng điểm sau chấm lại (%.2f) vượt quá thang điểm tối đa (%.2f)', $nextAttemptScore, $scaleMax)
+                    );
+                }
+                $recalculatedScore = min($scaleMax, max(0.0, $nextAttemptScore));
+
+                $repo->updateAttemptStatsAndScore(
+                    $attemptId,
+                    $recalculatedScore,
+                    'da_cham',
+                    $topicBreakdown,
+                    $correctCount,
+                    $wrongCount,
+                    $unansweredCount
+                );
             } elseif ($recalculatedScore !== null) {
+                if ($recalculatedScore < 0.0 || $recalculatedScore > $scaleMax + 1e-6) {
+                    throw new BadRequestException(
+                        sprintf('Điểm chấm lại phải nằm trong khoảng 0 đến %.2f', $scaleMax)
+                    );
+                }
+                $recalculatedScore = round($recalculatedScore, 2);
                 $repo->updateAttemptScore($attemptId, $recalculatedScore);
             }
 
@@ -131,7 +257,11 @@ final class GradingController
                 throw new BadRequestException('Không xác định được điểm chấm lại');
             }
 
-            $finalScore = $recalculatedScore;
+            $finalScore = min($scaleMax, max(0.0, round($recalculatedScore, 2)));
+            $repo->syncLearningActivityScore($attemptId, $finalScore);
+            if ($studentAccountId !== '' && count($affectedTopicIds) > 0) {
+                $practiceRepo->syncTopicMasteryForAccount($studentAccountId, array_values(array_unique($affectedTopicIds)));
+            }
             $logEntry = $repo->recordRegrade($attemptId, $oldScore, $finalScore, $input['reason'], $actor);
 
             (new AuditLogRepository($pdo))->record($actor, 'ATTEMPT_REGRADED', $attemptId, [

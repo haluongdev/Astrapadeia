@@ -463,15 +463,6 @@ final class SystemRepository
         ]);
     }
 
-    public function isStaffAccount(string $accountId): bool
-    {
-        $stmt = $this->pdo->prepare(
-            "SELECT 1 FROM account_roles WHERE account_id = :id AND role_id IN ('qtv', 'qtnd') LIMIT 1"
-        );
-        $stmt->execute([':id' => $accountId]);
-        return (bool)$stmt->fetchColumn();
-    }
-
     /**
      * @return array<int, array<string, mixed>>
      */

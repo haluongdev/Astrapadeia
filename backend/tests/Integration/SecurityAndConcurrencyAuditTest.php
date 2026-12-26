@@ -251,6 +251,7 @@ final class SecurityAndConcurrencyAuditTest extends TestCaseHelper
                 'id' => $cmsId,
                 'title' => 'Bài giảng Kiểm thử CMS PHP',
                 'content' => 'Nội dung bài giảng kiểm thử đồng bộ bảng bai_giang',
+                'chapterId' => 'TOAN_KSHS',
                 'status' => 'published',
                 'accessTier' => 'free',
             ],
@@ -270,7 +271,14 @@ final class SecurityAndConcurrencyAuditTest extends TestCaseHelper
         $this->assertSame(200, $delCms['status']);
         $this->assertSame(1, $delCms['body']['deleted']);
 
-        // Clean up synced bai_giang row created during CMS test
+        // Clean up synced bai_giang & RAG lesson_sync rows created during CMS test
+        $ragSyncId = 'TL_BG_' . $cmsId;
+        DatabaseConnection::getInstance()
+            ->prepare('DELETE FROM tai_lieu_tri_thuc_doan WHERE ma_tai_lieu = :id')
+            ->execute([':id' => $ragSyncId]);
+        DatabaseConnection::getInstance()
+            ->prepare('DELETE FROM tai_lieu_tri_thuc WHERE ma_tai_lieu = :id')
+            ->execute([':id' => $ragSyncId]);
         DatabaseConnection::getInstance()
             ->prepare('DELETE FROM bai_giang WHERE ma_bai_giang = :id')
             ->execute([':id' => $cmsId]);

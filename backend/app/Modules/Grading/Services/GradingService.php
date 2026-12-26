@@ -43,6 +43,43 @@ final class GradingService
     }
 
     /**
+     * Checks whether a saved answer payload is empty/unanswered using the exact same rules as gradeQuestion().
+     */
+    public static function isAnswerEmpty(string $format, mixed $rawAnswer): bool
+    {
+        $answer = is_array($rawAnswer) ? $rawAnswer : [];
+
+        if ($format === 'nhieu_lua_chon') {
+            $hasIndex = array_key_exists('selectedOptionIndex', $answer)
+                && is_int($answer['selectedOptionIndex']);
+            $hasOption = isset($answer['selectedOption'])
+                && is_string($answer['selectedOption'])
+                && trim($answer['selectedOption']) !== '';
+            return !$hasIndex && !$hasOption;
+        }
+
+        if ($format === 'dung_sai') {
+            $selected = isset($answer['selectedPropositions']) && is_array($answer['selectedPropositions'])
+                ? $answer['selectedPropositions']
+                : [];
+            return count($selected) === 0;
+        }
+
+        if ($format === 'tra_loi_ngan') {
+            return self::normalizeShortText($answer['shortAnswerText'] ?? null) === '';
+        }
+
+        if ($format === 'tu_luan') {
+            $essayText = isset($answer['essayText']) && is_string($answer['essayText'])
+                ? trim($answer['essayText'])
+                : '';
+            return $essayText === '';
+        }
+
+        return count($answer) === 0;
+    }
+
+    /**
      * Grades a single question against a student's submitted answer.
      *
      * @param array<string, mixed> $question

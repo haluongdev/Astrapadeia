@@ -31,7 +31,12 @@ final class CurriculumApiController
         $lessonId = (string)ScholyxRequestInput::route($req, 'lessonId', '');
         $body = ScholyxRequestInput::body($req);
         $items = is_array($body['items'] ?? null) ? $body['items'] : [];
-        return ScholyxJsonResponse::make($this->service->saveLessonKeyPoints($lessonId, $items));
+        $expectedVersion = isset($body['expectedVersion']) && is_int($body['expectedVersion'])
+            ? $body['expectedVersion']
+            : null;
+        return ScholyxJsonResponse::make(
+            $this->service->saveLessonKeyPoints($lessonId, $items, ScholyxRequestInput::actorId($req), $expectedVersion)
+        );
     }
 
     public function listComments(Request $req): JsonResponse
@@ -51,7 +56,7 @@ final class CurriculumApiController
     {
         $lessonId = (string)ScholyxRequestInput::route($req, 'lessonId', '');
         $commentId = (string)ScholyxRequestInput::route($req, 'commentId', '');
-        return ScholyxJsonResponse::make($this->service->deleteComment($lessonId, $commentId));
+        return ScholyxJsonResponse::make($this->service->deleteComment($lessonId, $commentId, ScholyxRequestInput::actorId($req)));
     }
 
     public function getLessonQuestions(Request $req): JsonResponse
@@ -72,7 +77,14 @@ final class CurriculumApiController
 
     public function upsertQuestion(Request $req): JsonResponse
     {
-        return ScholyxJsonResponse::make($this->service->upsertQuestion(ScholyxRequestInput::body($req)), 201);
+        $body = ScholyxRequestInput::body($req);
+        $expectedVersion = isset($body['expectedVersion']) && is_int($body['expectedVersion'])
+            ? $body['expectedVersion']
+            : null;
+        return ScholyxJsonResponse::make(
+            $this->service->upsertQuestion($body, ScholyxRequestInput::actorId($req), $expectedVersion),
+            201
+        );
     }
 
     public function listPastNationalExams(Request $req): JsonResponse

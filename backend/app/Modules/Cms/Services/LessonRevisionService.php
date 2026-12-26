@@ -129,7 +129,8 @@ final class LessonRevisionService
                     'lessons',
                     $id,
                     $doc + ['status' => 'published', 'expectedVersion' => $base, 'assetLinks' => $snapshot['assetLinks']],
-                    syncLessonRag: false
+                    syncLessonRag: false,
+                    fromRevisionPublish: true
                 );
                 $lessonQuery->update([
                     'cms_published_key_points' => $this->json($snapshot['keyPoints']),

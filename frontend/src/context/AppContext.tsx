@@ -512,7 +512,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [feedbacks, setFeedbacks] = useState<FeedbackReport[]>(INITIAL_FEEDBACKS);
 
   useEffect(() => {
-    if (currentUser.id === 'guest') {
+    // Tách bạch phân quyền: chỉ học sinh (feedback.send) và QTND (feedback.manage) tải danh sách phản hồi; QTV và khách không gọi API này.
+    if (currentUser.id === 'guest' || currentUser.role === 'qtv') {
       setFeedbacks(INITIAL_FEEDBACKS);
       return;
     }
@@ -542,7 +543,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
     };
-  }, [currentUser.id]);
+  }, [currentUser.id, currentUser.role]);
 
   // System Config
   const [systemConfig, setSystemConfig] = useState<SystemConfig>({

@@ -393,9 +393,12 @@ Route::prefix('storage')->group(static function (): void {
 Route::middleware('auth:scholyx')->group(static function (): void {
     Route::get('/notifications', [SystemApiController::class, 'listNotifications']);
     Route::patch('/notifications/{id}/read', [SystemApiController::class, 'markNotificationRead']);
-    Route::get('/feedback', [SystemApiController::class, 'listFeedback']);
-    Route::post('/feedback', [SystemApiController::class, 'createFeedback']);
-    Route::patch('/feedback/{id}/reply', [SystemApiController::class, 'replyFeedback']);
+    Route::get('/feedback', [SystemApiController::class, 'listFeedback'])
+        ->middleware('scholyx.permission:feedback.send,feedback.manage');
+    Route::post('/feedback', [SystemApiController::class, 'createFeedback'])
+        ->middleware('scholyx.permission:feedback.send');
+    Route::patch('/feedback/{id}/reply', [SystemApiController::class, 'replyFeedback'])
+        ->middleware('scholyx.permission:feedback.manage');
 });
 
 // 21. Curriculum Knowledge Points, Lesson Comments, Practice 70/30 & Past National Exams (`/api/curriculum/*`)

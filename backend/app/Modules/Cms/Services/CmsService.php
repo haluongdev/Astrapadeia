@@ -47,8 +47,21 @@ final class CmsService
      * @param array<string, mixed> $document
      * @return array{ok: bool, id: string}
      */
-    public function upsert(string $actorId, string $kind, string $id, array $document, bool $syncLessonRag = true): array
-    {
+    public function upsert(
+        string $actorId,
+        string $kind,
+        string $id,
+        array $document,
+        bool $syncLessonRag = true,
+        bool $fromRevisionPublish = false
+    ): array {
+        if ($kind === 'questions') {
+            throw new BadRequestException(
+                'API legacy /api/cms/questions không hỗ trợ ghi trực tiếp. Vui lòng sử dụng /api/cms/qtnd/questions.',
+                'LEGACY_ENDPOINT_DEPRECATED'
+            );
+        }
+
         $expectedVersion = $kind === 'lessons' ? ($document['expectedVersion'] ?? null) : null;
         if ($kind === 'lessons') {
             unset($document['expectedVersion'], $document['version']);
@@ -75,10 +88,10 @@ final class CmsService
             throw new BadRequestException('CMS document invalid or too large');
         }
 
-        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $kind, $id, $document, $payloadJson, $hasLinks, $links, $expectedVersion): void {
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $kind, $id, $document, $payloadJson, $hasLinks, $links, $expectedVersion, $fromRevisionPublish): void {
             $repo = new CmsRepository($pdo);
             if ($kind === 'lessons') {
-                $repo->syncToDomainTables($kind, $id, $document, $actorId, !$hasLinks, $expectedVersion);
+                $repo->syncToDomainTables($kind, $id, $document, $actorId, !$hasLinks, $expectedVersion, $fromRevisionPublish);
                 $repo->mergeLessonDocument($id, $payloadJson, $actorId);
                 if ($hasLinks) {
                     AssetRepository::saveLinks('bai_giang', $id, ['items' => $links], bumpLessonVersion: false);

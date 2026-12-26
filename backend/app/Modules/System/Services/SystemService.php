@@ -6,6 +6,7 @@ namespace Scholyx\Modules\System\Services;
 
 use App\Validation\ScholyxFormat;
 use PDO;
+use Scholyx\Modules\Auth\Repositories\AccountRepository;
 use Scholyx\Modules\System\Repositories\SystemRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Database\DatabaseConnection;
@@ -412,12 +413,13 @@ final class SystemService
      */
     public function listFeedback(string $actorId): array
     {
-        $repo = new SystemRepository(DatabaseConnection::getInstance());
-        $isStaff = $repo->isStaffAccount($actorId);
-        $rows = $repo->listFeedback($isStaff ? null : $actorId, 100);
+        $pdo = DatabaseConnection::getInstance();
+        $repo = new SystemRepository($pdo);
+        $canManage = (new AccountRepository($pdo))->hasPermission($actorId, 'feedback.manage');
+        $rows = $repo->listFeedback($canManage ? null : $actorId, 100);
         return [
             'items' => array_map([self::class, 'mapFeedbackRow'], $rows),
-            'isStaff' => $isStaff,
+            'isStaff' => $canManage,
         ];
     }
 
@@ -466,9 +468,9 @@ final class SystemService
         if (!ctype_digit($feedbackId)) {
             throw new BadRequestException('Mã phản hồi không hợp lệ');
         }
-        $repoRead = new SystemRepository(DatabaseConnection::getInstance());
-        if (!$repoRead->isStaffAccount($actorId)) {
-            throw new ForbiddenException('Chỉ QTV hoặc QTND mới có quyền phản hồi góp ý');
+        $pdoRead = DatabaseConnection::getInstance();
+        if (!(new AccountRepository($pdoRead))->hasPermission($actorId, 'feedback.manage')) {
+            throw new ForbiddenException('Không có quyền xử lý phản hồi (cần quyền feedback.manage)');
         }
 
         $response = trim((string)($body['response'] ?? $body['phan_hoi_lai'] ?? ''));

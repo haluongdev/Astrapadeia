@@ -4,15 +4,22 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\Curriculum\Services;
 
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use PDO;
+use Scholyx\Modules\AI\Services\LessonRagSyncService;
+use Scholyx\Modules\Lesson\Repositories\LessonRepository;
+use Scholyx\Shared\Audit\AuditLogRepository;
+use Scholyx\Shared\Database\DatabaseConnection;
+use Scholyx\Shared\Database\UnitOfWork;
+use Scholyx\Shared\Exceptions\AppError;
 use Scholyx\Shared\Exceptions\BadRequestException;
 use Scholyx\Shared\Exceptions\NotFoundException;
-use Scholyx\Modules\Lesson\Repositories\LessonRepository;
-use Scholyx\Shared\Database\DatabaseConnection;
 
 /**
- * CurriculumService — Nghiệp vụ quản lý & đồng bộ học liệu lớp 12 trong thư mục bảo mật
- * (`storage/app/curriculum/`): kiến thức trọng tâm + ảnh minh họa, bình luận bài giảng,
- * ngân hàng câu hỏi 70/30 và bộ đề thi thật các năm.
+ * CurriculumService — Nghiệp vụ quản lý & đồng bộ học liệu lớp 12 trên PostgreSQL:
+ * kiến thức trọng tâm (`bai_giang.cms_published_key_points`), bình luận (`bai_giang_binh_luan`),
+ * câu hỏi bài giảng 70/30 (`bai_giang_cau_hoi`) và bộ đề thi thật các năm.
  */
 final class CurriculumService
 {
@@ -28,7 +35,7 @@ final class CurriculumService
         }
     }
 
-    /** Đọc an toàn tệp JSON trong thư mục học liệu bảo mật. */
+    /** Đọc an toàn tệp JSON (dùng cho đề thi thật tĩnh hoặc test cô lập với $customStorage). */
     private function readJson(string $filename, array $default = []): array
     {
         $path = $this->storageDir . DIRECTORY_SEPARATOR . $filename;
@@ -43,7 +50,7 @@ final class CurriculumService
         return is_array($decoded) ? $decoded : $default;
     }
 
-    /** Ghi nguyên tử (atomic write + lock) để tránh hỏng dữ liệu khi nhiều QTND cập nhật đồng thời. */
+    /** Ghi nguyên tử cho trường hợp test cô lập với $customStorage. */
     private function writeJson(string $filename, array $data): void
     {
         $path = $this->storageDir . DIRECTORY_SEPARATOR . $filename;
@@ -52,6 +59,29 @@ final class CurriculumService
             throw new BadRequestException('Không thể mã hóa dữ liệu JSON.');
         }
         file_put_contents($path, $encoded, LOCK_EX);
+    }
+
+    private function usesPublishedProjection(): bool
+    {
+        return !$this->customStorage && DB::connection('pgsql')
+            ->getSchemaBuilder()->hasColumn('bai_giang', 'cms_published_key_points');
+    }
+
+    private function usesCommentsTable(): bool
+    {
+        return !$this->customStorage && DB::connection('pgsql')
+            ->getSchemaBuilder()->hasTable('bai_giang_binh_luan');
+    }
+
+    private function usesQuestionsTable(): bool
+    {
+        return !$this->customStorage && DB::connection('pgsql')
+            ->getSchemaBuilder()->hasTable('bai_giang_cau_hoi');
+    }
+
+    private function keyPointQuery(string $lessonId): \Illuminate\Database\Query\Builder
+    {
+        return DB::connection('pgsql')->table('bai_giang')->where('ma_bai_giang', $lessonId);
     }
 
     // -------------------------------------------------------------------------
@@ -64,12 +94,20 @@ final class CurriculumService
         if ($this->usesPublishedProjection()) {
             $row = $this->keyPointQuery($lessonId)->first();
             if ($row?->cms_published_key_points !== null) {
-                if ($legacyOnly) return ['lessonId' => $lessonId, 'items' => []];
+                if ($legacyOnly) {
+                    return ['lessonId' => $lessonId, 'items' => [], 'version' => (int) ($row->phien_ban ?? 1)];
+                }
                 $visible = $row->trang_thai === 'published' && ($row->muc_truy_cap === 'public'
                     || ($accountId && ($row->muc_truy_cap === 'free'
-                        || (new LessonRepository(DatabaseConnection::getInstance()))->hasActiveVipEntitlement($accountId))));
-                return ['lessonId' => $lessonId, 'items' => $visible
-                    ? json_decode($row->cms_published_key_points, true, flags: JSON_THROW_ON_ERROR) : []];
+                        || (new LessonRepository(DatabaseConnection::getInstance()))->hasActiveVipEntitlement($accountId)
+                        || (new \Scholyx\Modules\Auth\Repositories\AccountRepository(DatabaseConnection::getInstance()))->hasPermission($accountId, 'cms.lessons'))));
+                return [
+                    'lessonId' => $lessonId,
+                    'items' => $visible
+                        ? json_decode($row->cms_published_key_points, true, flags: JSON_THROW_ON_ERROR)
+                        : [],
+                    'version' => (int) ($row->phien_ban ?? 1),
+                ];
             }
         }
         return $this->legacyLessonKeyPoints($lessonId);
@@ -84,60 +122,99 @@ final class CurriculumService
         ];
     }
 
-    /** QTND cập nhật / upload kiến thức trọng tâm + hình ảnh minh họa (bắt buộc ghi nguồn nếu có ảnh). */
-    public function saveLessonKeyPoints(string $lessonId, array $items): array
-    {
+    /** QTND cập nhật kiến thức trọng tâm vào PostgreSQL (có khóa lạc quan expectedVersion & audit log). */
+    public function saveLessonKeyPoints(
+        string $lessonId,
+        array $items,
+        ?string $actorId = null,
+        ?int $expectedVersion = null
+    ): array {
         if (trim($lessonId) === '') {
             throw new BadRequestException('Thiếu mã bài giảng.');
         }
+        if ($expectedVersion !== null && $expectedVersion < 1) {
+            throw new BadRequestException('expectedVersion phải là số nguyên dương.');
+        }
         $clean = self::normalizeLessonKeyPoints($lessonId, $items);
+
         if ($this->usesPublishedProjection()) {
-            $result = \Illuminate\Support\Facades\DB::connection('pgsql')->transaction(function () use ($lessonId, $clean): array {
+            $result = UnitOfWork::withTransaction(function (PDO $pdo) use ($lessonId, $clean, $actorId, $expectedVersion): array {
+                UnitOfWork::acquireAdvisoryLock($pdo, 20261208, UnitOfWork::hashStringToInt($lessonId));
                 $row = $this->keyPointQuery($lessonId)->lockForUpdate()->first();
-                if ($row?->cms_published_key_points !== null) {
-                    $this->keyPointQuery($lessonId)->update([
-                        'cms_published_key_points' => json_encode($clean, JSON_THROW_ON_ERROR),
-                        'phien_ban' => \Illuminate\Support\Facades\DB::raw('phien_ban + 1'),
-                        'updated_at' => now(),
+                if (!$row) {
+                    throw new NotFoundException('Không tìm thấy bài giảng.');
+                }
+
+                $hasOpenDraft = DB::connection('pgsql')
+                    ->table('cms_lesson_revisions')
+                    ->where('lesson_id', $lessonId)
+                    ->where('state', 'draft')
+                    ->exists();
+                if ($hasOpenDraft) {
+                    throw new AppError(
+                        'Bài giảng đang có bản nháp revision đang mở. Vui lòng chỉnh sửa kiến thức trọng tâm bên trong bản nháp.',
+                        409,
+                        'LESSON_HAS_OPEN_REVISION'
+                    );
+                }
+
+                $currentVersion = (int) ($row->phien_ban ?? 1);
+                if ($expectedVersion !== null && $expectedVersion !== $currentVersion) {
+                    throw new AppError(
+                        'Phiên bản bài giảng đã thay đổi. Vui lòng tải lại trước khi lưu kiến thức trọng tâm.',
+                        409,
+                        'LESSON_VERSION_CONFLICT',
+                        ['currentVersion' => $currentVersion]
+                    );
+                }
+
+                $updateData = [
+                    'cms_published_key_points' => json_encode($clean, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    'phien_ban' => DB::raw('phien_ban + 1'),
+                    'updated_at' => now(),
+                ];
+                if ($actorId !== null && Str::isUuid($actorId)) {
+                    $updateData['updated_by'] = $actorId;
+                }
+                $this->keyPointQuery($lessonId)->update($updateData);
+                $nextVersion = $currentVersion + 1;
+
+                if ($actorId !== null && trim($actorId) !== '') {
+                    (new AuditLogRepository($pdo))->record($actorId, 'CMS_LESSON_KEY_POINTS_UPDATED', $lessonId, [
+                        'count' => count($clean),
+                        'previousVersion' => $currentVersion,
+                        'version' => $nextVersion,
                     ]);
-                    return ['lessonId' => $lessonId, 'items' => $clean, 'updatedAt' => date('c')];
                 }
-                $saved = $this->saveLegacyLessonKeyPoints($lessonId, $clean);
-                // A legacy edit must invalidate an already captured base, even before first G4 publish.
-                if ($row) {
-                    $this->keyPointQuery($lessonId)->increment('phien_ban');
-                }
-                return $saved;
+
+                return [
+                    'lessonId' => $lessonId,
+                    'items' => $clean,
+                    'version' => $nextVersion,
+                    'updatedAt' => date('c'),
+                ];
             });
 
             try {
-                (new \Scholyx\Modules\AI\Services\LessonRagSyncService())->syncLesson($lessonId, null, triggerIndexing: true);
+                (new LessonRagSyncService())->syncLesson($lessonId, $actorId, triggerIndexing: true);
             } catch (\Throwable) {
                 // Non-fatal: lưu kiến thức trọng tâm không bị chặn bởi AI service
             }
 
             return $result;
         }
+
         return $this->saveLegacyLessonKeyPoints($lessonId, $clean);
     }
 
     /** Called only after the lesson detail service authorizes this lesson, inside its read snapshot. */
     public function projectedKeyPoints(string $lessonId): ?array
     {
-        if (!$this->usesPublishedProjection()) return null;
+        if (!$this->usesPublishedProjection()) {
+            return null;
+        }
         $value = $this->keyPointQuery($lessonId)->value('cms_published_key_points');
         return $value === null ? null : json_decode($value, true, flags: JSON_THROW_ON_ERROR);
-    }
-
-    private function usesPublishedProjection(): bool
-    {
-        return !$this->customStorage && \Illuminate\Support\Facades\DB::connection('pgsql')
-            ->getSchemaBuilder()->hasColumn('bai_giang', 'cms_published_key_points');
-    }
-
-    private function keyPointQuery(string $lessonId): \Illuminate\Database\Query\Builder
-    {
-        return \Illuminate\Support\Facades\DB::connection('pgsql')->table('bai_giang')->where('ma_bai_giang', $lessonId);
     }
 
     public static function normalizeLessonKeyPoints(string $lessonId, array $items): array
@@ -196,11 +273,41 @@ final class CurriculumService
     }
 
     // -------------------------------------------------------------------------
-    // 2. BÌNH LUẬN BÀI GIẢNG (Học sinh thảo luận + QTND/QTV kiểm duyệt)
+    // 2. BÌNH LUẬN BÀI GIẢNG (PostgreSQL `bai_giang_binh_luan`)
     // -------------------------------------------------------------------------
 
     public function listComments(string $lessonId): array
     {
+        if ($this->usesCommentsTable()) {
+            $rows = DB::connection('pgsql')
+                ->table('bai_giang_binh_luan')
+                ->where('ma_bai_giang', $lessonId)
+                ->whereNull('deleted_at')
+                ->orderByDesc('created_at')
+                ->limit(200)
+                ->get([
+                    'id', 'ma_bai_giang', 'ma_tai_khoan', 'ten_nguoi_dung',
+                    'vai_tro', 'noi_dung', 'parent_id', 'luot_thich', 'created_at',
+                ]);
+
+            $items = [];
+            foreach ($rows as $r) {
+                $items[] = [
+                    'id' => (string) $r->id,
+                    'lessonId' => (string) $r->ma_bai_giang,
+                    'userId' => (string) ($r->ma_tai_khoan ?? 'user'),
+                    'userName' => (string) $r->ten_nguoi_dung,
+                    'userRole' => (string) $r->vai_tro,
+                    'content' => (string) $r->noi_dung,
+                    'createdAt' => $r->created_at ? date('Y-m-d H:i', strtotime((string) $r->created_at)) : date('Y-m-d H:i'),
+                    'likes' => (int) ($r->luot_thich ?? 0),
+                    'parentId' => $r->parent_id !== null ? (string) $r->parent_id : null,
+                ];
+            }
+
+            return ['lessonId' => $lessonId, 'items' => $items];
+        }
+
         $all = $this->readJson('lesson_comments.json', []);
         $items = isset($all[$lessonId]) && is_array($all[$lessonId]) ? $all[$lessonId] : [];
         return ['lessonId' => $lessonId, 'items' => $items];
@@ -212,17 +319,55 @@ final class CurriculumService
         if ($content === '' || mb_strlen($content) > 1000) {
             throw new BadRequestException('Nội dung bình luận phải từ 1 đến 1000 ký tự.');
         }
+
+        $commentId = 'CMT_' . bin2hex(random_bytes(6));
+        $userId = (string)($account['id'] ?? 'user');
+        $userName = (string)($account['full_name'] ?? $account['ho_ten'] ?? $account['name'] ?? $account['email'] ?? 'Học sinh');
+        $userRole = (string)($account['role'] ?? $account['vai_tro'] ?? 'student');
+        $parentId = isset($body['parentId']) && is_string($body['parentId']) && trim($body['parentId']) !== ''
+            ? trim($body['parentId'])
+            : null;
+
         $comment = [
-            'id' => 'CMT_' . bin2hex(random_bytes(6)),
+            'id' => $commentId,
             'lessonId' => $lessonId,
-            'userId' => (string)($account['id'] ?? 'user'),
-            'userName' => (string)($account['ho_ten'] ?? $account['name'] ?? $account['email'] ?? 'Học sinh'),
-            'userRole' => (string)($account['vai_tro'] ?? $account['role'] ?? 'student'),
+            'userId' => $userId,
+            'userName' => $userName,
+            'userRole' => $userRole,
             'content' => $content,
             'createdAt' => date('Y-m-d H:i'),
             'likes' => 0,
-            'parentId' => isset($body['parentId']) && is_string($body['parentId']) ? trim($body['parentId']) : null,
+            'parentId' => $parentId,
         ];
+
+        if ($this->usesCommentsTable()) {
+            UnitOfWork::withTransaction(static function (PDO $pdo) use ($lessonId, $commentId, $userId, $userName, $userRole, $content, $parentId): void {
+                $existsStmt = $pdo->prepare('SELECT 1 FROM bai_giang WHERE ma_bai_giang = :lid LIMIT 1');
+                $existsStmt->execute([':lid' => $lessonId]);
+                if ($existsStmt->fetchColumn() === false) {
+                    throw new NotFoundException('Không tìm thấy bài giảng.');
+                }
+
+                $validAccountUuid = Str::isUuid($userId) ? $userId : null;
+                $ins = $pdo->prepare(
+                    'INSERT INTO bai_giang_binh_luan (
+                       id, ma_bai_giang, ma_tai_khoan, ten_nguoi_dung, vai_tro, noi_dung, parent_id, luot_thich
+                     )
+                     VALUES (:id, :lid, CAST(:uid AS uuid), :uname, :urole, :content, :parent_id, 0)'
+                );
+                $ins->execute([
+                    ':id' => $commentId,
+                    ':lid' => $lessonId,
+                    ':uid' => $validAccountUuid,
+                    ':uname' => $userName,
+                    ':urole' => $userRole,
+                    ':content' => $content,
+                    ':parent_id' => $parentId,
+                ]);
+            });
+
+            return ['comment' => $comment];
+        }
 
         $all = $this->readJson('lesson_comments.json', []);
         if (!isset($all[$lessonId]) || !is_array($all[$lessonId])) {
@@ -234,8 +379,38 @@ final class CurriculumService
         return ['comment' => $comment];
     }
 
-    public function deleteComment(string $lessonId, string $commentId): array
+    public function deleteComment(string $lessonId, string $commentId, ?string $actorId = null): array
     {
+        if ($this->usesCommentsTable()) {
+            UnitOfWork::withTransaction(static function (PDO $pdo) use ($lessonId, $commentId, $actorId): void {
+                $validActorUuid = ($actorId !== null && Str::isUuid($actorId)) ? $actorId : null;
+                $upd = $pdo->prepare(
+                    'UPDATE bai_giang_binh_luan
+                     SET deleted_at = NOW(),
+                         deleted_by = CAST(:actor AS uuid)
+                     WHERE id = :cid
+                       AND ma_bai_giang = :lid
+                       AND deleted_at IS NULL'
+                );
+                $upd->execute([
+                    ':actor' => $validActorUuid,
+                    ':cid' => $commentId,
+                    ':lid' => $lessonId,
+                ]);
+                if ($upd->rowCount() === 0) {
+                    throw new NotFoundException('Không tìm thấy bình luận cần xóa.');
+                }
+                if ($actorId !== null && trim($actorId) !== '') {
+                    (new AuditLogRepository($pdo))->record($actorId, 'CMS_LESSON_COMMENT_DELETED', "{$lessonId}:{$commentId}", [
+                        'lessonId' => $lessonId,
+                        'commentId' => $commentId,
+                    ]);
+                }
+            });
+
+            return ['ok' => true, 'deletedId' => $commentId];
+        }
+
         $all = $this->readJson('lesson_comments.json', []);
         if (!isset($all[$lessonId]) || !is_array($all[$lessonId])) {
             throw new NotFoundException('Không tìm thấy bình luận.');
@@ -253,11 +428,30 @@ final class CurriculumService
     }
 
     // -------------------------------------------------------------------------
-    // 3. CÂU HỎI BÀI GIẢNG & SINH BỘ ĐỀ LUYỆN TẬP NGẪU NHIÊN 70% / 30%
+    // 3. CÂU HỎI BÀI GIẢNG & SINH BỘ ĐỀ LUYỆN TẬP 70/30 (`bai_giang_cau_hoi`)
     // -------------------------------------------------------------------------
 
     public function getLessonQuestions(string $lessonId): array
     {
+        if ($this->usesQuestionsTable()) {
+            $rows = DB::connection('pgsql')
+                ->table('bai_giang_cau_hoi')
+                ->where('ma_bai_giang', $lessonId)
+                ->where('trang_thai', '<>', 'archived')
+                ->orderBy('id')
+                ->get(['id', 'phien_ban', 'payload']);
+
+            $matched = [];
+            foreach ($rows as $row) {
+                $item = json_decode((string) $row->payload, true);
+                if (is_array($item)) {
+                    $item['version'] = (int) ($row->phien_ban ?? 1);
+                    $matched[] = $item;
+                }
+            }
+            return ['lessonId' => $lessonId, 'total' => count($matched), 'items' => $matched];
+        }
+
         $all = $this->readJson('lesson_questions.json', []);
         $matched = array_values(array_filter(
             $all,
@@ -274,19 +468,48 @@ final class CurriculumService
         $lessonId = trim((string)($query['lessonId'] ?? ''));
         $count = max(5, min(50, (int)($query['count'] ?? 15)));
 
-        $all = $this->readJson('lesson_questions.json', []);
-        $filtered = array_values(array_filter($all, static function (array $q) use ($subjectId, $chapterId, $lessonId): bool {
-            if ($subjectId !== '' && ($q['subjectId'] ?? '') !== $subjectId) {
-                return false;
+        if ($this->usesQuestionsTable()) {
+            $qBuilder = DB::connection('pgsql')
+                ->table('bai_giang_cau_hoi')
+                ->where('trang_thai', 'published');
+
+            if ($subjectId !== '') {
+                $subjectAliases = self::subjectFilterCandidates($subjectId);
+                $qBuilder->whereIn(DB::raw('LOWER(ma_mon)'), $subjectAliases);
             }
-            if ($chapterId !== '' && ($q['chapterId'] ?? '') !== $chapterId) {
-                return false;
+            if ($chapterId !== '') {
+                $qBuilder->where('ma_chu_de', $chapterId);
             }
-            if ($lessonId !== '' && !empty($q['lessonId']) && $q['lessonId'] !== $lessonId) {
-                return false;
+            if ($lessonId !== '') {
+                $qBuilder->where(static function ($sub) use ($lessonId): void {
+                    $sub->whereNull('ma_bai_giang')->orWhere('ma_bai_giang', $lessonId);
+                });
             }
-            return true;
-        }));
+
+            $rows = $qBuilder->get(['payload', 'phien_ban']);
+            $filtered = [];
+            foreach ($rows as $row) {
+                $item = json_decode((string) $row->payload, true);
+                if (is_array($item)) {
+                    $item['version'] = (int) ($row->phien_ban ?? 1);
+                    $filtered[] = $item;
+                }
+            }
+        } else {
+            $all = $this->readJson('lesson_questions.json', []);
+            $filtered = array_values(array_filter($all, static function (array $q) use ($subjectId, $chapterId, $lessonId): bool {
+                if ($subjectId !== '' && ($q['subjectId'] ?? '') !== $subjectId) {
+                    return false;
+                }
+                if ($chapterId !== '' && ($q['chapterId'] ?? '') !== $chapterId) {
+                    return false;
+                }
+                if ($lessonId !== '' && !empty($q['lessonId']) && $q['lessonId'] !== $lessonId) {
+                    return false;
+                }
+                return true;
+            }));
+        }
 
         $lessonPool = array_values(array_filter($filtered, static fn (array $q): bool => ($q['sourceType'] ?? 'lesson') !== 'extended'));
         $extendedPool = array_values(array_filter($filtered, static fn (array $q): bool => ($q['sourceType'] ?? '') === 'extended'));
@@ -319,37 +542,149 @@ final class CurriculumService
         ];
     }
 
-    /** QTND thêm câu hỏi vào ngân hàng câu hỏi bài giảng / mở rộng. */
-    public function upsertQuestion(array $body): array
+    /** QTND thêm/cập nhật câu hỏi bài giảng vào PostgreSQL (có expectedVersion & audit log). */
+    public function upsertQuestion(array $body, ?string $actorId = null, ?int $expectedVersion = null): array
     {
         $content = trim((string)($body['content'] ?? ''));
         $subjectId = trim((string)($body['subjectId'] ?? ''));
         if ($content === '' || $subjectId === '') {
             throw new BadRequestException('Thiếu nội dung câu hỏi hoặc môn học.');
         }
+        if ($expectedVersion !== null && $expectedVersion < 1) {
+            throw new BadRequestException('expectedVersion phải là số nguyên dương.');
+        }
 
+        $type = in_array($body['type'] ?? '', ['choice', 'true_false', 'short_answer'], true)
+            ? (string)$body['type']
+            : 'choice';
+        $options = is_array($body['options'] ?? null) ? array_values($body['options']) : null;
+        if ($type === 'choice' && (!is_array($options) || count($options) < 2)) {
+            throw new BadRequestException('Câu hỏi trắc nghiệm cần ít nhất 2 phương án trả lời.');
+        }
+
+        $grade = (int)($body['grade'] ?? 12);
+        if (!in_array($grade, [10, 11, 12], true)) {
+            throw new BadRequestException('Khối lớp không hợp lệ (chỉ nhận 10, 11, 12).');
+        }
+        $sourceType = in_array($body['sourceType'] ?? '', ['lesson', 'extended', 'past_exam'], true)
+            ? (string)$body['sourceType']
+            : 'lesson';
+        $status = in_array($body['status'] ?? '', ['draft', 'published', 'archived'], true)
+            ? (string)$body['status']
+            : 'published';
+        $lessonId = isset($body['lessonId']) && is_string($body['lessonId']) && trim($body['lessonId']) !== ''
+            ? trim($body['lessonId'])
+            : null;
+        $chapterId = trim((string)($body['chapterId'] ?? ''));
         $id = trim((string)($body['id'] ?? ('Q_QTND_' . bin2hex(random_bytes(5)))));
+
         $question = [
             'id' => $id,
             'subjectId' => $subjectId,
-            'grade' => (int)($body['grade'] ?? 12),
-            'chapterId' => trim((string)($body['chapterId'] ?? '')),
-            'lessonId' => isset($body['lessonId']) && $body['lessonId'] !== '' ? trim((string)$body['lessonId']) : null,
-            'sourceType' => in_array($body['sourceType'] ?? '', ['lesson', 'extended', 'past_exam'], true) ? $body['sourceType'] : 'lesson',
+            'grade' => $grade,
+            'chapterId' => $chapterId,
+            'lessonId' => $lessonId,
+            'sourceType' => $sourceType,
             'topic' => trim((string)($body['topic'] ?? 'Tổng hợp')),
-            'type' => in_array($body['type'] ?? '', ['choice', 'true_false', 'short_answer'], true) ? $body['type'] : 'choice',
+            'type' => $type,
             'level' => in_array($body['level'] ?? '', ['nhan_biet', 'thong_hieu', 'van_dung'], true) ? $body['level'] : 'thong_hieu',
             'content' => $content,
-            'options' => is_array($body['options'] ?? null) ? array_values($body['options']) : null,
+            'options' => $options,
             'correctOptionIndex' => isset($body['correctOptionIndex']) ? (int)$body['correctOptionIndex'] : null,
             'propositions' => is_array($body['propositions'] ?? null) ? array_values($body['propositions']) : null,
             'shortAnswerKey' => isset($body['shortAnswerKey']) ? (string)$body['shortAnswerKey'] : null,
             'explanation' => trim((string)($body['explanation'] ?? '')),
-            'accessTier' => (string)($body['accessTier'] ?? 'free'),
-            'status' => (string)($body['status'] ?? 'published'),
+            'accessTier' => in_array($body['accessTier'] ?? '', ['public', 'free', 'vip'], true) ? (string)$body['accessTier'] : 'free',
+            'status' => $status,
             'points' => (float)($body['points'] ?? 0.25),
             'tags' => is_array($body['tags'] ?? null) ? array_values($body['tags']) : [],
         ];
+
+        if ($this->usesQuestionsTable()) {
+            return UnitOfWork::withTransaction(static function (PDO $pdo) use ($id, $lessonId, $chapterId, $subjectId, $grade, $sourceType, $status, $question, $actorId, $expectedVersion): array {
+                if ($lessonId !== null) {
+                    $chkLesson = $pdo->prepare('SELECT 1 FROM bai_giang WHERE ma_bai_giang = :lid LIMIT 1');
+                    $chkLesson->execute([':lid' => $lessonId]);
+                    if ($chkLesson->fetchColumn() === false) {
+                        throw new BadRequestException("Mã bài giảng không tồn tại: {$lessonId}");
+                    }
+                }
+
+                $lockStmt = $pdo->prepare('SELECT phien_ban FROM bai_giang_cau_hoi WHERE id = :id FOR UPDATE');
+                $lockStmt->execute([':id' => $id]);
+                $existingRow = $lockStmt->fetch(PDO::FETCH_ASSOC);
+
+                if (is_array($existingRow)) {
+                    $currentVersion = (int) $existingRow['phien_ban'];
+                    if ($expectedVersion !== null && $expectedVersion !== $currentVersion) {
+                        throw new AppError(
+                            'Phiên bản câu hỏi đã thay đổi. Vui lòng tải lại trước khi lưu.',
+                            409,
+                            'QUESTION_VERSION_CONFLICT',
+                            ['currentVersion' => $currentVersion]
+                        );
+                    }
+                    $nextVersion = $currentVersion + 1;
+                } else {
+                    $nextVersion = 1;
+                }
+
+                $validActorUuid = ($actorId !== null && Str::isUuid($actorId)) ? $actorId : null;
+                $payloadJson = json_encode($question, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+                $upsert = $pdo->prepare(
+                    'INSERT INTO bai_giang_cau_hoi (
+                       id, ma_bai_giang, ma_chu_de, ma_mon, khoi_lop, source_type, trang_thai,
+                       phien_ban, payload, created_by, updated_by
+                     )
+                     VALUES (
+                       :id, :lid, :cid, :sid, :grade, :source_type, :status,
+                       1, CAST(:payload AS jsonb), CAST(:actor AS uuid), CAST(:actor AS uuid)
+                     )
+                     ON CONFLICT (id) DO UPDATE SET
+                       ma_bai_giang = EXCLUDED.ma_bai_giang,
+                       ma_chu_de = EXCLUDED.ma_chu_de,
+                       ma_mon = EXCLUDED.ma_mon,
+                       khoi_lop = EXCLUDED.khoi_lop,
+                       source_type = EXCLUDED.source_type,
+                       trang_thai = EXCLUDED.trang_thai,
+                       phien_ban = bai_giang_cau_hoi.phien_ban + 1,
+                       payload = EXCLUDED.payload,
+                       updated_by = EXCLUDED.updated_by,
+                       updated_at = NOW()
+                     RETURNING phien_ban'
+                );
+                $upsert->execute([
+                    ':id' => $id,
+                    ':lid' => $lessonId,
+                    ':cid' => $chapterId !== '' ? $chapterId : null,
+                    ':sid' => $subjectId,
+                    ':grade' => $grade,
+                    ':source_type' => $sourceType,
+                    ':status' => $status,
+                    ':payload' => $payloadJson,
+                    ':actor' => $validActorUuid,
+                ]);
+                $savedVersion = (int) ($upsert->fetchColumn() ?: $nextVersion);
+
+                $total = (int) $pdo->query("SELECT COUNT(*)::int FROM bai_giang_cau_hoi WHERE trang_thai <> 'archived'")->fetchColumn();
+
+                if ($actorId !== null && trim($actorId) !== '') {
+                    (new AuditLogRepository($pdo))->record($actorId, 'CMS_CURRICULUM_QUESTION_UPSERT', $id, [
+                        'lessonId' => $lessonId,
+                        'subjectId' => $subjectId,
+                        'version' => $savedVersion,
+                    ]);
+                }
+
+                $question['version'] = $savedVersion;
+                return [
+                    'question' => $question,
+                    'version' => $savedVersion,
+                    'totalQuestions' => $total,
+                ];
+            });
+        }
 
         $all = $this->readJson('lesson_questions.json', []);
         $replaced = false;
@@ -368,8 +703,31 @@ final class CurriculumService
         return ['question' => $question, 'totalQuestions' => count($all)];
     }
 
+    /**
+     * @return list<string>
+     */
+    private static function subjectFilterCandidates(string $raw): array
+    {
+        $lower = strtolower(trim($raw));
+        $groups = [
+            ['toan'],
+            ['ly', 'vat_li', 'vat_ly'],
+            ['hoa', 'hoa_hoc'],
+            ['sinh', 'sinh_hoc'],
+            ['su', 'lich_su'],
+            ['dia', 'dia_li'],
+            ['anh', 'tieng_anh'],
+        ];
+        foreach ($groups as $g) {
+            if (in_array($lower, $g, true)) {
+                return $g;
+            }
+        }
+        return [$lower];
+    }
+
     // -------------------------------------------------------------------------
-    // 4. ĐỀ THI THẬT CÁC NĂM (Lưu file data riêng)
+    // 4. ĐỀ THI THẬT CÁC NĂM (Dữ liệu tham khảo chỉ đọc)
     // -------------------------------------------------------------------------
 
     public function listPastNationalExams(?string $subjectId = null): array

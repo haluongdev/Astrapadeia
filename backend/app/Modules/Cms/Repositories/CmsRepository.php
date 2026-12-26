@@ -168,6 +168,20 @@ final class CmsRepository
     public function deleteDocument(string $kind, string $id): int
     {
         if ($kind === 'lessons') {
+            UnitOfWork::acquireAdvisoryLock($this->pdo, 20261208, UnitOfWork::hashStringToInt($id));
+            $hasOpenDraft = DB::connection('pgsql')
+                ->table('cms_lesson_revisions')
+                ->where('lesson_id', $id)
+                ->where('state', 'draft')
+                ->exists();
+            if ($hasOpenDraft) {
+                throw new AppError(
+                    'Bài giảng đang có bản nháp revision chưa xuất bản hoặc chưa hủy. Vui lòng xử lý bản nháp trước khi ẩn bài giảng.',
+                    409,
+                    'LESSON_HAS_OPEN_REVISION'
+                );
+            }
+
             return DB::connection('pgsql')
                 ->table('bai_giang')
                 ->where('ma_bai_giang', $id)
@@ -178,15 +192,45 @@ final class CmsRepository
                 ]);
         }
 
+        if ($kind === 'questions') {
+            $inPublishedExam = $this->pdo->prepare(
+                "SELECT 1
+                 FROM cau_hoi_trong_de ctd
+                 JOIN de_thi d ON d.ma_de = ctd.ma_de
+                 WHERE ctd.ma_cau_hoi = :id
+                   AND d.trang_thai = 'published'
+                 LIMIT 1"
+            );
+            $inPublishedExam->execute([':id' => $id]);
+            if ($inPublishedExam->fetchColumn() !== false) {
+                throw new AppError(
+                    'Không thể xóa/lưu trữ câu hỏi đang nằm trong đề thi đã xuất bản.',
+                    409,
+                    'QUESTION_IN_PUBLISHED_EXAM'
+                );
+            }
+
+            $stmt = $this->pdo->prepare('DELETE FROM public.cms_documents WHERE kind = :kind AND content_id = :id');
+            $stmt->execute([':kind' => $kind, ':id' => $id]);
+            $deleted = $stmt->rowCount();
+
+            $arch = $this->pdo->prepare(
+                "UPDATE cau_hoi
+                 SET trang_thai = 'archived',
+                     phien_ban = phien_ban + 1,
+                     updated_at = NOW()
+                 WHERE ma_cau_hoi = :id"
+            );
+            $arch->execute([':id' => $id]);
+            return max($deleted, $arch->rowCount());
+        }
+
         $stmt = $this->pdo->prepare('DELETE FROM public.cms_documents WHERE kind = :kind AND content_id = :id');
         $stmt->execute([':kind' => $kind, ':id' => $id]);
         $deleted = $stmt->rowCount();
 
-        if ($kind === 'questions') {
-            $arch = $this->pdo->prepare("UPDATE cau_hoi SET trang_thai = 'archived' WHERE ma_cau_hoi = :id");
-            $arch->execute([':id' => $id]);
-        } elseif ($kind === 'exams') {
-            $arch = $this->pdo->prepare("UPDATE de_thi SET trang_thai = 'archived' WHERE ma_de = :id");
+        if ($kind === 'exams') {
+            $arch = $this->pdo->prepare("UPDATE de_thi SET trang_thai = 'archived', phien_ban = phien_ban + 1, updated_at = NOW() WHERE ma_de = :id");
             $arch->execute([':id' => $id]);
         } elseif ($kind === 'rag') {
             $chk = $this->pdo->prepare("SELECT COALESCE(nguon_loai, 'manual') FROM tai_lieu_tri_thuc WHERE ma_tai_lieu = :id LIMIT 1");
@@ -198,7 +242,7 @@ final class CmsRepository
                     'RAG_LESSON_SYNC_READONLY'
                 );
             }
-            $arch = $this->pdo->prepare("UPDATE tai_lieu_tri_thuc SET trang_thai = 'archived', da_duyet = false WHERE ma_tai_lieu = :id");
+            $arch = $this->pdo->prepare("UPDATE tai_lieu_tri_thuc SET trang_thai = 'archived', da_duyet = false, updated_at = NOW() WHERE ma_tai_lieu = :id");
             $arch->execute([':id' => $id]);
         }
 
@@ -208,12 +252,35 @@ final class CmsRepository
     /**
      * @param array<string, mixed> $doc
      */
-    public function syncToDomainTables(string $kind, string $id, array $doc, string $actorId, bool $legacyLesson = false, ?int $expectedVersion = null): void
-    {
+    public function syncToDomainTables(
+        string $kind,
+        string $id,
+        array $doc,
+        string $actorId,
+        bool $legacyLesson = false,
+        ?int $expectedVersion = null,
+        bool $fromRevisionPublish = false
+    ): void {
         if ($kind === 'lessons') {
             UnitOfWork::acquireAdvisoryLock($this->pdo, 20261208, UnitOfWork::hashStringToInt($id));
             $existing = DB::connection('pgsql')->table('bai_giang')->where('ma_bai_giang', $id)->lockForUpdate()->first();
             $version = (int) ($existing->phien_ban ?? 0);
+
+            if (!$fromRevisionPublish && $existing) {
+                $hasOpenDraft = DB::connection('pgsql')
+                    ->table('cms_lesson_revisions')
+                    ->where('lesson_id', $id)
+                    ->where('state', 'draft')
+                    ->exists();
+                if ($hasOpenDraft) {
+                    throw new AppError(
+                        'Bài giảng đang có bản nháp revision đang mở. Vui lòng chỉnh sửa và xuất bản trong bản nháp để tránh xung đột phiên bản.',
+                        409,
+                        'LESSON_HAS_OPEN_REVISION'
+                    );
+                }
+            }
+
             if (
                 ($expectedVersion !== null && $expectedVersion !== $version)
                 || ($existing && !$legacyLesson && $expectedVersion === null)
@@ -221,8 +288,15 @@ final class CmsRepository
                 throw new AppError('Bài giảng đã thay đổi hoặc thiếu phiên bản. Hãy tải lại trước khi lưu.', 409, 'LESSON_VERSION_CONFLICT');
             }
 
+            $rawTopic = array_key_exists('chapterId', $doc)
+                ? $doc['chapterId']
+                : (array_key_exists('ma_chu_de', $doc) ? $doc['ma_chu_de'] : ($existing->ma_chu_de ?? null));
+            $topicId = is_string($rawTopic) && trim($rawTopic) !== ''
+                ? $this->resolveTopicId(trim($rawTopic))
+                : null;
+
             $input = [
-                'topic' => $doc['chapterId'] ?? $doc['ma_chu_de'] ?? $existing->ma_chu_de ?? null,
+                'topic' => $topicId,
                 'title' => trim((string) ($doc['title'] ?? $doc['tieu_de'] ?? $existing->tieu_de ?? $id)),
                 'content' => (string) ($doc['content'] ?? $doc['noi_dung'] ?? $existing->noi_dung ?? ''),
                 'status' => (string) ($doc['status'] ?? $existing->trang_thai ?? 'draft'),
@@ -231,10 +305,6 @@ final class CmsRepository
                 'duration' => array_key_exists('durationMinutes', $doc) ? $doc['durationMinutes'] : ($existing->thoi_luong_phut ?? null),
                 'ordering' => $doc['displayOrder'] ?? $existing->thu_tu ?? 0,
             ];
-
-            if ($input['topic'] === null && $legacyLesson && !array_key_exists('chapterId', $doc) && !array_key_exists('ma_chu_de', $doc)) {
-                $input['topic'] = $this->resolveTopicId(null);
-            }
 
             $validator = Validator::make($input, [
                 'topic' => 'required|string|max:120',
@@ -325,6 +395,8 @@ final class CmsRepository
                    ten_tai_lieu = EXCLUDED.ten_tai_lieu,
                    noi_dung = EXCLUDED.noi_dung,
                    ma_mon = EXCLUDED.ma_mon,
+                   nguon = COALESCE(EXCLUDED.nguon, tai_lieu_tri_thuc.nguon),
+                   giay_phep = COALESCE(EXCLUDED.giay_phep, tai_lieu_tri_thuc.giay_phep),
                    trang_thai = EXCLUDED.trang_thai,
                    da_duyet = EXCLUDED.da_duyet,
                    muc_truy_cap = EXCLUDED.muc_truy_cap,
@@ -447,25 +519,30 @@ final class CmsRepository
 
     private function resolveTopicId(?string $rawTopicId): string
     {
-        if ($rawTopicId !== null && $rawTopicId !== '') {
-            $check = $this->pdo->prepare('SELECT ma_chu_de FROM chu_de WHERE ma_chu_de = :id LIMIT 1');
-            $check->execute([':id' => $rawTopicId]);
-            $found = $check->fetchColumn();
-            if (is_string($found) && $found !== '') {
-                return $found;
-            }
+        $trimmed = $rawTopicId !== null ? trim($rawTopicId) : '';
+        if ($trimmed === '') {
+            throw new BadRequestException('Thiếu mã chủ đề hợp lệ.');
         }
-        $fallback = $this->pdo->query('SELECT ma_chu_de FROM chu_de ORDER BY thu_tu ASC LIMIT 1');
-        $first = $fallback ? $fallback->fetchColumn() : false;
-        return is_string($first) && $first !== '' ? $first : 'TOAN_KSHS';
+        $check = $this->pdo->prepare('SELECT ma_chu_de FROM chu_de WHERE ma_chu_de = :id LIMIT 1');
+        $check->execute([':id' => $trimmed]);
+        $found = $check->fetchColumn();
+        if (is_string($found) && $found !== '') {
+            return $found;
+        }
+        throw new BadRequestException("Mã chủ đề không tồn tại: {$trimmed}");
     }
 
     private function resolveSubjectId(?string $rawSubjectId): string
     {
+        $trimmed = $rawSubjectId !== null ? trim($rawSubjectId) : '';
+        if ($trimmed === '') {
+            throw new BadRequestException('Thiếu mã môn học hợp lệ.');
+        }
         $map = [
             'toan' => 'TOAN',
             'ly' => 'VAT_LI',
             'vat_ly' => 'VAT_LI',
+            'vat_li' => 'VAT_LI',
             'hoa' => 'HOA_HOC',
             'hoa_hoc' => 'HOA_HOC',
             'sinh' => 'SINH_HOC',
@@ -477,14 +554,15 @@ final class CmsRepository
             'anh' => 'TIENG_ANH',
             'tieng_anh' => 'TIENG_ANH',
         ];
-        $candidate = 'TOAN';
-        if ($rawSubjectId !== null && $rawSubjectId !== '') {
-            $lower = strtolower($rawSubjectId);
-            $candidate = $map[$lower] ?? strtoupper($rawSubjectId);
-        }
+        $lower = strtolower($trimmed);
+        $candidate = $map[$lower] ?? strtoupper($trimmed);
+
         $check = $this->pdo->prepare('SELECT ma_mon FROM mon_hoc WHERE ma_mon = :id LIMIT 1');
         $check->execute([':id' => $candidate]);
         $found = $check->fetchColumn();
-        return is_string($found) && $found !== '' ? $found : 'TOAN';
+        if (is_string($found) && $found !== '') {
+            return $found;
+        }
+        throw new BadRequestException("Mã môn học không tồn tại: {$trimmed}");
     }
 }

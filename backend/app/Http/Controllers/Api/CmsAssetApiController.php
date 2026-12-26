@@ -395,7 +395,38 @@ final class CmsAssetApiController
 
     public function saveLinks(Request $request, string $scope, string $parentId): JsonResponse
     {
-        AssetRepository::saveLinks($scope === 'lessons' ? 'bai_giang' : 'chu_de', $parentId, $request->all());
+        $table = $scope === 'lessons' ? 'bai_giang' : 'chu_de';
+        $actor = ScholyxRequestInput::actorId($request);
+        $payload = $request->all();
+
+        DB::connection('pgsql')->transaction(function () use ($table, $parentId, $payload, $actor, $scope): void {
+            if ($table === 'bai_giang') {
+                $pdo = DB::connection('pgsql')->getPdo();
+                \Scholyx\Shared\Database\UnitOfWork::acquireAdvisoryLock(
+                    $pdo,
+                    20261208,
+                    \Scholyx\Shared\Database\UnitOfWork::hashStringToInt($parentId)
+                );
+                $hasOpenDraft = DB::connection('pgsql')
+                    ->table('cms_lesson_revisions')
+                    ->where('lesson_id', $parentId)
+                    ->where('state', 'draft')
+                    ->exists();
+                if ($hasOpenDraft) {
+                    throw new AppError(
+                        'Bài giảng đang có bản nháp revision đang mở. Vui lòng cập nhật tài nguyên bên trong bản nháp.',
+                        409,
+                        'LESSON_HAS_OPEN_REVISION'
+                    );
+                }
+            }
+            AssetRepository::saveLinks($table, $parentId, $payload);
+            self::recordAudit($actor, 'CMS_ASSET_LINKS_UPDATED', "{$scope}:{$parentId}", [
+                'scope' => $scope,
+                'count' => is_array($payload['items'] ?? null) ? count($payload['items']) : 0,
+            ]);
+        });
+
         return $this->listLinks($scope, $parentId);
     }
 

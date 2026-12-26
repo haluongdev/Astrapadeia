@@ -30,6 +30,60 @@ final class GradingRepository
     }
 
     /**
+     * @return array<string, mixed>|null
+     */
+    public function getQuestionAnswerDetail(string $attemptId, string $questionId): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT ctl.ma_cau_hoi, ctl.diem_dat, ctl.diem_toi_da, ctl.dap_an_da_luu,
+                    ch.dinh_dang_cau, ch.ma_chu_de, COALESCE(cd.ten_chu_de, ch.ma_chu_de) AS ten_chu_de
+             FROM cau_tra_loi ctl
+             JOIN cau_hoi ch ON ch.ma_cau_hoi = ctl.ma_cau_hoi
+             LEFT JOIN chu_de cd ON cd.ma_chu_de = ch.ma_chu_de
+             WHERE ctl.ma_bai_lam = :attempt_id AND ctl.ma_cau_hoi = :question_id
+             FOR UPDATE OF ctl'
+        );
+        $stmt->execute([
+            ':attempt_id' => $attemptId,
+            ':question_id' => $questionId,
+        ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function loadAttemptQuestionRows(string $attemptId): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT ctl.ma_cau_hoi, ctl.diem_dat, ctl.diem_toi_da, ctl.dap_an_da_luu,
+                    ch.dinh_dang_cau, ch.ma_chu_de, COALESCE(cd.ten_chu_de, ch.ma_chu_de) AS ten_chu_de
+             FROM cau_tra_loi ctl
+             JOIN cau_hoi ch ON ch.ma_cau_hoi = ctl.ma_cau_hoi
+             LEFT JOIN chu_de cd ON cd.ma_chu_de = ch.ma_chu_de
+             WHERE ctl.ma_bai_lam = :attempt_id'
+        );
+        $stmt->execute([':attempt_id' => $attemptId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function getExamScale(string $examId): float
+    {
+        $stmt = $this->pdo->prepare('SELECT thang_diem FROM de_thi WHERE ma_de = :id LIMIT 1');
+        $stmt->execute([':id' => $examId]);
+        $raw = $stmt->fetchColumn();
+        if ($raw === false || $raw === null || !is_numeric($raw)) {
+            return 10.0;
+        }
+        $scale = (float)$raw;
+        if ($scale <= 0.0) {
+            return 10.0;
+        }
+        return min(99.99, round($scale, 2));
+    }
+
+    /**
      * @return array<int, array<string, mixed>>
      */
     public function listPendingAttempts(int $limit = 50): array
@@ -115,11 +169,60 @@ final class GradingRepository
     public function updateAttemptScore(string $attemptId, float $newScore): void
     {
         $stmt = $this->pdo->prepare(
-            "UPDATE bai_lam SET tong_diem = :score, trang_thai = 'da_cham' WHERE ma_bai_lam = :id"
+            "UPDATE bai_lam
+             SET tong_diem = :score,
+                 diem_tam_tinh = :score,
+                 trang_thai = 'da_cham'
+             WHERE ma_bai_lam = :id"
         );
         $stmt->execute([
             ':score' => $newScore,
             ':id' => $attemptId,
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $topicBreakdown
+     */
+    public function updateAttemptStatsAndScore(
+        string $attemptId,
+        float $score,
+        string $status,
+        array $topicBreakdown,
+        int $correctCount,
+        int $wrongCount,
+        int $unansweredCount
+    ): void {
+        $stmt = $this->pdo->prepare(
+            'UPDATE bai_lam
+             SET tong_diem = :score,
+                 diem_tam_tinh = :score,
+                 trang_thai = :status,
+                 diem_theo_chu_de = CAST(:topics AS jsonb),
+                 so_cau_dung = :correct,
+                 so_cau_sai = :wrong,
+                 so_cau_bo_trong = :unanswered
+             WHERE ma_bai_lam = :id'
+        );
+        $stmt->execute([
+            ':id' => $attemptId,
+            ':score' => $score,
+            ':status' => $status,
+            ':topics' => json_encode($topicBreakdown ?: new \stdClass(), JSON_UNESCAPED_UNICODE) ?: '{}',
+            ':correct' => $correctCount,
+            ':wrong' => $wrongCount,
+            ':unanswered' => $unansweredCount,
+        ]);
+    }
+
+    public function syncLearningActivityScore(string $attemptId, float $score): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE hoat_dong_hoc_tap SET diem_dat = :score WHERE ma_bai_lam = :attempt_id'
+        );
+        $stmt->execute([
+            ':score' => $score,
+            ':attempt_id' => $attemptId,
         ]);
     }
 

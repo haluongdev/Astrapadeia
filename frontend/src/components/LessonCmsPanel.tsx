@@ -1974,15 +1974,48 @@ export const LessonCmsPanel: React.FC = () => {
     setError("");
     setNotice("");
     try {
-      const [info, links] = await Promise.all([
+      const [info, links, draftState] = await Promise.all([
         lessonCms.lesson(id),
         lessonCms.links("lessons", id),
+        revisionRequest(id, "draft").catch(() => ({ draft: null } as DraftResponse)),
       ]);
-      setEditor({
-        initial: info.item.payload,
-        initialAssets: links.items,
-        updatedAt: info.item.updated_at,
-      });
+      const openDraft = draftState.draft;
+      if (openDraft) {
+        const rows = await Promise.all(
+          openDraft.assetLinks.map(async (link): Promise<CmsAsset> => {
+            try {
+              return { ...(await lessonCms.detail(link.id)).asset, ...link };
+            } catch (error) {
+              if (!(error instanceof ApiError) || error.status !== 404)
+                throw error;
+              return {
+                ...link,
+                ten_tai_nguyen: `Tài nguyên đã mất: ${link.id}`,
+                mo_ta: null,
+                loai_tai_nguyen: "document",
+                nguon_tai_nguyen: "upload",
+                dinh_dang: "",
+                trang_thai: "archived",
+              };
+            }
+          }),
+        );
+        setEditor({
+          initial: { ...info.item.payload, ...openDraft.document },
+          initialAssets: rows,
+          updatedAt: info.item.updated_at,
+          revision: openDraft,
+        });
+        setNotice(
+          "Bài giảng đang có bản nháp revision chưa xuất bản — hệ thống đã tự động mở bản nháp để tránh xung đột phiên bản.",
+        );
+      } else {
+        setEditor({
+          initial: info.item.payload,
+          initialAssets: links.items,
+          updatedAt: info.item.updated_at,
+        });
+      }
     } catch (e) {
       setError(formatApiError(e));
     } finally {
@@ -2332,7 +2365,15 @@ export const LessonCmsPanel: React.FC = () => {
               <KeyPointsManagerPanel
                 key={editor.initial.id}
                 lessonId={editor.initial.id}
+                lessonVersion={editor.initial.version}
                 readOnly={editor.initial.status !== "draft"}
+                onVersionSaved={(nextVersion) => {
+                  setEditor((curr) =>
+                    curr && curr.initial.id === editor.initial.id
+                      ? { ...curr, initial: { ...curr.initial, version: nextVersion } }
+                      : curr,
+                  );
+                }}
               />
             )}
           </>

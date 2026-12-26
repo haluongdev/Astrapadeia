@@ -178,16 +178,21 @@ test('canAccessScreen blocks QTND from student-only screens, VIP screens, and QT
   assert.equal(auditCheck.reason, 'role_restricted');
 });
 
-test('canAccessScreen permits QTV to access QTV system and management screens', () => {
+test('canAccessScreen permits QTV to access QTV system screens and strictly blocks all CMS screens (Separation of Duties)', () => {
   const qtvUser: TestUser = { id: 'admin-1', name: 'Quản Trị Viên', role: 'qtv', vipTier: 'vip' };
 
   // QTV can access system screens 27..29
   assert.equal(canAccessScreen(qtvUser, 'admin-overview').allowed, true);
   assert.equal(canAccessScreen(qtvUser, 'admin-roles').allowed, true);
   assert.equal(canAccessScreen(qtvUser, 'admin-config-audit').allowed, true);
-  // QTV can also access CMS screens 21..26
-  assert.equal(canAccessScreen(qtvUser, 'cms-lessons').allowed, true);
-  assert.equal(canAccessScreen(qtvUser, 'cms-questions').allowed, true);
+
+  // QTV MUST be blocked from all QTND CMS screens 21..26
+  const cmsScreens = ['cms-lessons', 'cms-questions', 'cms-matrix', 'cms-grading', 'cms-rag', 'cms-feedback'] as const;
+  for (const screenId of cmsScreens) {
+    const res = canAccessScreen(qtvUser, screenId);
+    assert.equal(res.allowed, false, `QTV must not access CMS screen ${screenId}`);
+    assert.equal(res.reason, 'role_restricted');
+  }
 });
 
 // --- WORKFLOW & BUSINESS LOGIC TESTS ---

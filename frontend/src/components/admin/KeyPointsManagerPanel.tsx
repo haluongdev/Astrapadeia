@@ -17,18 +17,23 @@ import { useMathEditor } from "../math-editor/useMathEditor";
 interface KeyPointsManagerPanelProps {
   lessonId: string;
   readOnly: boolean;
+  lessonVersion?: number;
   draftItems?: LessonKeyPoint[];
   onDraftChange?: (items: LessonKeyPoint[]) => void;
+  onVersionSaved?: (nextVersion: number) => void;
 }
 
 export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
   lessonId,
   readOnly,
+  lessonVersion,
   draftItems,
   onDraftChange,
+  onVersionSaved,
 }) => {
   const [legacyLoadedId, setLoadedLessonId] = useState<string>();
   const [legacyItems, setLegacyItems] = useState<LessonKeyPoint[]>([]);
+  const [currentVersion, setCurrentVersion] = useState<number | undefined>(lessonVersion);
   const [saving, setSaving] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<{
     type: "ok" | "err";
@@ -46,6 +51,10 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
   };
 
   useEffect(() => {
+    setCurrentVersion(lessonVersion);
+  }, [lessonVersion]);
+
+  useEffect(() => {
     if (draftMode) return;
     let active = true;
     setLoadedLessonId(undefined);
@@ -61,6 +70,9 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
           );
         }
         setItems(res.items);
+        if (typeof res.version === "number") {
+          setCurrentVersion(res.version);
+        }
         setLoadedLessonId(lessonId);
       })
       .catch((err) => {
@@ -130,11 +142,19 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
     setSaving(true);
     setStatusMsg(null);
     try {
-      const res = await curriculumApi.saveLessonKeyPoints(lessonId, items);
+      const res = await curriculumApi.saveLessonKeyPoints(
+        lessonId,
+        items,
+        currentVersion,
+      );
       if (res.lessonId !== lessonId || !Array.isArray(res.items)) {
         throw new Error("Không xác nhận được kết quả lưu cho bài giảng này.");
       }
       setItems(res.items);
+      if (typeof res.version === "number") {
+        setCurrentVersion(res.version);
+        onVersionSaved?.(res.version);
+      }
       setStatusMsg({
         type: "ok",
         text: "Máy chủ đã xác nhận lưu kiến thức trọng tâm.",

@@ -12,16 +12,24 @@ const curriculum = createScopedClient("/api/curriculum");
 
 export const curriculumApi = {
   getLessonKeyPoints: (lessonId: string, legacyOnly = false) =>
-    curriculum.get<{ lessonId: string; items: LessonKeyPoint[] }>(
+    curriculum.get<{ lessonId: string; items: LessonKeyPoint[]; version?: number }>(
       `/lessons/${encodeURIComponent(lessonId)}/key-points${legacyOnly ? "?legacyOnly=1" : ""}`,
     ),
 
-  saveLessonKeyPoints: (lessonId: string, items: LessonKeyPoint[]) =>
+  saveLessonKeyPoints: (
+    lessonId: string,
+    items: LessonKeyPoint[],
+    expectedVersion?: number,
+  ) =>
     curriculum.put<{
       lessonId: string;
       items: LessonKeyPoint[];
+      version?: number;
       updatedAt: string;
-    }>(`/admin/lessons/${encodeURIComponent(lessonId)}/key-points`, { items }),
+    }>(`/admin/lessons/${encodeURIComponent(lessonId)}/key-points`, {
+      items,
+      ...(typeof expectedVersion === "number" ? { expectedVersion } : {}),
+    }),
 
   listComments: (lessonId: string) =>
     curriculum.get<{ lessonId: string; items: LessonComment[] }>(
