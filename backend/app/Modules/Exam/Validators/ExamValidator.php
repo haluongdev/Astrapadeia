@@ -8,7 +8,7 @@ use Scholyx\Shared\Exceptions\BadRequestException;
 
 final class ExamValidator
 {
-    private const VALID_ID = '/^[A-Za-z0-9_-]{1,120}$/';
+    private const VALID_ID = '/^[A-Za-z0-9_-]{1,160}$/';
 
     public static function assertExamId(mixed $raw): string
     {

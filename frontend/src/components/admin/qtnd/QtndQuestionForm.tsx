@@ -29,6 +29,7 @@ import {
   type QuestionStatus,
 } from '../../../services/qtndApi';
 import type { TextEditableElement } from '../../../utils/math/mathInsertion';
+import { useApp } from '../../../context/AppContext';
 import { QtndMathInput } from './QtndMathInput';
 import { QtndQuestionPreview } from './QtndQuestionPreview';
 import { CmsMediaPickerModal } from '../../common/CmsMediaPickerModal';
@@ -87,6 +88,7 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
   onClone,
   onClose,
 }) => {
+  const { currentUser } = useApp();
   const [tagInput, setTagInput] = useState('');
   const [imgThumbError, setImgThumbError] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -94,9 +96,14 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
   const [isDraggingImage, setIsDraggingImage] = useState(false);
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [archiveOrigOnClone, setArchiveOrigOnClone] = useState(true);
+  const [autosaveStatus, setAutosaveStatus] = useState<string>('');
+  const [restorableLocalDraft, setRestorableLocalDraft] = useState<{ savedAt: string; draft: QuestionDraft } | null>(null);
+  const formRootRef = useRef<HTMLDivElement | null>(null);
   const imageFileInputRef = useRef<HTMLInputElement | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
+
+  const localDraftKey = `scholyx_qtnd_q_draft:${currentUser.id || 'anon'}:${selectedId || 'new'}`;
 
   useEffect(() => {
     setImgThumbError(false);
@@ -104,7 +111,26 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
 
   useEffect(() => {
     setImageUploadError('');
-  }, [selectedId]);
+    setAutosaveStatus('');
+    try {
+      const raw = window.localStorage.getItem(localDraftKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { savedAt?: string; draft?: QuestionDraft };
+        if (parsed?.draft && typeof parsed.draft.content === 'string') {
+          setRestorableLocalDraft({
+            savedAt: parsed.savedAt || '',
+            draft: parsed.draft,
+          });
+        } else {
+          setRestorableLocalDraft(null);
+        }
+      } else {
+        setRestorableLocalDraft(null);
+      }
+    } catch {
+      setRestorableLocalDraft(null);
+    }
+  }, [localDraftKey]);
 
   const pickedBank = allBanks.find((b) => b.ma_ngan_hang === draft.bankId);
   const bankMinTierRank = pickedBank ? TIER_RANK[pickedBank.muc_truy_cap] : 0;
@@ -126,6 +152,74 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
   const qd764Warning =
     draft.format === 'tra_loi_ngan' ? getShortAnswerQd764Warning(draft.shortAnswer) : null;
   const validationErrors = validateQuestionDraft(draft, pickedBank);
+
+  const draftFingerprint = JSON.stringify(draft);
+  const hasMountedForKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    if (inUse || busy) return;
+    if (hasMountedForKeyRef.current !== localDraftKey) {
+      hasMountedForKeyRef.current = localDraftKey;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        const savedAt = new Date().toLocaleTimeString('vi-VN');
+        window.localStorage.setItem(
+          localDraftKey,
+          JSON.stringify({ savedAt, draft: draftRef.current }),
+        );
+        setAutosaveStatus(`Đã tự động lưu nháp cục bộ lúc ${savedAt}`);
+      } catch {
+        // Ignore storage quota issues
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [localDraftKey, draftFingerprint, inUse, busy]);
+
+  const clearLocalDraft = () => {
+    try {
+      window.localStorage.removeItem(localDraftKey);
+    } catch {
+      // ignore
+    }
+    setRestorableLocalDraft(null);
+    setAutosaveStatus('');
+  };
+
+  const handleSaveWithClear = () => {
+    clearLocalDraft();
+    onSave();
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === 's') {
+        e.preventDefault();
+        if (!busy && !inUse && validationErrors.length === 0) {
+          clearLocalDraft();
+          onSave();
+        }
+      } else if (key === 'm') {
+        e.preventDefault();
+        if (busy || inUse) return;
+        const active = document.activeElement;
+        const editable =
+          active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement
+            ? active
+            : null;
+        onOpenMath(editable, (nextVal) => {
+          onChange({ ...draftRef.current, content: nextVal });
+        });
+      }
+    };
+    const root = formRootRef.current;
+    if (!root) return;
+    root.addEventListener('keydown', onKeyDown);
+    return () => root.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleBankChange = (nextBankId: string) => {
     const nextBank = allBanks.find((b) => b.ma_ngan_hang === nextBankId);
@@ -285,7 +379,7 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
   };
 
   return (
-    <div className="qtnd-subsurface p-4 sm:p-5 space-y-4 border border-emerald-500/30">
+    <div ref={formRootRef} className="qtnd-subsurface p-4 sm:p-5 space-y-4 border border-emerald-500/30">
       {/* Form Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
         <div className="space-y-0.5">
@@ -297,11 +391,18 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
               </span>
             )}
           </h4>
-          {expectedVersion !== undefined && (
-            <span className="text-xs text-slate-400 font-mono">
-              Phiên bản đồng bộ máy chủ: v{expectedVersion}
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+            {expectedVersion !== undefined && (
+              <span className="font-mono">Phiên bản đồng bộ máy chủ: v{expectedVersion}</span>
+            )}
+            <span>
+              Phím tắt: <kbd className="px-1 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Ctrl+S</kbd> lưu ·{' '}
+              <kbd className="px-1 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Ctrl+M</kbd> gõ MathLive
             </span>
-          )}
+            {autosaveStatus && (
+              <span className="text-emerald-300 font-semibold">· {autosaveStatus}</span>
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -311,6 +412,34 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
           Đóng biểu mẫu
         </button>
       </div>
+
+      {restorableLocalDraft && !inUse && (
+        <div className="rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-2 text-xs text-cyan-200 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Phát hiện bản nháp cục bộ đã lưu tự động{restorableLocalDraft.savedAt ? ` lúc ${restorableLocalDraft.savedAt}` : ''}.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onChange(restorableLocalDraft.draft);
+                setRestorableLocalDraft(null);
+                setAutosaveStatus('Đã khôi phục bản nháp cục bộ');
+              }}
+              className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white font-semibold cursor-pointer"
+            >
+              Khôi phục nháp
+            </button>
+            <button
+              type="button"
+              onClick={clearLocalDraft}
+              className="px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:text-white cursor-pointer"
+            >
+              Bỏ qua
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Dynamic Inheritance Alerts */}
       {(isHiddenByBank || isElevatedByBank) && (
@@ -957,7 +1086,7 @@ export const QtndQuestionForm: React.FC<QtndQuestionFormProps> = ({
           className={btnPrimary}
           disabled={busy || uploadingImage || inUse || validationErrors.length > 0}
           title={inUse ? 'Câu hỏi đang tham chiếu — hãy dùng Lưu trữ hoặc Nhân bản ở khung phía trên' : undefined}
-          onClick={onSave}
+          onClick={handleSaveWithClear}
         >
           Lưu câu hỏi trên máy chủ
         </button>

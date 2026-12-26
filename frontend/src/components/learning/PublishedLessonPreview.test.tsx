@@ -3,7 +3,11 @@ import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ApiLesson } from '../../services/learningApi';
 import type { CmsAsset } from '../../services/lessonCmsApi';
-import { PublishedLessonContent, validatePublishedPreview } from './PublishedLessonPreview';
+import {
+  LiveStudentLessonPreview,
+  PublishedLessonContent,
+  validatePublishedPreview,
+} from './PublishedLessonPreview';
 import { LessonVideoFrame, lessonEmbedUrl } from './LessonVideoFrame';
 
 const lesson: ApiLesson = {
@@ -76,4 +80,52 @@ test('published content uses shared Markdown rendering with no student form or t
   assert.match(html, /<strong>Markdown<\/strong>/);
   assert.match(html, /Chưa có tài nguyên liên kết/);
   assert.doesNotMatch(html, /<(form|textarea|input)\b/);
+});
+
+test('LiveStudentLessonPreview enforces VIP gating for Free student persona and unlocks content + timestamp KeyPoints for VIP persona', () => {
+  const keyPoints = [
+    {
+      id: 'KP_1',
+      order: 1,
+      title: 'Cực trị hàm bậc ba',
+      category: 'cong_thuc' as const,
+      content: 'Điều kiện cần $y\'(x_0) = 0$',
+      videoTimestampSec: 125,
+    },
+  ];
+
+  const freeViewHtml = renderToStaticMarkup(
+    <LiveStudentLessonPreview
+      lessonId="LESSON_VIP"
+      title="Chuyên đề VIP Nâng Cao"
+      content="Nội dung bí mật **VIP**"
+      accessTier="vip"
+      durationMinutes={45}
+      assets={[]}
+      keyPoints={keyPoints}
+      initialViewport="mobile"
+      initialPersona="free"
+    />,
+  );
+  assert.match(freeViewHtml, /data-preview-viewport="mobile"/);
+  assert.match(freeViewHtml, /data-testid="live-preview-vip-gate"/);
+  assert.doesNotMatch(freeViewHtml, /Nội dung bí mật/);
+
+  const vipViewHtml = renderToStaticMarkup(
+    <LiveStudentLessonPreview
+      lessonId="LESSON_VIP"
+      title="Chuyên đề VIP Nâng Cao"
+      content="Nội dung bí mật **VIP**"
+      accessTier="vip"
+      durationMinutes={45}
+      assets={[]}
+      keyPoints={keyPoints}
+      initialViewport="desktop"
+      initialPersona="vip"
+    />,
+  );
+  assert.match(vipViewHtml, /data-preview-viewport="desktop"/);
+  assert.doesNotMatch(vipViewHtml, /data-testid="live-preview-vip-gate"/);
+  assert.match(vipViewHtml, /Nội dung bí mật/);
+  assert.match(vipViewHtml, /02:05/);
 });

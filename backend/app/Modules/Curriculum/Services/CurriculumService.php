@@ -148,11 +148,11 @@ final class CurriculumService
                 $hasOpenDraft = DB::connection('pgsql')
                     ->table('cms_lesson_revisions')
                     ->where('lesson_id', $lessonId)
-                    ->where('state', 'draft')
+                    ->whereIn('state', \Scholyx\Modules\Cms\Services\LessonRevisionService::WORKING_STATES)
                     ->exists();
                 if ($hasOpenDraft) {
                     throw new AppError(
-                        'Bài giảng đang có bản nháp revision đang mở. Vui lòng chỉnh sửa kiến thức trọng tâm bên trong bản nháp.',
+                        'Bài giảng đang có bản revision đang mở (nháp/chờ duyệt/hẹn giờ). Vui lòng chỉnh sửa kiến thức trọng tâm bên trong revision.',
                         409,
                         'LESSON_HAS_OPEN_REVISION'
                     );

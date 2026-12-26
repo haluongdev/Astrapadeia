@@ -42,6 +42,7 @@ final class QtndExamService
                  d.thoi_gian_phut, d.trang_thai, d.muc_truy_cap, d.thang_diem, d.nguong_dat,
                  d.nam, d.so_lan_lam_toi_da, d.mo_luc, d.dong_luc,
                  d.xao_tron_cau, d.xao_tron_phuong_an, d.hien_dap_an,
+                 d.scheduled_publish_at, d.slug, d.meta_title, d.meta_description, d.og_image,
                  d.phien_ban, d.ma_khuon, km.ten_khuon, d.created_at, d.updated_at,
                  COALESCE(qa.so_cau_thuc_te, 0)::int AS so_cau_thuc_te,
                  COALESCE(qa.tong_diem_toi_da, 0)::numeric(6,2) AS tong_diem_toi_da,
@@ -56,7 +57,7 @@ final class QtndExamService
             $q->where('d.ma_mon', $subjectId);
         }
         $status = trim((string) ($query['status'] ?? ''));
-        if (in_array($status, ['draft', 'published', 'archived'], true)) {
+        if (in_array($status, ['draft', 'in_review', 'scheduled', 'published', 'archived'], true)) {
             $q->where('d.trang_thai', $status);
         }
         $tier = trim((string) ($query['tier'] ?? ''));
@@ -126,6 +127,11 @@ final class QtndExamService
                 'd.xao_tron_cau',
                 'd.xao_tron_phuong_an',
                 'd.hien_dap_an',
+                'd.scheduled_publish_at',
+                'd.slug',
+                'd.meta_title',
+                'd.meta_description',
+                'd.og_image',
                 'd.phien_ban',
                 'd.ma_khuon',
                 'km.ten_khuon',
@@ -207,16 +213,22 @@ final class QtndExamService
             'xao_tron_cau' => 'shuffleQuestions',
             'xao_tron_phuong_an' => 'shuffleOptions',
             'hien_dap_an' => 'showAnswersPolicy',
+            'meta_title' => 'metaTitle',
+            'meta_description' => 'metaDescription',
+            'og_image' => 'ogImage',
         ];
         foreach ($aliasMap as $snake => $camel) {
             if (!array_key_exists($camel, $normalized) && array_key_exists($snake, $normalized)) {
                 $normalized[$camel] = $normalized[$snake];
             }
         }
-        foreach (['openAt', 'closeAt'] as $tsKey) {
-            if (array_key_exists($tsKey, $normalized) && is_string($normalized[$tsKey]) && trim($normalized[$tsKey]) === '') {
-                $normalized[$tsKey] = null;
+        foreach (['openAt', 'closeAt', 'slug', 'metaTitle', 'metaDescription', 'ogImage'] as $strKey) {
+            if (array_key_exists($strKey, $normalized) && is_string($normalized[$strKey]) && trim($normalized[$strKey]) === '') {
+                $normalized[$strKey] = null;
             }
+        }
+        if (isset($normalized['slug']) && is_string($normalized['slug'])) {
+            $normalized['slug'] = strtolower(trim($normalized['slug']));
         }
         foreach (['year', 'maxAttempts'] as $intKey) {
             if (array_key_exists($intKey, $normalized) && ($normalized[$intKey] === '' || $normalized[$intKey] === null)) {
@@ -237,6 +249,17 @@ final class QtndExamService
             'shuffleQuestions' => 'sometimes|boolean',
             'shuffleOptions' => 'sometimes|boolean',
             'showAnswersPolicy' => 'sometimes|in:sau_khi_nop,sau_khi_dong,khong_hien',
+            'slug' => ['nullable', 'string', 'max:160', 'regex:/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/'],
+            'metaTitle' => 'nullable|string|max:160',
+            'metaDescription' => 'nullable|string|max:320',
+            'ogImage' => [
+                'nullable', 'string', 'max:2048',
+                static function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_string($value) && trim($value) !== '' && !\Scholyx\Modules\Curriculum\Services\CurriculumService::isAllowedKeyPointImageUrl($value)) {
+                        $fail('Ảnh đại diện SEO (ogImage) phải là URL https:// hoặc ảnh từ Kho Media CMS.');
+                    }
+                },
+            ],
             'expectedVersion' => 'required|integer|min:1',
         ]);
 
@@ -295,6 +318,28 @@ final class QtndExamService
             $newShowAnswers = array_key_exists('showAnswersPolicy', $d)
                 ? (string) $d['showAnswersPolicy']
                 : (string) ($old->hien_dap_an ?? 'sau_khi_nop');
+            $newSlug = array_key_exists('slug', $normalized)
+                ? ($d['slug'] !== null ? (string) $d['slug'] : null)
+                : ($old->slug ?? null);
+            $newMetaTitle = array_key_exists('metaTitle', $normalized)
+                ? ($d['metaTitle'] !== null ? trim((string) $d['metaTitle']) : null)
+                : ($old->meta_title ?? null);
+            $newMetaDesc = array_key_exists('metaDescription', $normalized)
+                ? ($d['metaDescription'] !== null ? trim((string) $d['metaDescription']) : null)
+                : ($old->meta_description ?? null);
+            $newOgImage = array_key_exists('ogImage', $normalized)
+                ? ($d['ogImage'] !== null ? trim((string) $d['ogImage']) : null)
+                : ($old->og_image ?? null);
+
+            if ($newSlug !== null) {
+                $slugConflict = $db->table('de_thi')
+                    ->whereRaw('lower(slug) = ?', [$newSlug])
+                    ->where('ma_de', '<>', $id)
+                    ->exists();
+                if ($slugConflict) {
+                    throw new AppError("Slug '{$newSlug}' đã được sử dụng bởi đề thi khác.", 409, 'SLUG_EXISTS');
+                }
+            }
 
             $rows = $this->loadExamQuestionRows($id, true);
             $tierChanged = $newTier !== (string) $old->muc_truy_cap;
@@ -325,6 +370,10 @@ final class QtndExamService
                 'xao_tron_cau' => $newShuffleQuestions,
                 'xao_tron_phuong_an' => $newShuffleOptions,
                 'hien_dap_an' => $newShowAnswers,
+                'slug' => $newSlug,
+                'meta_title' => $newMetaTitle,
+                'meta_description' => $newMetaDesc,
+                'og_image' => $newOgImage,
                 'phien_ban' => (int) $old->phien_ban + 1,
                 'updated_at' => $db->raw('NOW()'),
             ]);
@@ -732,36 +781,64 @@ final class QtndExamService
 
     public function updateStatus(string $actor, string $id, array $body): array
     {
-        $d = QuestionBankService::validate($body, [
-            'status' => 'required|in:draft,published,archived',
+        $normalized = $body;
+        if (!array_key_exists('scheduledPublishAt', $normalized) && array_key_exists('scheduled_publish_at', $normalized)) {
+            $normalized['scheduledPublishAt'] = $normalized['scheduled_publish_at'];
+        }
+        if (array_key_exists('scheduledPublishAt', $normalized) && is_string($normalized['scheduledPublishAt']) && trim($normalized['scheduledPublishAt']) === '') {
+            $normalized['scheduledPublishAt'] = null;
+        }
+
+        $d = QuestionBankService::validate($normalized, [
+            'status' => 'required|in:draft,in_review,scheduled,published,archived',
+            'scheduledPublishAt' => 'nullable|date',
             'expectedVersion' => 'required|integer|min:1',
         ]);
 
         $db = $this->shared->db();
-        return $db->transaction(function () use ($db, $actor, $id, $body, $d) {
+        return $db->transaction(function () use ($db, $actor, $id, $normalized, $d) {
             UnitOfWork::acquireAdvisoryLock($db->getPdo(), 20261222, UnitOfWork::hashStringToInt($id));
             $old = $db->table('de_thi')->where('ma_de', $id)->lockForUpdate()->first()
                 ?? throw new NotFoundException('Không tìm thấy đề thi.');
-            QuestionBankService::version($old, $body);
+            QuestionBankService::version($old, $normalized);
 
             $targetStatus = (string) $d['status'];
             $attemptCount = (int) $db->table('bai_lam')->where('ma_de', $id)->count();
 
-            if ($targetStatus === 'draft' && $attemptCount > 0) {
+            if (in_array($targetStatus, ['draft', 'in_review', 'scheduled'], true) && $attemptCount > 0) {
                 throw new AppError(
-                    'Đề thi đã có học sinh làm bài (' . $attemptCount . ' lượt), không thể hạ về Bản nháp. Vui lòng chuyển sang Lưu trữ để bảo toàn lịch sử bài thi.',
+                    'Đề thi đã có học sinh làm bài (' . $attemptCount . ' lượt), không thể chuyển về Bản nháp/Chờ duyệt/Hẹn giờ. Vui lòng chuyển sang Lưu trữ để bảo toàn lịch sử bài thi.',
                     409,
                     'EXAM_IN_USE',
                     ['attemptCount' => $attemptCount]
                 );
             }
 
-            if ($targetStatus === 'published') {
+            $scheduledIso = null;
+            if ($targetStatus === 'scheduled') {
+                $rawAt = $d['scheduledPublishAt'] ?? ($old->mo_luc !== null ? (string) $old->mo_luc : null);
+                if (!is_string($rawAt) || trim($rawAt) === '') {
+                    throw new BadRequestException(
+                        'Vui lòng chọn thời điểm hẹn giờ xuất bản (hoặc thiết lập Thời gian mở đề `mo_luc` ở tương lai).',
+                        'INVALID_SCHEDULE_TIME'
+                    );
+                }
+                $schedTs = strtotime($rawAt);
+                if ($schedTs === false || $schedTs <= time()) {
+                    throw new BadRequestException(
+                        'Thời điểm hẹn giờ xuất bản đề thi phải nằm trong tương lai.',
+                        'INVALID_SCHEDULE_TIME'
+                    );
+                }
+                $scheduledIso = date('c', $schedTs);
+            }
+
+            if (in_array($targetStatus, ['published', 'scheduled'], true)) {
                 $rows = $this->loadExamQuestionRows($id, true);
                 $issues = $this->collectIntegrityIssues($rows, (string) $old->muc_truy_cap, true);
                 if ($issues !== []) {
                     throw new BadRequestException(
-                        'Không thể xuất bản đề thi: ' . implode(' ', $issues),
+                        'Không thể xuất bản/hẹn giờ đề thi: ' . implode(' ', $issues),
                         'EXAM_PUBLISH_BLOCKED',
                         ['issues' => $issues]
                     );
@@ -770,6 +847,7 @@ final class QtndExamService
 
             $db->table('de_thi')->where('ma_de', $id)->update([
                 'trang_thai' => $targetStatus,
+                'scheduled_publish_at' => $scheduledIso,
                 'phien_ban' => (int) $old->phien_ban + 1,
                 'updated_at' => $db->raw('NOW()'),
             ]);
@@ -777,11 +855,23 @@ final class QtndExamService
             $this->shared->audit($actor, 'CMS_EXAM_STATUS', $id, [
                 'from' => $old->trang_thai,
                 'to' => $targetStatus,
+                'scheduledPublishAt' => $scheduledIso,
                 'attemptCount' => $attemptCount,
             ]);
 
             return $this->detail($id);
         });
+    }
+
+    /**
+     * Dùng nội bộ cho `ScheduledPublishService` kiểm tra toàn vẹn đề thi trước khi tự động phát hành.
+     *
+     * @return string[]
+     */
+    public function evaluateIntegrityForScheduledPublish(string $examId, string $examTier): array
+    {
+        $rows = $this->loadExamQuestionRows($examId, true);
+        return $this->collectIntegrityIssues($rows, $examTier, true);
     }
 
     /**
@@ -907,6 +997,13 @@ final class QtndExamService
             'xao_tron_cau' => (bool) ($row->xao_tron_cau ?? false),
             'xao_tron_phuong_an' => (bool) ($row->xao_tron_phuong_an ?? false),
             'hien_dap_an' => (string) ($row->hien_dap_an ?? 'sau_khi_nop'),
+            'scheduled_publish_at' => isset($row->scheduled_publish_at) && $row->scheduled_publish_at !== null
+                ? DatabaseConnection::toIso8601((string) $row->scheduled_publish_at)
+                : null,
+            'slug' => $row->slug ?? null,
+            'meta_title' => $row->meta_title ?? null,
+            'meta_description' => $row->meta_description ?? null,
+            'og_image' => $row->og_image ?? null,
             'phien_ban' => (int) ($row->phien_ban ?? 1),
             'ma_khuon' => $row->ma_khuon !== null ? (string) $row->ma_khuon : null,
             'ten_khuon' => $row->ten_khuon !== null ? (string) $row->ten_khuon : null,

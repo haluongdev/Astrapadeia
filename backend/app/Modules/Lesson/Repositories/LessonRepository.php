@@ -96,6 +96,7 @@ final class LessonRepository
                b.ma_bai_giang, b.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
                b.tieu_de, b.noi_dung, b.trang_thai, b.muc_truy_cap,
                b.mo_ta, b.thoi_luong_phut, b.thu_tu, b.phien_ban,
+               b.slug, b.meta_title, b.meta_description, b.og_image,
                b.created_at, b.updated_at
              FROM bai_giang b
              JOIN chu_de c ON c.ma_chu_de = b.ma_chu_de
@@ -150,12 +151,15 @@ final class LessonRepository
                b.ma_bai_giang, b.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
                b.tieu_de, b.noi_dung, b.trang_thai, b.muc_truy_cap,
                b.mo_ta, b.thoi_luong_phut, b.thu_tu, b.phien_ban,
+               b.slug, b.meta_title, b.meta_description, b.og_image,
                b.created_at, b.updated_at
              FROM bai_giang b
              JOIN chu_de c ON c.ma_chu_de = b.ma_chu_de
-             WHERE b.ma_bai_giang = :id'
+             WHERE b.ma_bai_giang = :id
+                OR (b.slug IS NOT NULL AND lower(b.slug) = lower(:slug))
+             LIMIT 1'
         );
-        $stmt->execute([':id' => $lessonId]);
+        $stmt->execute([':id' => $lessonId, ':slug' => $lessonId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ? self::normalizeLessonRow($row) : null;
     }

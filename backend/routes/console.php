@@ -67,6 +67,16 @@ Schedule::command('scholyx:cms-prune-video-versions --apply')
     ->dailyAt('03:00')
     ->withoutOverlapping();
 
+Artisan::command('scholyx:cms-publish-scheduled {--dry-run : Liệt kê các bài giảng/đề thi đến hạn mà không ghi dữ liệu}', function (): void {
+    $dryRun = (bool) $this->option('dry-run');
+    $summary = (new \Scholyx\Modules\Cms\Services\ScheduledPublishService())->publishDue($dryRun);
+    $this->line(json_encode($summary, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+})->purpose('Automatically publish scheduled CMS lessons, lesson revisions, and exams when due');
+
+Schedule::command('scholyx:cms-publish-scheduled')
+    ->everyMinute()
+    ->withoutOverlapping();
+
 Artisan::command('rag:pgvector-sync {--dim=768 : Target vector dimension (768/1536 -> vector, >2000 -> halfvec)}', function (): int {
     $dim = max(64, min(4000, (int) $this->option('dim')));
     $db = \Illuminate\Support\Facades\DB::connection('pgsql');

@@ -48,7 +48,7 @@ final class CmsService
      * @return array{ok: bool, id: string}
      */
     public function upsert(
-        string $actorId,
+        ?string $actorId,
         string $kind,
         string $id,
         array $document,

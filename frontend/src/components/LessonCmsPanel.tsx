@@ -1,23 +1,38 @@
 import {
+  compareLessonRevisions,
   revisionRequest,
   type DraftResponse,
   type LessonDraft,
+  type RevisionCompareSnapshot,
   type RevisionHistoryItem,
   type RevisionEdit,
+  type RevisionState,
 } from "../services/lessonRevisionApi";
 import type { LessonKeyPoint } from "../types";
-import { PublishedLessonPreview } from "./learning/PublishedLessonPreview";
+import {
+  LiveStudentLessonPreview,
+  PublishedLessonPreview,
+} from "./learning/PublishedLessonPreview";
 import { KeyPointsManagerPanel } from "./admin/KeyPointsManagerPanel";
 import { CurriculumTreePanel } from "./admin/CurriculumTreePanel";
+import { CmsAuditLogPanel } from "./admin/CmsAuditLogPanel";
+import { LessonRevisionDiffModal } from "./admin/LessonRevisionDiffModal";
+import { CmsMediaPickerModal } from "./common/CmsMediaPickerModal";
+import { evaluateSeoMetadata, slugifyVietnamese } from "../utils/seoSlugUtils";
+import { resolveQuestionImageUrl } from "../utils/questionMedia";
 import React, { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Archive,
   BookOpen,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   FileUp,
   FolderOpen,
+  GitCompare,
+  Globe,
   History,
+  Image as ImageIcon,
   Layers,
   Plus,
   RefreshCw,
@@ -63,9 +78,19 @@ const card =
 
 const LESSON_STATUS_LABELS: Record<LessonStatus, string> = {
   draft: "Bản nháp",
+  in_review: "Chờ duyệt",
+  scheduled: "Hẹn giờ xuất bản",
   published: "Đã xuất bản",
   archived: "Đã ẩn",
 };
+
+function toLessonDatetimeLocal(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 const UPLOAD_STAGE_LABELS: Record<
   "uploading" | "presigning" | "transferring" | "completing",
@@ -1126,9 +1151,24 @@ function LessonEditor({
     revision?.keyPoints ?? [],
   );
   const [draftVersion, setDraftVersion] = useState(revision?.version ?? 0);
+  const [revState, setRevState] = useState<RevisionState>(revision?.state ?? "draft");
+  const [revScheduledAt, setRevScheduledAt] = useState<string>(
+    toLessonDatetimeLocal(revision?.scheduledPublishAt ?? initial.scheduledPublishAt),
+  );
+  const [scheduleBoxOpen, setScheduleBoxOpen] = useState(false);
+  const [ogPickerOpen, setOgPickerOpen] = useState(false);
+  const [diffModalOpen, setDiffModalOpen] = useState(false);
+  const [diffLoading, setDiffLoading] = useState(false);
+  const [diffError, setDiffError] = useState("");
+  const [diffPair, setDiffPair] = useState<{
+    left: RevisionCompareSnapshot | null;
+    right: RevisionCompareSnapshot | null;
+  }>({ left: null, right: null });
+  const [lastAutosavedAt, setLastAutosavedAt] = useState<string>("");
   const [blocked, setBlocked] = useState(false);
   const [notice, setDraftNotice] = useState("");
   const busyRef = useRef(false);
+  const editorRootRef = useRef<HTMLElement | null>(null);
   const {
     id,
     title,
@@ -1139,6 +1179,10 @@ function LessonEditor({
     durationMinutes,
     displayOrder,
     accessTier,
+    slug,
+    metaTitle,
+    metaDescription,
+    ogImage,
   } = doc;
   const edit: RevisionEdit = {
     document: {
@@ -1151,6 +1195,10 @@ function LessonEditor({
       durationMinutes,
       displayOrder,
       accessTier,
+      slug: slug?.trim() ? slug.trim().toLowerCase() : null,
+      metaTitle: metaTitle?.trim() ? metaTitle.trim() : null,
+      metaDescription: metaDescription?.trim() ? metaDescription.trim() : null,
+      ogImage: ogImage?.trim() ? ogImage.trim() : null,
     },
     keyPoints: points,
     assetLinks: assets.map((a) => ({
@@ -1162,9 +1210,13 @@ function LessonEditor({
   const fingerprint = JSON.stringify(edit);
   const [confirmed, setConfirmed] = useState(fingerprint);
   const dirty = fingerprint !== confirmed;
+  const isScheduledLocked = Boolean(revision && revState === "scheduled");
 
-  async function writeRevision(action: "save" | "publish" | "cancel") {
-    if (!revision || busyRef.current || (blocked && action !== "cancel"))
+  async function writeRevision(
+    action: "save" | "publish" | "cancel" | "submit_review" | "return_draft" | "schedule",
+    opts?: { scheduledPublishAt?: string },
+  ) {
+    if (!revision || busyRef.current || (blocked && action !== "cancel" && action !== "return_draft"))
       return;
     busyRef.current = true;
     setBusy(true);
@@ -1172,7 +1224,7 @@ function LessonEditor({
     setDraftNotice("");
     try {
       let version = draftVersion;
-      if (dirty && action !== "cancel") {
+      if (dirty && action !== "cancel" && action !== "return_draft" && revState !== "scheduled") {
         const result = await revisionRequest(id, "draft", "PUT", {
           draftId: revision.id,
           expectedVersion: version,
@@ -1188,10 +1240,39 @@ function LessonEditor({
         }
         version = result.draft.version;
         setDraftVersion(version);
+        setRevState(result.draft.state);
         setConfirmed(fingerprint);
-        setDraftNotice(`Máy chủ đã lưu bản nháp v${version}.`);
+        const nowStr = new Date().toLocaleTimeString("vi-VN");
+        setLastAutosavedAt(nowStr);
+        setDraftNotice(`Máy chủ đã lưu bản nháp v${version} lúc ${nowStr}.`);
       }
-      if (action !== "save") {
+      if (action === "submit_review" || action === "return_draft" || action === "schedule") {
+        const path =
+          action === "submit_review"
+            ? "submit-review"
+            : action === "return_draft"
+              ? "return-draft"
+              : "schedule";
+        const result = await revisionRequest(id, path, "POST", {
+          draftId: revision.id,
+          expectedVersion: version,
+          ...(action === "schedule" ? { scheduledPublishAt: opts?.scheduledPublishAt } : {}),
+        });
+        if (!result.draft) {
+          throw new Error("Không nhận được trạng thái revision cập nhật từ máy chủ.");
+        }
+        setDraftVersion(result.draft.version);
+        setRevState(result.draft.state);
+        setRevScheduledAt(toLessonDatetimeLocal(result.draft.scheduledPublishAt));
+        setScheduleBoxOpen(false);
+        setDraftNotice(
+          action === "submit_review"
+            ? "Đã chuyển revision sang Chờ duyệt (in_review)."
+            : action === "return_draft"
+              ? "Đã trả revision về Bản nháp (draft) để tiếp tục chỉnh sửa."
+              : "Đã hẹn giờ tự động xuất bản revision.",
+        );
+      } else if (action !== "save") {
         const result = await revisionRequest(
           id,
           action === "publish" ? "publish" : "draft",
@@ -1225,11 +1306,55 @@ function LessonEditor({
     }
   }
 
+  async function openDiffWithPublished() {
+    if (!revision) return;
+    setDiffModalOpen(true);
+    setDiffLoading(true);
+    setDiffError("");
+    try {
+      if (dirty && revState !== "scheduled") {
+        await writeRevision("save");
+      }
+      const res = await compareLessonRevisions(id, "published", "draft");
+      setDiffPair({ left: res.left, right: res.right });
+    } catch (e) {
+      setDiffError(formatApiError(e, "Không thể tải dữ liệu so sánh phiên bản."));
+    } finally {
+      setDiffLoading(false);
+    }
+  }
+
   useEffect(() => {
-    if (!revision || !dirty || busy || blocked) return;
+    if (!revision || !dirty || busy || blocked || revState === "scheduled") return;
     const timer = window.setTimeout(() => void writeRevision("save"), 900);
     return () => window.clearTimeout(timer);
-  }, [revision, dirty, busy, blocked, fingerprint]);
+  }, [revision, dirty, busy, blocked, revState, fingerprint]);
+
+  useEffect(() => {
+    const root = editorRootRef.current;
+    if (!root) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "s") {
+        e.preventDefault();
+        if (busy) return;
+        if (revision) {
+          if (dirty && revState !== "scheduled") void writeRevision("save");
+        } else if (initial.status !== "published") {
+          void save("draft");
+        }
+      } else if (key === "m") {
+        e.preventDefault();
+        if (busy || isScheduledLocked) return;
+        mathEditor.openForTextarea(textarea.current, (next) =>
+          field("content", next),
+        );
+      }
+    };
+    root.addEventListener("keydown", onKeyDown);
+    return () => root.removeEventListener("keydown", onKeyDown);
+  });
 
   useEffect(() => {
     if (!revision || (!dirty && !busy)) return;
@@ -1281,7 +1406,7 @@ function LessonEditor({
     });
   }
 
-  async function save(status: LessonStatus) {
+  async function save(status: LessonStatus, scheduledPublishAt?: string | null) {
     if (status === "draft" && initial.status === "published") {
       setError(
         "Không thể lưu nháp riêng cho bài đã xuất bản. Bản học sinh không bị thay đổi.",
@@ -1294,13 +1419,28 @@ function LessonEditor({
       setError("Vui lòng nhập tên bài giảng và chọn chủ đề.");
       return;
     }
-    if (status === "published" && !doc.content.trim() && !assets.length) {
-      setError("Cần có nội dung hoặc ít nhất 1 tài nguyên trước khi xuất bản.");
+    if (
+      (status === "published" || status === "scheduled") &&
+      !doc.content.trim() &&
+      !assets.length
+    ) {
+      setError("Cần có nội dung hoặc ít nhất 1 tài nguyên trước khi xuất bản / hẹn giờ.");
       return;
     }
     setBusy(true);
     try {
-      await lessonCms.save({ ...doc, status }, assets);
+      await lessonCms.save(
+        {
+          ...doc,
+          status,
+          scheduledPublishAt: status === "scheduled" ? (scheduledPublishAt ?? null) : null,
+          slug: doc.slug?.trim() ? doc.slug.trim().toLowerCase() : null,
+          metaTitle: doc.metaTitle?.trim() || null,
+          metaDescription: doc.metaDescription?.trim() || null,
+          ogImage: doc.ogImage?.trim() || null,
+        },
+        assets,
+      );
       onSaved();
     } catch (e) {
       if (isConflict(e)) {
@@ -1318,7 +1458,7 @@ function LessonEditor({
       : undefined;
 
   return (
-    <article className="space-y-4">
+    <article ref={editorRootRef} className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-base sm:text-lg font-bold text-white">
@@ -1326,11 +1466,34 @@ function LessonEditor({
               ? `Chỉnh sửa bài giảng (${doc.id})`
               : "Tạo bài giảng mới"}
           </h3>
-          {doc.version !== undefined && (
-            <span className="text-[11px] text-slate-400 font-mono">
-              Phiên bản hiện tại: v{doc.version}
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+            {doc.version !== undefined && (
+              <span className="font-mono">Phiên bản gốc: v{doc.version}</span>
+            )}
+            <span>
+              · Phím tắt: <kbd className="px-1 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Ctrl+S</kbd> lưu nháp ·{" "}
+              <kbd className="px-1 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Ctrl+M</kbd> gõ MathLive
             </span>
-          )}
+            {revision && (
+              <span
+                className={`px-2 py-0.5 rounded-full font-semibold ${
+                  busy
+                    ? "bg-cyan-500/20 text-cyan-300"
+                    : dirty
+                      ? "bg-amber-500/20 text-amber-300"
+                      : "bg-emerald-500/20 text-emerald-300"
+                }`}
+              >
+                {busy
+                  ? "Đang tự động lưu…"
+                  : dirty
+                    ? "Có thay đổi chưa lưu"
+                    : lastAutosavedAt
+                      ? `Đã tự động lưu lúc ${lastAutosavedAt}`
+                      : "Đã đồng bộ máy chủ"}
+              </span>
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -1453,6 +1616,107 @@ function LessonEditor({
               </select>
             </label>
           </div>
+          {/* SEO Metadata cho bài giảng công khai */}
+          <div className="pt-3 border-t border-slate-800 space-y-2.5 text-xs text-slate-300">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-cyan-300 inline-flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5" />
+                SEO Metadata (Slug URL, Meta Title, Meta Description, OG Image)
+              </span>
+              <button
+                type="button"
+                className="text-[11px] text-emerald-300 hover:underline font-semibold cursor-pointer"
+                onClick={() => field("slug", slugifyVietnamese(doc.title))}
+              >
+                Tự sinh slug từ tên bài giảng
+              </button>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="grid gap-1">
+                <span>Slug thân thiện URL (duy nhất)</span>
+                <input
+                  className={control}
+                  placeholder="khao-sat-su-bien-thien-va-ve-do-thi-ham-so"
+                  value={doc.slug ?? ""}
+                  onChange={(e) => field("slug", e.target.value.toLowerCase())}
+                />
+              </label>
+              <label className="grid gap-1">
+                <span>Meta Title ({(doc.metaTitle ?? "").length}/70 khuyến nghị)</span>
+                <input
+                  className={control}
+                  maxLength={160}
+                  placeholder="Tiêu đề hiển thị trên Google..."
+                  value={doc.metaTitle ?? ""}
+                  onChange={(e) => field("metaTitle", e.target.value)}
+                />
+              </label>
+              <label className="grid gap-1 md:col-span-2">
+                <span>Meta Description ({(doc.metaDescription ?? "").length}/160 khuyến nghị)</span>
+                <textarea
+                  rows={2}
+                  maxLength={320}
+                  className={control}
+                  placeholder="Mô tả ngắn gọn chuẩn SEO (80–160 ký tự)..."
+                  value={doc.metaDescription ?? ""}
+                  onChange={(e) => field("metaDescription", e.target.value)}
+                />
+              </label>
+              <div className="md:col-span-2 flex flex-wrap items-center gap-2">
+                <input
+                  className={`${control} flex-1 min-w-[200px]`}
+                  placeholder="Ảnh đại diện OG Image (/api/media/cms-images/... hoặc https://...)"
+                  value={doc.ogImage ?? ""}
+                  onChange={(e) => field("ogImage", e.target.value)}
+                />
+                <button
+                  type="button"
+                  className={`${button} inline-flex items-center gap-1.5`}
+                  onClick={() => setOgPickerOpen(true)}
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Chọn OG Image từ Kho Media</span>
+                </button>
+                {resolveQuestionImageUrl(doc.ogImage) && (
+                  <img
+                    src={resolveQuestionImageUrl(doc.ogImage)!}
+                    alt="Xem trước OG Image"
+                    className="h-9 w-16 rounded border border-slate-700 object-cover bg-slate-900"
+                  />
+                )}
+              </div>
+            </div>
+            {(() => {
+              const seo = evaluateSeoMetadata({
+                slug: doc.slug,
+                metaTitle: doc.metaTitle,
+                metaDescription: doc.metaDescription,
+                fallbackTitle: doc.title,
+              });
+              return (
+                <div className="space-y-1.5">
+                  <div className="rounded-lg bg-[#070b18] border border-slate-800 p-2.5 text-[11px] space-y-0.5">
+                    <div className="text-emerald-400 font-mono truncate">
+                      https://scholyx.edu.vn/bai-giang/{doc.slug?.trim() || doc.id}
+                    </div>
+                    <div className="text-sky-300 font-semibold truncate">
+                      {doc.metaTitle?.trim() || doc.title || "Tiêu đề bài giảng"}
+                    </div>
+                    <div className="text-slate-400 line-clamp-2">
+                      {doc.metaDescription?.trim() || doc.description?.trim() || "Mô tả bài giảng sẽ hiển thị tại đây trên công cụ tìm kiếm."}
+                    </div>
+                  </div>
+                  {seo.errors.map((err, i) => (
+                    <div key={`se-${i}`} className="text-[11px] text-rose-300">{err}</div>
+                  ))}
+                  {seo.warnings.map((w, i) => (
+                    <div key={`sw-${i}`} className="text-[11px] text-amber-300">{w}</div>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+
           {updatedAt && (
             <p className="text-[11px] text-slate-400">
               Cập nhật: {new Date(updatedAt).toLocaleString("vi-VN")}
@@ -1552,12 +1816,16 @@ function LessonEditor({
                     onChange={(e) => field("content", e.target.value)}
                   />
                 </div>
-                <div className="min-w-0 rounded-xl border border-white/10 bg-[#090d20]/70 p-3 max-h-[420px] overflow-y-auto">
-                  <div className="mb-1.5 text-[11px] text-slate-400">
-                    Xem trước trực tiếp (KaTeX)
-                  </div>
-                  <RichLessonContent
+                <div className="min-w-0 rounded-xl border border-white/10 bg-[#090d20]/70 p-3 max-h-[520px] overflow-y-auto">
+                  <LiveStudentLessonPreview
+                    lessonId={doc.id}
+                    title={doc.title}
+                    description={doc.description}
                     content={doc.content}
+                    accessTier={doc.accessTier}
+                    durationMinutes={doc.durationMinutes}
+                    assets={assets}
+                    keyPoints={points}
                     resolveAssetImage={resolveImage}
                   />
                 </div>
@@ -1606,37 +1874,122 @@ function LessonEditor({
           <section className={card}>
             <KeyPointsManagerPanel
               lessonId={initial.id}
-              readOnly={false}
+              readOnly={isScheduledLocked}
               draftItems={points}
               onDraftChange={setPoints}
             />
-            <p role="status" className="text-xs text-slate-300">
-              Nháp v{draftVersion} ·{" "}
-              {busy
-                ? "Đang ghi…"
-                : dirty
-                  ? "Có thay đổi chưa lưu"
-                  : notice || "Không có thay đổi chưa lưu"}
-            </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+              <p role="status">
+                Revision v{draftVersion} ·{" "}
+                <strong className="text-cyan-300">
+                  {LESSON_STATUS_LABELS[revState] ?? revState}
+                </strong>
+                {revState === "scheduled" && revScheduledAt && (
+                  <span className="text-cyan-200">
+                    {" "}· Tự động xuất bản lúc {new Date(revScheduledAt).toLocaleString("vi-VN")}
+                  </span>
+                )}
+                {" · "}
+                {busy
+                  ? "Đang ghi…"
+                  : dirty
+                    ? "Có thay đổi chưa lưu"
+                    : notice || "Đã đồng bộ máy chủ"}
+              </p>
               <button
                 type="button"
-                className={button}
-                disabled={blocked || !dirty}
-                onClick={() => void writeRevision("save")}
+                className={`${button} inline-flex items-center gap-1.5`}
+                onClick={() => void openDiffWithPublished()}
               >
-                Lưu nháp
+                <GitCompare className="w-3.5 h-3.5 text-cyan-400" />
+                <span>So sánh với bản Published</span>
+              </button>
+            </div>
+
+            {scheduleBoxOpen && (
+              <div className="rounded-xl bg-[#0b1120] border border-cyan-500/40 p-3 flex flex-wrap items-end gap-2.5 text-xs">
+                <label className="grid gap-1 flex-1 min-w-[220px]">
+                  <span className="font-semibold text-cyan-300">
+                    Chọn ngày giờ hẹn xuất bản tự động (tương lai)
+                  </span>
+                  <input
+                    type="datetime-local"
+                    className={control}
+                    value={revScheduledAt}
+                    onChange={(e) => setRevScheduledAt(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={busy || !revScheduledAt.trim()}
+                  className={primary}
+                  onClick={() =>
+                    void writeRevision("schedule", {
+                      scheduledPublishAt: new Date(revScheduledAt).toISOString(),
+                    })
+                  }
+                >
+                  Xác nhận hẹn giờ
+                </button>
+                <button
+                  type="button"
+                  className={button}
+                  onClick={() => setScheduleBoxOpen(false)}
+                >
+                  Đóng
+                </button>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {!isScheduledLocked && (
+                <button
+                  type="button"
+                  className={button}
+                  disabled={blocked || !dirty}
+                  onClick={() => void writeRevision("save")}
+                >
+                  Lưu nháp (Ctrl+S)
+                </button>
+              )}
+              {revState === "draft" && (
+                <button
+                  type="button"
+                  className={button}
+                  disabled={blocked}
+                  onClick={() => void writeRevision("submit_review")}
+                >
+                  Gửi duyệt (Chờ duyệt)
+                </button>
+              )}
+              {(revState === "in_review" || revState === "scheduled") && (
+                <button
+                  type="button"
+                  className={button}
+                  onClick={() => void writeRevision("return_draft")}
+                >
+                  {revState === "scheduled" ? "Hủy hẹn giờ / Trả về nháp" : "Trả về nháp"}
+                </button>
+              )}
+              <button
+                type="button"
+                className={`${button} inline-flex items-center gap-1.5`}
+                disabled={blocked}
+                onClick={() => setScheduleBoxOpen((v) => !v)}
+              >
+                <CalendarClock className="w-3.5 h-3.5 text-cyan-300" />
+                <span>Hẹn giờ xuất bản</span>
               </button>
               <button
                 type="button"
                 className={primary}
                 disabled={blocked}
                 onClick={() => {
-                  if (window.confirm("Xuất bản bản nháp cho học sinh?"))
+                  if (window.confirm("Xuất bản bản revision này ngay cho học sinh?"))
                     void writeRevision("publish");
                 }}
               >
-                Xuất bản revision
+                Xuất bản revision ngay
               </button>
               <button
                 type="button"
@@ -1664,42 +2017,115 @@ function LessonEditor({
             </div>
           </section>
         ) : (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={button}
-              disabled={initial.status === "published"}
-              onClick={() => void save("draft")}
-            >
-              Lưu bản nháp
-            </button>
-            {initial.status === "published" && (
-              <p className="text-xs text-amber-200">
-                Dùng “Mở / tạo bản nháp độc lập” để chỉnh riêng. Nút cập nhật
-                legacy thay đổi ngay nội dung học sinh đọc.
-              </p>
+          <div className="space-y-3">
+            {scheduleBoxOpen && (
+              <div className="rounded-xl bg-[#0b1120] border border-cyan-500/40 p-3 flex flex-wrap items-end gap-2.5 text-xs">
+                <label className="grid gap-1 flex-1 min-w-[220px]">
+                  <span className="font-semibold text-cyan-300">
+                    Chọn ngày giờ hẹn xuất bản tự động cho bài giảng
+                  </span>
+                  <input
+                    type="datetime-local"
+                    className={control}
+                    value={revScheduledAt}
+                    onChange={(e) => setRevScheduledAt(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={busy || !revScheduledAt.trim()}
+                  className={primary}
+                  onClick={() =>
+                    void save("scheduled", new Date(revScheduledAt).toISOString())
+                  }
+                >
+                  Xác nhận hẹn giờ
+                </button>
+                <button
+                  type="button"
+                  className={button}
+                  onClick={() => setScheduleBoxOpen(false)}
+                >
+                  Đóng
+                </button>
+              </div>
             )}
-            <button
-              type="button"
-              className={primary}
-              onClick={() => void save("published")}
-            >
-              {doc.status === "published"
-                ? "Cập nhật bản xuất bản"
-                : "Xuất bản bài giảng"}
-            </button>
-            {updatedAt && doc.status !== "archived" && (
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 className={button}
-                onClick={() => void save("archived")}
+                disabled={initial.status === "published"}
+                onClick={() => void save("draft")}
               >
-                Ẩn bài giảng
+                Lưu bản nháp (Ctrl+S)
               </button>
-            )}
+              {initial.status !== "published" && (
+                <button
+                  type="button"
+                  className={button}
+                  onClick={() => void save("in_review")}
+                >
+                  Gửi duyệt (Chờ duyệt)
+                </button>
+              )}
+              {initial.status !== "published" && (
+                <button
+                  type="button"
+                  className={`${button} inline-flex items-center gap-1.5`}
+                  onClick={() => setScheduleBoxOpen((v) => !v)}
+                >
+                  <CalendarClock className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>Hẹn giờ xuất bản</span>
+                </button>
+              )}
+              {initial.status === "published" && (
+                <p className="text-xs text-amber-200">
+                  Dùng “Mở / tạo bản nháp độc lập” để chỉnh riêng. Nút cập nhật
+                  legacy thay đổi ngay nội dung học sinh đọc.
+                </p>
+              )}
+              <button
+                type="button"
+                className={primary}
+                onClick={() => void save("published")}
+              >
+                {doc.status === "published"
+                  ? "Cập nhật bản xuất bản"
+                  : "Xuất bản bài giảng"}
+              </button>
+              {updatedAt && doc.status !== "archived" && (
+                <button
+                  type="button"
+                  className={button}
+                  onClick={() => void save("archived")}
+                >
+                  Ẩn bài giảng
+                </button>
+              )}
+            </div>
           </div>
         )}
       </fieldset>
+
+      <CmsMediaPickerModal
+        open={ogPickerOpen}
+        title="Chọn ảnh đại diện SEO (OG Image) cho bài giảng"
+        selectedUrl={doc.ogImage ?? ""}
+        onClose={() => setOgPickerOpen(false)}
+        onSelect={(sel) => {
+          field("ogImage", sel.url);
+          setOgPickerOpen(false);
+        }}
+      />
+
+      <LessonRevisionDiffModal
+        open={diffModalOpen}
+        loading={diffLoading}
+        error={diffError}
+        left={diffPair.left}
+        right={diffPair.right}
+        onClose={() => setDiffModalOpen(false)}
+      />
 
       {error && (
         <div
@@ -1877,10 +2303,11 @@ function TopicAssets({
 export const LessonCmsPanel: React.FC = () => {
   const { currentUser, notifyCmsContentChanged, screenParams } = useApp();
   const isQtndWorkspace = currentUser.role === "qtnd";
-  const [view, setView] = useState<"lessons" | "assets" | "topics" | "curriculum">(() =>
+  const [view, setView] = useState<"lessons" | "assets" | "topics" | "curriculum" | "audit">(() =>
     screenParams?.view === "assets" ||
     screenParams?.view === "topics" ||
-    screenParams?.view === "curriculum"
+    screenParams?.view === "curriculum" ||
+    screenParams?.view === "audit"
       ? screenParams.view
       : "lessons",
   );
@@ -2013,7 +2440,7 @@ export const LessonCmsPanel: React.FC = () => {
           revision: openDraft,
         });
         setNotice(
-          "Bài giảng đang có bản nháp revision chưa xuất bản — hệ thống đã tự động mở bản nháp để tránh xung đột phiên bản.",
+          `Bài giảng đang có bản revision chưa xuất bản (${LESSON_STATUS_LABELS[openDraft.state] ?? openDraft.state}) — hệ thống đã tự động mở bản này để tránh xung đột phiên bản.`,
         );
       } else {
         setEditor({
@@ -2077,6 +2504,29 @@ export const LessonCmsPanel: React.FC = () => {
   }
 
   const [historic, setHistoric] = useState<LessonDraft>();
+  const [historyDiffOpen, setHistoryDiffOpen] = useState(false);
+  const [historyDiffLoading, setHistoryDiffLoading] = useState(false);
+  const [historyDiffError, setHistoryDiffError] = useState("");
+  const [historyDiffPair, setHistoryDiffPair] = useState<{
+    left: RevisionCompareSnapshot | null;
+    right: RevisionCompareSnapshot | null;
+  }>({ left: null, right: null });
+  const [compareLeftRevId, setCompareLeftRevId] = useState("");
+  const [compareRightRevId, setCompareRightRevId] = useState("published");
+
+  async function openHistoryDiff(lessonId: string, leftRef: string, rightRef: string) {
+    setHistoryDiffOpen(true);
+    setHistoryDiffLoading(true);
+    setHistoryDiffError("");
+    try {
+      const res = await compareLessonRevisions(lessonId, leftRef, rightRef);
+      setHistoryDiffPair({ left: res.left, right: res.right });
+    } catch (e) {
+      setHistoryDiffError(formatApiError(e, "Không tải được so sánh phiên bản."));
+    } finally {
+      setHistoryDiffLoading(false);
+    }
+  }
   async function showHistoric(lessonId: string, revisionId: string) {
     try {
       setHistoric(
@@ -2135,7 +2585,8 @@ export const LessonCmsPanel: React.FC = () => {
       screenParams?.view === "lessons" ||
       screenParams?.view === "assets" ||
       screenParams?.view === "topics" ||
-      screenParams?.view === "curriculum"
+      screenParams?.view === "curriculum" ||
+      screenParams?.view === "audit"
     ) {
       setView(screenParams.view);
       if (screenParams.view !== "lessons") {
@@ -2178,6 +2629,7 @@ export const LessonCmsPanel: React.FC = () => {
                 ["curriculum", "Cây chương trình"],
                 ["assets", "Kho tài nguyên"],
                 ["topics", "Tài nguyên chủ đề"],
+                ["audit", "Nhật ký CMS"],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -2223,6 +2675,8 @@ export const LessonCmsPanel: React.FC = () => {
           }}
         />
       )}
+
+      {view === "audit" && <CmsAuditLogPanel />}
 
       {view === "assets" && (
         <div className="space-y-4">
@@ -2280,9 +2734,53 @@ export const LessonCmsPanel: React.FC = () => {
                 </div>
 
                 {history.length > 0 && (
-                  <div className="pt-3 border-t border-slate-800 space-y-2">
-                    <div className="text-xs font-semibold text-slate-400">
-                      Lịch sử các phiên bản của bài giảng ({history.length})
+                  <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-semibold text-slate-400">
+                        Lịch sử các phiên bản của bài giảng ({history.length})
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <select
+                          className={`${control} !py-1 !text-xs`}
+                          value={compareLeftRevId || history[0]?.id || ""}
+                          onChange={(e) => setCompareLeftRevId(e.target.value)}
+                          aria-label="Chọn phiên bản cũ (trái)"
+                        >
+                          {history.map((h) => (
+                            <option key={h.id} value={h.id}>
+                              {h.published_version ? `v${h.published_version}` : h.state} · {h.id.slice(0, 6)}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="text-slate-500">vs</span>
+                        <select
+                          className={`${control} !py-1 !text-xs`}
+                          value={compareRightRevId}
+                          onChange={(e) => setCompareRightRevId(e.target.value)}
+                          aria-label="Chọn phiên bản mới (phải)"
+                        >
+                          <option value="published">Bản hiện hành (v{editor.initial.version})</option>
+                          {history.map((h) => (
+                            <option key={h.id} value={h.id}>
+                              {h.published_version ? `v${h.published_version}` : h.state} · {h.id.slice(0, 6)}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className={`${button} !py-1 !text-xs inline-flex items-center gap-1`}
+                          onClick={() =>
+                            void openHistoryDiff(
+                              editor.initial.id,
+                              compareLeftRevId || history[0].id,
+                              compareRightRevId,
+                            )
+                          }
+                        >
+                          <GitCompare className="w-3.5 h-3.5 text-cyan-400" />
+                          <span>So sánh 2 bản</span>
+                        </button>
+                      </div>
                     </div>
                     <div className="divide-y divide-slate-800 rounded-lg border border-slate-800 overflow-hidden">
                       {history.map((item) => (
@@ -2305,7 +2803,18 @@ export const LessonCmsPanel: React.FC = () => {
                                 : ""}
                             </span>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              className={`${button} inline-flex items-center gap-1`}
+                              disabled={opening}
+                              onClick={() =>
+                                void openHistoryDiff(editor.initial.id, item.id, "published")
+                              }
+                            >
+                              <GitCompare className="w-3.5 h-3.5 text-cyan-400" />
+                              <span>So sánh bản hiện hành</span>
+                            </button>
                             <button
                               type="button"
                               className={button}
@@ -2330,6 +2839,14 @@ export const LessonCmsPanel: React.FC = () => {
                     </div>
                   </div>
                 )}
+                <LessonRevisionDiffModal
+                  open={historyDiffOpen}
+                  loading={historyDiffLoading}
+                  error={historyDiffError}
+                  left={historyDiffPair.left}
+                  right={historyDiffPair.right}
+                  onClose={() => setHistoryDiffOpen(false)}
+                />
                 {historic?.document.id === editor.initial.id && (
                   <section aria-label="Revision chỉ đọc" className={card}>
                     <div className="flex items-center justify-between gap-2">

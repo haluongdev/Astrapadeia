@@ -161,7 +161,7 @@ export interface QtndMatrixCriterion {
   phan_thi?: string;
 }
 
-export type QtndExamStatus = 'draft' | 'published' | 'archived';
+export type QtndExamStatus = 'draft' | 'in_review' | 'scheduled' | 'published' | 'archived';
 
 export interface QtndMatrixRow {
   ma_khuon: string;
@@ -205,6 +205,11 @@ export interface QtndExamRow {
   xao_tron_cau: boolean;
   xao_tron_phuong_an: boolean;
   hien_dap_an: 'sau_khi_nop' | 'sau_khi_dong' | 'khong_hien';
+  scheduled_publish_at?: string | null;
+  slug?: string | null;
+  meta_title?: string | null;
+  meta_description?: string | null;
+  og_image?: string | null;
   phien_ban: number;
   ma_khuon: string | null;
   ten_khuon: string | null;
@@ -524,11 +529,17 @@ export const qtndApi = {
       shuffleQuestions?: boolean;
       shuffleOptions?: boolean;
       showAnswersPolicy?: 'sau_khi_nop' | 'sau_khi_dong' | 'khong_hien';
+      slug?: string | null;
+      metaTitle?: string | null;
+      metaDescription?: string | null;
+      ogImage?: string | null;
       expectedVersion: number;
     },
   ) => qtnd.patch<QtndExamDetailResponse>(`/exams/${encodeURIComponent(id)}`, body),
-  updateExamStatus: (id: string, body: { status: QtndExamStatus; expectedVersion: number }) =>
-    qtnd.patch<QtndExamDetailResponse>(`/exams/${encodeURIComponent(id)}/status`, body),
+  updateExamStatus: (
+    id: string,
+    body: { status: QtndExamStatus; scheduledPublishAt?: string | null; expectedVersion: number },
+  ) => qtnd.patch<QtndExamDetailResponse>(`/exams/${encodeURIComponent(id)}/status`, body),
   getExamReplacementCandidates: (
     id: string,
     params?: { questionId?: string; part?: 'phan_I' | 'phan_II' | 'phan_III'; q?: string; limit?: number },

@@ -28,9 +28,24 @@ final class LessonRevisionApiController
     }
 
     public function history(Request $req): JsonResponse { return $this->handle($req, 'history'); }
+    public function compare(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->run(
+            'compare',
+            ScholyxRequestInput::route($req, 'id', ''),
+            ScholyxRequestInput::actorId($req),
+            [
+                'left' => (string) $req->query('left', 'published'),
+                'right' => (string) $req->query('right', 'draft'),
+            ]
+        ));
+    }
     public function create(Request $req): JsonResponse { return $this->handle($req, 'create'); }
     public function restore(Request $req): JsonResponse { return $this->handle($req, 'restore'); }
     public function save(Request $req): JsonResponse { return $this->handle($req, 'save'); }
+    public function submitReview(Request $req): JsonResponse { return $this->handle($req, 'submit_review'); }
+    public function returnDraft(Request $req): JsonResponse { return $this->handle($req, 'return_draft'); }
+    public function schedule(Request $req): JsonResponse { return $this->handle($req, 'schedule'); }
     public function publish(Request $req): JsonResponse { return $this->handle($req, 'publish'); }
     public function cancel(Request $req): JsonResponse { return $this->handle($req, 'cancel'); }
 }

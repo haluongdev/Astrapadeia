@@ -374,12 +374,26 @@ final class CmsAssetApiController
                 $usageSources[] = 'kiến thức trọng tâm bài giảng';
             }
             if (
+                DB::connection('pgsql')->table('bai_giang')
+                    ->where('og_image', $cmsImageUrl)
+                    ->exists()
+            ) {
+                $usageSources[] = 'ảnh đại diện SEO (og_image) bài giảng';
+            }
+            if (
+                DB::connection('pgsql')->table('de_thi')
+                    ->where('og_image', $cmsImageUrl)
+                    ->exists()
+            ) {
+                $usageSources[] = 'ảnh đại diện SEO (og_image) đề thi';
+            }
+            if (
                 DB::connection('pgsql')->table('cms_lesson_revisions')
-                    ->where('state', 'draft')
+                    ->whereIn('state', \Scholyx\Modules\Cms\Services\LessonRevisionService::WORKING_STATES)
                     ->whereRaw('snapshot::text LIKE ?', ['%' . $assetId . '%'])
                     ->exists()
             ) {
-                $usageSources[] = 'bản nháp revision bài giảng';
+                $usageSources[] = 'bản nháp/chờ duyệt/hẹn giờ revision bài giảng';
             }
             if ($usageSources !== []) {
                 throw new AppError(
@@ -448,11 +462,11 @@ final class CmsAssetApiController
                 $hasOpenDraft = DB::connection('pgsql')
                     ->table('cms_lesson_revisions')
                     ->where('lesson_id', $parentId)
-                    ->where('state', 'draft')
+                    ->whereIn('state', \Scholyx\Modules\Cms\Services\LessonRevisionService::WORKING_STATES)
                     ->exists();
                 if ($hasOpenDraft) {
                     throw new AppError(
-                        'Bài giảng đang có bản nháp revision đang mở. Vui lòng cập nhật tài nguyên bên trong bản nháp.',
+                        'Bài giảng đang có bản revision đang mở (nháp/chờ duyệt/hẹn giờ). Vui lòng cập nhật tài nguyên bên trong revision.',
                         409,
                         'LESSON_HAS_OPEN_REVISION'
                     );

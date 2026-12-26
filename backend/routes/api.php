@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\AuthApiController;
 use App\Http\Controllers\Api\AuthOtpMailController;
 use App\Http\Controllers\Api\BillingApiController;
 use App\Http\Controllers\Api\CmsApiController;
+use App\Http\Controllers\Api\CmsAuditApiController;
 use App\Http\Controllers\Api\CmsCurriculumTreeApiController;
 use App\Http\Controllers\Api\LessonRevisionApiController;
 use App\Http\Controllers\Api\CmsAssetApiController;
@@ -179,6 +180,8 @@ Route::prefix('cms')->middleware('auth:scholyx')->group(static function (): void
     });
     Route::get('/assets', [CmsAssetApiController::class, 'index'])
         ->middleware('scholyx.permission:cms.lessons,cms.questions');
+    Route::get('/audit', [CmsAuditApiController::class, 'index'])
+        ->middleware('scholyx.permission:cms.lessons,cms.questions,cms.rag,cms.grading');
     Route::middleware('scholyx.permission:cms.lessons')->group(static function (): void {
         Route::prefix('curriculum')->group(static function (): void {
             Route::get('/tree', [CmsCurriculumTreeApiController::class, 'tree']);
@@ -200,6 +203,10 @@ Route::prefix('cms')->middleware('auth:scholyx')->group(static function (): void
             Route::post('/draft', [LessonRevisionApiController::class, 'create']);
             Route::put('/draft', [LessonRevisionApiController::class, 'save']);
             Route::delete('/draft', [LessonRevisionApiController::class, 'cancel']);
+            Route::post('/submit-review', [LessonRevisionApiController::class, 'submitReview']);
+            Route::post('/return-draft', [LessonRevisionApiController::class, 'returnDraft']);
+            Route::post('/schedule', [LessonRevisionApiController::class, 'schedule']);
+            Route::get('/compare', [LessonRevisionApiController::class, 'compare']);
             Route::get('/history', [LessonRevisionApiController::class, 'history']);
             Route::get('/history/{revisionId}', [LessonRevisionApiController::class, 'show'])->whereUuid('revisionId');
             Route::post('/restore', [LessonRevisionApiController::class, 'restore']);

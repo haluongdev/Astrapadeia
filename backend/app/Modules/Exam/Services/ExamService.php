@@ -133,20 +133,21 @@ final class ExamService
         if ($exam === null || ($exam['trang_thai'] ?? '') !== 'published') {
             throw new NotFoundException('Không tìm thấy đề thi');
         }
-        $sections = $repo->listSections($examId);
+        $canonicalExamId = (string)$exam['ma_de'];
+        $sections = $repo->listSections($canonicalExamId);
 
         $studentStatus = null;
         if ($accountId !== null && $accountId !== '') {
             $practiceRepo = new PracticeRepository($pdo);
             $quota = $practiceRepo->getAccountPracticeQuota($accountId);
-            $completedAttempts = $repo->countCompletedAttempts($accountId, $examId);
+            $completedAttempts = $repo->countCompletedAttempts($accountId, $canonicalExamId);
 
             $openStmt = $pdo->prepare(
                 "SELECT ma_bai_lam FROM bai_lam WHERE ma_tai_khoan = :acc_id AND ma_de = :exam_id AND trang_thai = 'dang_lam' LIMIT 1"
             );
             $openStmt->execute([
                 ':acc_id' => $accountId,
-                ':exam_id' => $examId,
+                ':exam_id' => $canonicalExamId,
             ]);
             $openRow = $openStmt->fetch(PDO::FETCH_ASSOC);
 
@@ -252,6 +253,7 @@ final class ExamService
             if ($exam === null || ($exam['trang_thai'] ?? '') !== 'published') {
                 throw new NotFoundException('Không tìm thấy đề thi hoặc đề chưa được xuất bản');
             }
+            $examId = (string)$exam['ma_de'];
 
             $clockStmt = $pdo->query('SELECT NOW() AS now');
             $clockRow = $clockStmt ? $clockStmt->fetch(PDO::FETCH_ASSOC) : [];

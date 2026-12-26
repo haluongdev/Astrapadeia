@@ -6,8 +6,11 @@ namespace Scholyx\Modules\Cms\Repositories;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use PDO;
+use Scholyx\Modules\Cms\Services\LessonRevisionService;
 use Scholyx\Modules\Cms\Services\QuestionBankService;
+use Scholyx\Modules\Curriculum\Services\CurriculumService;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
 use Scholyx\Shared\Exceptions\AppError;
@@ -47,6 +50,11 @@ final class CmsRepository
                 'b.thoi_luong_phut',
                 'b.thu_tu',
                 'b.phien_ban',
+                'b.scheduled_publish_at',
+                'b.slug',
+                'b.meta_title',
+                'b.meta_description',
+                'b.og_image',
                 'b.created_by',
                 'b.updated_by',
                 'u.full_name as updated_by_name',
@@ -94,6 +102,13 @@ final class CmsRepository
                     'description' => $row->mo_ta ?? ($legacy['description'] ?? null),
                     'durationMinutes' => $row->thoi_luong_phut,
                     'displayOrder' => $row->thu_tu,
+                    'scheduledPublishAt' => isset($row->scheduled_publish_at) && $row->scheduled_publish_at !== null
+                        ? DatabaseConnection::toIso8601((string) $row->scheduled_publish_at)
+                        : null,
+                    'slug' => $row->slug ?? null,
+                    'metaTitle' => $row->meta_title ?? null,
+                    'metaDescription' => $row->meta_description ?? null,
+                    'ogImage' => $row->og_image ?? null,
                     'createdBy' => $row->created_by,
                     'updatedBy' => $row->updated_by,
                     'updatedByName' => $row->updated_by_name ?: ($row->updated_by_email ?: null),
@@ -157,8 +172,9 @@ final class CmsRepository
     }
 
     /** Retain unknown legacy keys when the compatibility client sends only changed fields. */
-    public function mergeLessonDocument(string $id, string $payloadJson, string $actorId): void
+    public function mergeLessonDocument(string $id, string $payloadJson, ?string $actorId): void
     {
+        $validActor = ($actorId !== null && Str::isUuid($actorId)) ? $actorId : null;
         $stmt = $this->pdo->prepare(
             "INSERT INTO public.cms_documents(kind, content_id, payload, updated_by)
              VALUES ('lessons', :id, CAST(:payload AS jsonb), :actor)
@@ -167,7 +183,7 @@ final class CmsRepository
                updated_by = EXCLUDED.updated_by,
                updated_at = NOW()"
         );
-        $stmt->execute([':id' => $id, ':payload' => $payloadJson, ':actor' => $actorId]);
+        $stmt->execute([':id' => $id, ':payload' => $payloadJson, ':actor' => $validActor]);
     }
 
     public function deleteDocument(string $kind, string $id): int
@@ -177,11 +193,11 @@ final class CmsRepository
             $hasOpenDraft = DB::connection('pgsql')
                 ->table('cms_lesson_revisions')
                 ->where('lesson_id', $id)
-                ->where('state', 'draft')
+                ->whereIn('state', LessonRevisionService::WORKING_STATES)
                 ->exists();
             if ($hasOpenDraft) {
                 throw new AppError(
-                    'Bài giảng đang có bản nháp revision chưa xuất bản hoặc chưa hủy. Vui lòng xử lý bản nháp trước khi ẩn bài giảng.',
+                    'Bài giảng đang có bản revision chưa xuất bản (nháp/chờ duyệt/hẹn giờ). Vui lòng xử lý bản revision trước khi ẩn bài giảng.',
                     409,
                     'LESSON_HAS_OPEN_REVISION'
                 );
@@ -192,6 +208,7 @@ final class CmsRepository
                 ->where('ma_bai_giang', $id)
                 ->update([
                     'trang_thai' => 'archived',
+                    'scheduled_publish_at' => null,
                     'updated_at' => now(),
                     'phien_ban' => DB::raw('phien_ban + 1'),
                 ]);
@@ -261,11 +278,12 @@ final class CmsRepository
         string $kind,
         string $id,
         array $doc,
-        string $actorId,
+        ?string $actorId,
         bool $legacyLesson = false,
         ?int $expectedVersion = null,
         bool $fromRevisionPublish = false
     ): void {
+        $validActor = ($actorId !== null && Str::isUuid($actorId)) ? $actorId : null;
         if ($kind === 'lessons') {
             UnitOfWork::acquireAdvisoryLock($this->pdo, 20261208, UnitOfWork::hashStringToInt($id));
             $existing = DB::connection('pgsql')->table('bai_giang')->where('ma_bai_giang', $id)->lockForUpdate()->first();
@@ -275,11 +293,11 @@ final class CmsRepository
                 $hasOpenDraft = DB::connection('pgsql')
                     ->table('cms_lesson_revisions')
                     ->where('lesson_id', $id)
-                    ->where('state', 'draft')
+                    ->whereIn('state', LessonRevisionService::WORKING_STATES)
                     ->exists();
                 if ($hasOpenDraft) {
                     throw new AppError(
-                        'Bài giảng đang có bản nháp revision đang mở. Vui lòng chỉnh sửa và xuất bản trong bản nháp để tránh xung đột phiên bản.',
+                        'Bài giảng đang có bản revision đang mở (nháp/chờ duyệt/hẹn giờ). Vui lòng chỉnh sửa và xuất bản trong revision để tránh xung đột phiên bản.',
                         409,
                         'LESSON_HAS_OPEN_REVISION'
                     );
@@ -300,29 +318,86 @@ final class CmsRepository
                 ? $this->resolveTopicId(trim($rawTopic))
                 : null;
 
+            $rawSlug = array_key_exists('slug', $doc) ? $doc['slug'] : ($existing->slug ?? null);
+            $normSlug = is_string($rawSlug) && trim($rawSlug) !== '' ? strtolower(trim($rawSlug)) : null;
+            $rawMetaTitle = array_key_exists('metaTitle', $doc)
+                ? $doc['metaTitle']
+                : (array_key_exists('meta_title', $doc) ? $doc['meta_title'] : ($existing->meta_title ?? null));
+            $rawMetaDesc = array_key_exists('metaDescription', $doc)
+                ? $doc['metaDescription']
+                : (array_key_exists('meta_description', $doc) ? $doc['meta_description'] : ($existing->meta_description ?? null));
+            $rawOgImage = array_key_exists('ogImage', $doc)
+                ? $doc['ogImage']
+                : (array_key_exists('og_image', $doc) ? $doc['og_image'] : ($existing->og_image ?? null));
+            $rawScheduled = array_key_exists('scheduledPublishAt', $doc)
+                ? $doc['scheduledPublishAt']
+                : (array_key_exists('scheduled_publish_at', $doc) ? $doc['scheduled_publish_at'] : ($existing->scheduled_publish_at ?? null));
+            $normStatus = (string) ($doc['status'] ?? $existing->trang_thai ?? 'draft');
+            $normScheduled = ($normStatus === 'scheduled' && is_string($rawScheduled) && trim($rawScheduled) !== '')
+                ? trim($rawScheduled)
+                : null;
+
             $input = [
                 'topic' => $topicId,
                 'title' => trim((string) ($doc['title'] ?? $doc['tieu_de'] ?? $existing->tieu_de ?? $id)),
                 'content' => (string) ($doc['content'] ?? $doc['noi_dung'] ?? $existing->noi_dung ?? ''),
-                'status' => (string) ($doc['status'] ?? $existing->trang_thai ?? 'draft'),
+                'status' => $normStatus,
                 'tier' => (string) ($doc['accessTier'] ?? $existing->muc_truy_cap ?? 'free'),
                 'description' => array_key_exists('description', $doc) ? $doc['description'] : ($existing->mo_ta ?? null),
                 'duration' => array_key_exists('durationMinutes', $doc) ? $doc['durationMinutes'] : ($existing->thoi_luong_phut ?? null),
                 'ordering' => $doc['displayOrder'] ?? $existing->thu_tu ?? 0,
+                'scheduledPublishAt' => $normScheduled,
+                'slug' => $normSlug,
+                'metaTitle' => is_string($rawMetaTitle) && trim($rawMetaTitle) !== '' ? trim($rawMetaTitle) : null,
+                'metaDescription' => is_string($rawMetaDesc) && trim($rawMetaDesc) !== '' ? trim($rawMetaDesc) : null,
+                'ogImage' => is_string($rawOgImage) && trim($rawOgImage) !== '' ? trim($rawOgImage) : null,
             ];
 
             $validator = Validator::make($input, [
                 'topic' => 'required|string|max:120',
                 'title' => 'required|string|max:250',
                 'content' => 'string',
-                'status' => 'required|in:draft,published,archived',
+                'status' => 'required|in:draft,in_review,scheduled,published,archived',
                 'tier' => 'required|in:public,free,vip',
                 'description' => 'nullable|string|max:4000',
                 'duration' => 'nullable|integer|min:0|max:100000',
                 'ordering' => 'integer|min:0|max:1000000',
+                'scheduledPublishAt' => 'nullable|date',
+                'slug' => ['nullable', 'string', 'max:160', 'regex:/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/'],
+                'metaTitle' => 'nullable|string|max:160',
+                'metaDescription' => 'nullable|string|max:320',
+                'ogImage' => [
+                    'nullable', 'string', 'max:2048',
+                    static function (string $attribute, mixed $value, \Closure $fail): void {
+                        if (is_string($value) && trim($value) !== '' && !CurriculumService::isAllowedKeyPointImageUrl($value)) {
+                            $fail('Ảnh đại diện SEO (ogImage) không hợp lệ.');
+                        }
+                    },
+                ],
             ]);
             if ($validator->fails()) {
                 throw new BadRequestException('Thông tin bài giảng không hợp lệ', 'VALIDATION_ERROR', $validator->errors()->toArray());
+            }
+
+            if ($input['status'] === 'scheduled') {
+                if ($input['scheduledPublishAt'] === null) {
+                    throw new BadRequestException('Vui lòng chọn thời điểm hẹn giờ xuất bản cho bài giảng.', 'INVALID_SCHEDULE_TIME');
+                }
+                $schedTs = strtotime((string) $input['scheduledPublishAt']);
+                if ($schedTs === false || $schedTs <= time()) {
+                    throw new BadRequestException('Thời điểm hẹn giờ xuất bản phải nằm trong tương lai.', 'INVALID_SCHEDULE_TIME');
+                }
+                $input['scheduledPublishAt'] = date('c', $schedTs);
+            }
+
+            if ($input['slug'] !== null) {
+                $slugConflict = DB::connection('pgsql')->table('bai_giang')
+                    ->whereRaw('lower(slug) = ?', [$input['slug']])
+                    ->where('ma_bai_giang', '<>', $id)
+                    ->exists();
+                if ($slugConflict) {
+                    throw new AppError("Slug '{$input['slug']}' đã tồn tại ở bài giảng khác.", 409, 'SLUG_EXISTS');
+                }
             }
 
             $topic = DB::connection('pgsql')->table('chu_de')->where('ma_chu_de', $input['topic'])->sharedLock()->first();
@@ -330,16 +405,16 @@ final class CmsRepository
                 throw new BadRequestException('Chủ đề không tồn tại hoặc không thuộc môn đã chọn');
             }
 
-            // Lesson assets are managed exclusively via `cms_assets` + `bai_giang_tai_nguyen`.
-            // `bai_giang` persists only lesson metadata and content.
             $stmt = $this->pdo->prepare(
                 'INSERT INTO bai_giang (
                    ma_bai_giang, ma_chu_de, tieu_de, noi_dung, trang_thai, muc_truy_cap,
-                   mo_ta, thoi_luong_phut, thu_tu, created_by, updated_by
+                   mo_ta, thoi_luong_phut, thu_tu, scheduled_publish_at, slug, meta_title, meta_description, og_image,
+                   created_by, updated_by
                  )
                  VALUES (
                    :id, :topic, :title, :content, :status, :tier,
-                   :description, :duration, :ordering, :creator, :updater
+                   :description, :duration, :ordering, :scheduled_at, :slug, :meta_title, :meta_description, :og_image,
+                   :creator, :updater
                  )
                  ON CONFLICT (ma_bai_giang) DO UPDATE SET
                    ma_chu_de = EXCLUDED.ma_chu_de,
@@ -350,6 +425,11 @@ final class CmsRepository
                    mo_ta = EXCLUDED.mo_ta,
                    thoi_luong_phut = EXCLUDED.thoi_luong_phut,
                    thu_tu = EXCLUDED.thu_tu,
+                   scheduled_publish_at = EXCLUDED.scheduled_publish_at,
+                   slug = EXCLUDED.slug,
+                   meta_title = EXCLUDED.meta_title,
+                   meta_description = EXCLUDED.meta_description,
+                   og_image = EXCLUDED.og_image,
                    updated_by = EXCLUDED.updated_by,
                    updated_at = NOW(),
                    phien_ban = bai_giang.phien_ban + 1'
@@ -364,8 +444,13 @@ final class CmsRepository
                 ':description' => $input['description'],
                 ':duration' => $input['duration'],
                 ':ordering' => $input['ordering'],
-                ':creator' => $actorId,
-                ':updater' => $actorId,
+                ':scheduled_at' => $input['scheduledPublishAt'],
+                ':slug' => $input['slug'],
+                ':meta_title' => $input['metaTitle'],
+                ':meta_description' => $input['metaDescription'],
+                ':og_image' => $input['ogImage'],
+                ':creator' => $validActor,
+                ':updater' => $validActor,
             ]);
             return;
         }

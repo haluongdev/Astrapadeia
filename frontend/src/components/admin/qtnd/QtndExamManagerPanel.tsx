@@ -5,10 +5,14 @@ import {
   ArrowDown,
   ArrowLeftRight,
   ArrowUp,
+  CalendarClock,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Eye,
   FileText,
+  Globe,
+  Image as ImageIcon,
   Loader2,
   Lock,
   Pencil,
@@ -33,6 +37,9 @@ import {
   type QtndExamStatus,
 } from '../../../services/qtndApi';
 import { RichLessonContent } from '../../common/RichLessonContent';
+import { CmsMediaPickerModal } from '../../common/CmsMediaPickerModal';
+import { evaluateSeoMetadata, slugifyVietnamese } from '../../../utils/seoSlugUtils';
+import { resolveQuestionImageUrl } from '../../../utils/questionMedia';
 import {
   btnPrimary,
   btnSecondary,
@@ -117,6 +124,13 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
   const [editShuffleQuestions, setEditShuffleQuestions] = useState<boolean>(false);
   const [editShuffleOptions, setEditShuffleOptions] = useState<boolean>(false);
   const [editShowAnswers, setEditShowAnswers] = useState<'sau_khi_nop' | 'sau_khi_dong' | 'khong_hien'>('sau_khi_nop');
+  const [editSlug, setEditSlug] = useState('');
+  const [editMetaTitle, setEditMetaTitle] = useState('');
+  const [editMetaDescription, setEditMetaDescription] = useState('');
+  const [editOgImage, setEditOgImage] = useState('');
+  const [ogPickerOpen, setOgPickerOpen] = useState(false);
+  const [schedulePickerOpen, setSchedulePickerOpen] = useState(false);
+  const [scheduleAtInput, setScheduleAtInput] = useState('');
 
   // Exam Composer Modal State (Swap or Add question on draft exam)
   const [composerMode, setComposerMode] = useState<
@@ -179,6 +193,12 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
       setEditShuffleQuestions(Boolean(detail.item.xao_tron_cau));
       setEditShuffleOptions(Boolean(detail.item.xao_tron_phuong_an));
       setEditShowAnswers(detail.item.hien_dap_an ?? 'sau_khi_nop');
+      setEditSlug(detail.item.slug ?? '');
+      setEditMetaTitle(detail.item.meta_title ?? '');
+      setEditMetaDescription(detail.item.meta_description ?? '');
+      setEditOgImage(detail.item.og_image ?? '');
+      setScheduleAtInput(toDatetimeLocalValue(detail.item.scheduled_publish_at || detail.item.mo_luc));
+      setSchedulePickerOpen(false);
     } catch (err) {
       setError(formatApiError(err, 'Không tải được chi tiết đề thi.'));
     } finally {
@@ -222,6 +242,10 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
         shuffleQuestions: editShuffleQuestions,
         shuffleOptions: editShuffleOptions,
         showAnswersPolicy: editShowAnswers,
+        slug: editSlug.trim() || null,
+        metaTitle: editMetaTitle.trim() || null,
+        metaDescription: editMetaDescription.trim() || null,
+        ogImage: editOgImage.trim() || null,
         expectedVersion: selectedDetail.item.phien_ban,
       });
       setSelectedDetail(updated);
@@ -371,17 +395,23 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
     await commitQuestionList(rebuilt, 'Đã cập nhật thứ tự câu hỏi trong đề nháp.');
   };
 
-  const handleStatusChange = async (exam: QtndExamRow, nextStatus: QtndExamStatus) => {
+  const handleStatusChange = async (
+    exam: QtndExamRow,
+    nextStatus: QtndExamStatus,
+    scheduledPublishAt?: string | null,
+  ) => {
     setActionBusy(true);
     setActionError('');
     try {
       const updated = await qtndApi.updateExamStatus(exam.ma_de, {
         status: nextStatus,
+        scheduledPublishAt: nextStatus === 'scheduled' ? (scheduledPublishAt ?? null) : null,
         expectedVersion: exam.phien_ban,
       });
       if (selectedDetail?.item.ma_de === exam.ma_de) {
         setSelectedDetail(updated);
       }
+      setSchedulePickerOpen(false);
       setLocalRev((v) => v + 1);
       const label = STATUS_META[nextStatus]?.label ?? nextStatus;
       onNotify?.(`Đã chuyển đề thi "${updated.item.tieu_de}" sang trạng thái ${label}.`);
@@ -461,6 +491,8 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
         >
           <option value="">Tất cả trạng thái</option>
           <option value="draft">Bản nháp</option>
+          <option value="in_review">Chờ duyệt</option>
+          <option value="scheduled">Hẹn giờ xuất bản</option>
           <option value="published">Đã xuất bản</option>
           <option value="archived">Lưu trữ</option>
         </select>
@@ -647,6 +679,30 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
                 <Pencil className="w-3.5 h-3.5" />
                 <span>{editingMeta ? 'Đóng sửa' : 'Sửa thông tin'}</span>
               </button>
+              {selectedDetail.item.trang_thai === 'draft' && (
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => void handleStatusChange(selectedDetail.item, 'in_review')}
+                  className={`${btnSecondary} inline-flex items-center gap-1`}
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5 text-violet-300" />
+                  <span>Gửi duyệt</span>
+                </button>
+              )}
+              {(selectedDetail.item.trang_thai === 'draft' ||
+                selectedDetail.item.trang_thai === 'in_review' ||
+                selectedDetail.item.trang_thai === 'scheduled') && (
+                <button
+                  type="button"
+                  disabled={actionBusy || !selectedDetail.validation.canPublish}
+                  onClick={() => setSchedulePickerOpen((v) => !v)}
+                  className={`${btnSecondary} inline-flex items-center gap-1`}
+                >
+                  <CalendarClock className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>Hẹn giờ</span>
+                </button>
+              )}
               {selectedDetail.item.trang_thai !== 'published' && (
                 <button
                   type="button"
@@ -696,6 +752,48 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
               </button>
             </div>
           </div>
+
+          {selectedDetail.item.trang_thai === 'scheduled' && selectedDetail.item.scheduled_publish_at && (
+            <div className="rounded-lg bg-cyan-500/15 border border-cyan-500/40 p-2.5 text-xs text-cyan-200 flex items-center gap-2">
+              <CalendarClock className="w-4 h-4 text-cyan-300 shrink-0" />
+              <span>
+                Đề thi đang <strong>Hẹn giờ tự động xuất bản</strong> lúc{' '}
+                <strong>{new Date(selectedDetail.item.scheduled_publish_at).toLocaleString('vi-VN')}</strong>.
+              </span>
+            </div>
+          )}
+
+          {schedulePickerOpen && (
+            <div className="rounded-xl bg-[#0b1120] border border-cyan-500/40 p-3.5 flex flex-wrap items-end gap-3 text-xs">
+              <label className="grid gap-1 flex-1 min-w-[220px]">
+                <span className="font-semibold text-cyan-300">Thời điểm hẹn giờ tự động xuất bản (tương lai)</span>
+                <input
+                  type="datetime-local"
+                  className={inputCls}
+                  value={scheduleAtInput}
+                  onChange={(e) => setScheduleAtInput(e.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={actionBusy || !scheduleAtInput.trim()}
+                onClick={() => {
+                  const iso = new Date(scheduleAtInput).toISOString();
+                  void handleStatusChange(selectedDetail.item, 'scheduled', iso);
+                }}
+                className={btnPrimary}
+              >
+                Xác nhận hẹn giờ
+              </button>
+              <button
+                type="button"
+                onClick={() => setSchedulePickerOpen(false)}
+                className={btnSecondary}
+              >
+                Đóng
+              </button>
+            </div>
+          )}
 
           {actionError && (
             <div
@@ -908,6 +1006,102 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
                   <span>Xáo trộn phương án A/B/C/D (`xao_tron_phuong_an`)</span>
                 </label>
               </div>
+              {/* SEO Metadata cho đề thi công khai */}
+              <div className="sm:col-span-2 lg:col-span-3 pt-3 border-t border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs font-bold text-cyan-300">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5" />
+                    SEO Metadata (Slug URL, Meta Title, Meta Description, OG Image)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEditSlug(slugifyVietnamese(editTitle))}
+                    className="text-[11px] text-emerald-300 hover:underline cursor-pointer"
+                  >
+                    Tự sinh slug từ tiêu đề
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="grid gap-1">
+                    <span className="text-xs font-semibold text-slate-300">SEO Slug (duy nhất)</span>
+                    <input
+                      type="text"
+                      placeholder="de-thi-thu-toan-thpt-2026"
+                      className={inputCls}
+                      value={editSlug}
+                      onChange={(e) => setEditSlug(e.target.value.toLowerCase())}
+                    />
+                  </label>
+                  <label className="grid gap-1">
+                    <span className="text-xs font-semibold text-slate-300">
+                      Meta Title ({editMetaTitle.length}/70 khuyến nghị)
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      className={inputCls}
+                      value={editMetaTitle}
+                      onChange={(e) => setEditMetaTitle(e.target.value)}
+                    />
+                  </label>
+                  <label className="grid gap-1 sm:col-span-2">
+                    <span className="text-xs font-semibold text-slate-300">
+                      Meta Description ({editMetaDescription.length}/160 khuyến nghị)
+                    </span>
+                    <textarea
+                      rows={2}
+                      maxLength={320}
+                      className={inputCls}
+                      value={editMetaDescription}
+                      onChange={(e) => setEditMetaDescription(e.target.value)}
+                    />
+                  </label>
+                  <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      placeholder="OG Image (/api/media/cms-images/... hoặc https://...)"
+                      className={`${inputCls} flex-1 min-w-[200px]`}
+                      value={editOgImage}
+                      onChange={(e) => setEditOgImage(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setOgPickerOpen(true)}
+                      className={`${btnSecondary} inline-flex items-center gap-1`}
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Chọn OG Image từ Kho Media</span>
+                    </button>
+                    {resolveQuestionImageUrl(editOgImage) && (
+                      <img
+                        src={resolveQuestionImageUrl(editOgImage)!}
+                        alt="OG preview"
+                        className="h-9 w-16 rounded border border-slate-700 object-cover bg-slate-900"
+                      />
+                    )}
+                  </div>
+                </div>
+                {(() => {
+                  const seo = evaluateSeoMetadata({
+                    slug: editSlug,
+                    metaTitle: editMetaTitle,
+                    metaDescription: editMetaDescription,
+                    fallbackTitle: editTitle,
+                  });
+                  if (seo.errors.length === 0 && seo.warnings.length === 0) return null;
+                  return (
+                    <div className="text-[11px] space-y-0.5">
+                      {seo.errors.map((err, i) => (
+                        <div key={`e-${i}`} className="text-rose-300">{err}</div>
+                      ))}
+                      {seo.warnings.map((w, i) => (
+                        <div key={`w-${i}`} className="text-amber-300">{w}</div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+
               <div className="sm:col-span-2 lg:col-span-3 flex items-center gap-2 pt-1">
                 <button
                   type="button"
@@ -1231,6 +1425,16 @@ export const QtndExamManagerPanel: React.FC<QtndExamManagerPanelProps> = ({
           </div>
         </div>
       )}
+      <CmsMediaPickerModal
+        open={ogPickerOpen}
+        title="Chọn ảnh đại diện SEO (OG Image) cho đề thi"
+        selectedUrl={editOgImage}
+        onClose={() => setOgPickerOpen(false)}
+        onSelect={(sel) => {
+          setEditOgImage(sel.url);
+          setOgPickerOpen(false);
+        }}
+      />
     </section>
   );
 };

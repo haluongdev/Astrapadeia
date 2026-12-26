@@ -155,9 +155,11 @@ final class ExamRepository
                COALESCE(v.so_luot_thi, 0)::int AS so_luot_thi
              FROM de_thi d
              LEFT JOIN de_thi_day_du v ON v.ma_de = d.ma_de
-             WHERE d.ma_de = :id"
+             WHERE d.ma_de = :id
+                OR (d.slug IS NOT NULL AND lower(d.slug) = lower(:slug))
+             LIMIT 1"
         );
-        $stmt->execute([':id' => $examId]);
+        $stmt->execute([':id' => $examId, ':slug' => $examId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ? self::normalizeExamRow($row) : null;
     }

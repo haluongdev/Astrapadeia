@@ -90,6 +90,14 @@ export const STATUS_META: Record<string, { label: string; cls: string }> = {
     label: 'Bản nháp',
     cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
   },
+  in_review: {
+    label: 'Chờ duyệt',
+    cls: 'bg-violet-500/15 text-violet-300 border-violet-500/35',
+  },
+  scheduled: {
+    label: 'Hẹn giờ xuất bản',
+    cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35',
+  },
   processing: {
     label: 'Đang lập chỉ mục',
     cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',

@@ -10,7 +10,7 @@ export type AssetType = 'document' | 'image' | 'video';
 export type AssetRole = AssetType | 'cover' | 'attachment';
 export type AssetStatus = 'active' | 'archived';
 export type StorageDisk = 'cms_private' | 'r2' | 's3';
-export type LessonStatus = 'draft' | 'published' | 'archived';
+export type LessonStatus = 'draft' | 'in_review' | 'scheduled' | 'published' | 'archived';
 export type LessonAccessTier = 'public' | 'free' | 'vip';
 
 export const CMS_ACCEPTED_EXTENSIONS = [
@@ -82,6 +82,11 @@ export interface CmsLesson {
   displayOrder: number;
   status: LessonStatus;
   accessTier: LessonAccessTier;
+  scheduledPublishAt?: string | null;
+  slug?: string | null;
+  metaTitle?: string | null;
+  metaDescription?: string | null;
+  ogImage?: string | null;
   createdAt?: string;
   createdBy?: string;
   updatedBy?: string;
