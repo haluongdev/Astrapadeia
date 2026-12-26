@@ -69,3 +69,6 @@ database/TEST_CREDENTIALS_DEV.md
 
 .vercel
 .env*
+
+# Graphify output
+graphify-out/

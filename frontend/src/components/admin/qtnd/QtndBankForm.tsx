@@ -1,13 +1,11 @@
-import React, { useState } from 'react';
-import { AlertTriangle, Code2, Info, ChevronDown, ChevronRight } from 'lucide-react';
+import React from 'react';
+import { AlertTriangle, Info } from 'lucide-react';
 import type { CmsCatalog } from '../../../services/lessonCmsApi';
 import type { AccessTier, BankStatus, QtndBankRow } from '../../../services/qtndApi';
 import {
-  asObject,
   btnPrimary,
   btnSecondary,
   inputCls,
-  pretty,
   TIER_OPTIONS,
   validateBankDraft,
   type BankDraft,
@@ -36,60 +34,11 @@ export const QtndBankForm: React.FC<QtndBankFormProps> = ({
   onSave,
   onClose,
 }) => {
-  const [showRawJson, setShowRawJson] = useState(false);
-  const [rawJsonText, setRawJsonText] = useState('');
-  const [rawJsonError, setRawJsonError] = useState('');
-
   const filteredTopics = (catalog?.topics ?? []).filter(
     (t) => !draft.subjectId || t.ma_mon === draft.subjectId,
   );
   const validationErrors = validateBankDraft(draft);
   const questionCount = Number(selectedRow?.question_count ?? 0);
-
-  const toggleRawJson = () => {
-    if (!showRawJson) {
-      setRawJsonText(
-        pretty({
-          title: draft.title,
-          subjectId: draft.subjectId,
-          topicId: draft.topicId,
-          tier: draft.tier,
-          status: draft.status,
-        }),
-      );
-      setRawJsonError('');
-    }
-    setShowRawJson((v) => !v);
-  };
-
-  const applyRawJson = () => {
-    try {
-      const parsed = asObject(JSON.parse(rawJsonText));
-      const next: BankDraft = {
-        title: typeof parsed.title === 'string' ? parsed.title : draft.title,
-        subjectId: typeof parsed.subjectId === 'string' ? parsed.subjectId : draft.subjectId,
-        topicId:
-          parsed.topicId === null || parsed.topicId === ''
-            ? null
-            : typeof parsed.topicId === 'string'
-              ? parsed.topicId
-              : draft.topicId,
-        tier:
-          parsed.tier === 'public' || parsed.tier === 'free' || parsed.tier === 'vip'
-            ? parsed.tier
-            : draft.tier,
-        status:
-          parsed.status === 'active' || parsed.status === 'archived'
-            ? parsed.status
-            : draft.status,
-      };
-      onChange(next);
-      setRawJsonError('');
-      setShowRawJson(false);
-    } catch (e) {
-      setRawJsonError(e instanceof Error ? `JSON không hợp lệ: ${e.message}` : 'Cú pháp JSON không hợp lệ.');
-    }
-  };
 
   return (
     <div className="qtnd-subsurface p-4 sm:p-5 space-y-4 border border-emerald-500/30">
@@ -212,43 +161,6 @@ export const QtndBankForm: React.FC<QtndBankFormProps> = ({
             <option value="archived">Lưu trữ mềm (Archived — ẩn câu hỏi bên trong)</option>
           </select>
         </label>
-      </div>
-
-      {/* Collapsible Advanced Raw JSON Drawer */}
-      <div className="pt-2 border-t border-slate-800 space-y-2">
-        <button
-          type="button"
-          onClick={toggleRawJson}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-emerald-300 cursor-pointer"
-        >
-          {showRawJson ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-          <Code2 className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Trình xem / chỉnh sửa JSON nâng cao (không ảnh hưởng expectedVersion)</span>
-        </button>
-
-        {showRawJson && (
-          <div className="space-y-2">
-            <textarea
-              rows={6}
-              className={`${inputCls} block font-mono text-xs`}
-              value={rawJsonText}
-              spellCheck={false}
-              onChange={(e) => {
-                setRawJsonText(e.target.value);
-                setRawJsonError('');
-              }}
-            />
-            {rawJsonError && <p className="text-xs text-rose-300">{rawJsonError}</p>}
-            <div className="flex items-center gap-2">
-              <button type="button" className={btnSecondary} onClick={applyRawJson}>
-                Áp dụng JSON vào biểu mẫu
-              </button>
-              <button type="button" className={btnSecondary} onClick={() => setShowRawJson(false)}>
-                Hủy chỉnh JSON
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       {validationErrors.length > 0 && (

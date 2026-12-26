@@ -1,0 +1,30 @@
+# Dependencies & virtual environments
+node_modules/
+frontend/node_modules/
+backend/vendor/
+ai_service/.venv/
+.venv/
+
+# Build & output artifacts
+dist/
+frontend/dist/
+build/
+graphify-out/
+
+# Caches, logs & runtime storage
+backend/storage/
+backend/bootstrap/cache/
+backend/.phpunit.result.cache
+ai_service/.pytest_cache/
+ai_service/eval/reports/
+**/__pycache__/
+*.pyc
+*.log
+*.zip
+
+# Tooling & VCS
+.git/
+.vercel/
+.local/
+.vscode/
+.idea/
