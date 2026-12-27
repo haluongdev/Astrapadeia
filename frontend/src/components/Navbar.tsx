@@ -61,6 +61,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     navigateTo,
     switchRole,
     mistakeItems,
+    subjects,
     setSearchPaletteOpen,
   } = useApp();
 
@@ -77,43 +78,63 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [showNotifications, setShowNotifications] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
 
-  const vietjackSubjects = [
-    {
-      id: "toan",
-      label: "Toán Học",
-      desc: "Đạo hàm, Nguyên hàm, Oxyz, Xác suất",
-    },
-    {
-      id: "ly",
-      label: "Vật Lí",
-      desc: "Vật lí nhiệt, Khí lí tưởng, Từ trường, Hạt nhân",
-    },
-    {
-      id: "hoa",
-      label: "Hóa Học",
-      desc: "Ester-Lipid, Carbohydrate, Amine, Pin điện",
-    },
-    {
-      id: "anh",
-      label: "Tiếng Anh",
-      desc: "Ngữ pháp, Từ vựng, Đọc hiểu & Luyện nói AI",
-    },
-    {
-      id: "sinh",
-      label: "Sinh Học",
-      desc: "Di truyền phân tử, Quy luật, Tiến hóa",
-    },
-    {
-      id: "su",
-      label: "Lịch Sử",
-      desc: "Thế giới, ASEAN, Cách mạng VN, Đổi mới",
-    },
-    {
-      id: "dia",
-      label: "Địa Lí",
-      desc: "Địa lí tự nhiên, Dân cư, Kinh tế & Vùng",
-    },
-  ];
+  const defaultSubjectDescriptions: Record<string, string> = {
+    toan: "Đạo hàm, Nguyên hàm, Oxyz, Xác suất",
+    ly: "Vật lí nhiệt, Khí lí tưởng, Từ trường, Hạt nhân",
+    hoa: "Ester-Lipid, Carbohydrate, Amine, Pin điện",
+    anh: "Ngữ pháp, Từ vựng, Đọc hiểu & Luyện nói AI",
+    sinh: "Di truyền phân tử, Quy luật, Tiến hóa",
+    su: "Thế giới, ASEAN, Cách mạng VN, Đổi mới",
+    dia: "Địa lí tự nhiên, Dân cư, Kinh tế & Vùng",
+  };
+
+  const vietjackSubjects =
+    subjects.length > 0
+      ? subjects.map((subject) => ({
+          id: subject.id,
+          label: subject.name,
+          desc:
+            defaultSubjectDescriptions[subject.id] ||
+            subject.description ||
+            `Chương trình ôn thi THPT môn ${subject.name}`,
+        }))
+      : [
+          {
+            id: "toan",
+            label: "Toán Học",
+            desc: defaultSubjectDescriptions.toan,
+          },
+          {
+            id: "ly",
+            label: "Vật Lí",
+            desc: defaultSubjectDescriptions.ly,
+          },
+          {
+            id: "hoa",
+            label: "Hóa Học",
+            desc: defaultSubjectDescriptions.hoa,
+          },
+          {
+            id: "anh",
+            label: "Tiếng Anh",
+            desc: defaultSubjectDescriptions.anh,
+          },
+          {
+            id: "sinh",
+            label: "Sinh Học",
+            desc: defaultSubjectDescriptions.sinh,
+          },
+          {
+            id: "su",
+            label: "Lịch Sử",
+            desc: defaultSubjectDescriptions.su,
+          },
+          {
+            id: "dia",
+            label: "Địa Lí",
+            desc: defaultSubjectDescriptions.dia,
+          },
+        ];
 
   const practiceMenuItems: Array<{
     label: string;

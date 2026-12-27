@@ -516,6 +516,9 @@ final class CmsAssetsTest extends TestCaseHelper
         self::assertSame(404, $this->request('GET', "/api/lessons/{$draftLessonId}", cookies: $this->student)['status']);
         self::assertSame(404, $this->rawRequest('GET', "/api/lessons/{$draftLessonId}/assets/{$pdfId}/file", cookies: $this->student)->getStatusCode());
 
+        // 1b. Guest MUST receive 401 when attempting to stream an asset linked to a draft/unpublished lesson.
+        self::assertSame(401, $this->rawRequest('GET', "/api/lessons/{$draftLessonId}/assets/{$pdfId}/file")->getStatusCode());
+
         // 2. Publish the public lesson:
         $publish = $this->request('PUT', '/api/cms/lessons/' . $draftLessonId, body: [
             'id' => $draftLessonId,
@@ -533,12 +536,32 @@ final class CmsAssetsTest extends TestCaseHelper
         ], cookies: $this->editor);
         self::assertSame(200, $publish['status']);
 
-        // Guest can read public lesson & public YouTube video_url, but NEVER sees private `assets` array or downloads files.
+        // Guest CAN read public lesson assets and stream attached PDF/video when lesson is strictly `published` AND `public`.
         $guestDetail = $this->request('GET', "/api/lessons/{$draftLessonId}");
         self::assertSame(200, $guestDetail['status']);
         self::assertSame('https://www.youtube-nocookie.com/embed/M7lc1UVf-VE', $guestDetail['body']['lesson']['video_url']);
-        self::assertArrayNotHasKey('assets', $guestDetail['body']['lesson']);
-        self::assertSame(401, $this->rawRequest('GET', "/api/lessons/{$draftLessonId}/assets/{$pdfId}/file")->getStatusCode());
+        self::assertCount(2, $guestDetail['body']['lesson']['assets'] ?? []);
+        $guestDownload = $this->rawRequest('GET', "/api/lessons/{$draftLessonId}/assets/{$pdfId}/file");
+        self::assertSame(200, $guestDownload->getStatusCode());
+
+        // Guest MUST still be strictly blocked with 401 on `free` and `vip` published lessons' assets.
+        foreach (['free', 'vip'] as $restrictedTier) {
+            $restrictedLessonId = 'BG_GUEST_GATE_' . strtoupper($restrictedTier) . '_' . bin2hex(random_bytes(3));
+            $createRestricted = $this->request('PUT', '/api/cms/lessons/' . $restrictedLessonId, body: [
+                'id' => $restrictedLessonId,
+                'title' => "Bài giảng {$restrictedTier} có tài liệu",
+                'content' => 'Nội dung giới hạn tầng',
+                'chapterId' => 'TOAN_KSHS',
+                'subjectId' => 'TOAN',
+                'status' => 'published',
+                'accessTier' => $restrictedTier,
+                'assetLinks' => [
+                    ['id' => $pdfId, 'vai_tro' => 'document', 'ghi_chu' => null],
+                ],
+            ], cookies: $this->editor);
+            self::assertContains($createRestricted['status'], [200, 201], $createRestricted['rawBody']);
+            self::assertSame(401, $this->rawRequest('GET', "/api/lessons/{$restrictedLessonId}/assets/{$pdfId}/file")->getStatusCode());
+        }
 
         // Pure QTV lacks `content.published.view` -> 403 on student lesson file download and assets omitted on detail.
         $qtvUser = $this->createAuthenticatedUser(['qtv']);

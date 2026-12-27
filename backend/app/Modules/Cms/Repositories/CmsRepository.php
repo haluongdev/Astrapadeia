@@ -401,7 +401,10 @@ final class CmsRepository
             }
 
             $topic = DB::connection('pgsql')->table('chu_de')->where('ma_chu_de', $input['topic'])->sharedLock()->first();
-            if (!$topic || (isset($doc['subjectId']) && strcasecmp((string) $doc['subjectId'], (string) $topic->ma_mon) !== 0)) {
+            $normalizedDocSubject = isset($doc['subjectId']) && trim((string) $doc['subjectId']) !== ''
+                ? (\Scholyx\Modules\Course\Validators\CourseValidator::optionalSubjectId((string) $doc['subjectId']) ?? strtoupper(trim((string) $doc['subjectId'])))
+                : null;
+            if (!$topic || ($normalizedDocSubject !== null && strcasecmp($normalizedDocSubject, (string) $topic->ma_mon) !== 0)) {
                 throw new BadRequestException('Chủ đề không tồn tại hoặc không thuộc môn đã chọn');
             }
 
@@ -628,24 +631,8 @@ final class CmsRepository
         if ($trimmed === '') {
             throw new BadRequestException('Thiếu mã môn học hợp lệ.');
         }
-        $map = [
-            'toan' => 'TOAN',
-            'ly' => 'VAT_LI',
-            'vat_ly' => 'VAT_LI',
-            'vat_li' => 'VAT_LI',
-            'hoa' => 'HOA_HOC',
-            'hoa_hoc' => 'HOA_HOC',
-            'sinh' => 'SINH_HOC',
-            'sinh_hoc' => 'SINH_HOC',
-            'su' => 'LICH_SU',
-            'lich_su' => 'LICH_SU',
-            'dia' => 'DIA_LI',
-            'dia_li' => 'DIA_LI',
-            'anh' => 'TIENG_ANH',
-            'tieng_anh' => 'TIENG_ANH',
-        ];
-        $lower = strtolower($trimmed);
-        $candidate = $map[$lower] ?? strtoupper($trimmed);
+        $candidate = \Scholyx\Modules\Course\Validators\CourseValidator::optionalSubjectId($trimmed)
+            ?? strtoupper($trimmed);
 
         $check = $this->pdo->prepare('SELECT ma_mon FROM mon_hoc WHERE ma_mon = :id LIMIT 1');
         $check->execute([':id' => $candidate]);

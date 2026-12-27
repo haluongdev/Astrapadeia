@@ -29,18 +29,8 @@ interface MistakeNotebookProps {
   onOpenPracticeWithMistakes: () => void;
 }
 
-const SUBJECT_CODE_TO_UI: Record<string, string> = {
-  TOAN: 'toan',
-  VAT_LI: 'ly',
-  HOA_HOC: 'hoa',
-  SINH_HOC: 'sinh',
-  LICH_SU: 'su',
-  DIA_LI: 'dia',
-  TIENG_ANH: 'anh',
-};
-
 function mapApiMistakeToUi(row: ApiMistakeRow): MistakeItem {
-  const uiSub = SUBJECT_CODE_TO_UI[row.ma_mon] ?? normalizeServerSubjectId(row.ma_mon);
+  const uiSub = normalizeServerSubjectId(row.ma_mon);
   const dateStr = row.lan_sai_cuoi
     ? new Date(row.lan_sai_cuoi).toLocaleString('vi-VN', {
         day: '2-digit',

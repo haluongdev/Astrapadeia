@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 import {
   canPersistUserScopedState,
   createGenerationGuard,
   loadLearningResource,
   normalizeServerSubjectId,
+  toServerSubjectCode,
 } from './loadLearningResource';
 
 test('a failing secondary resource does not delay or destroy the catalog', async () => {
@@ -132,4 +135,31 @@ test('canPersistUserScopedState blocks cross-account writes during account trans
   assert.equal(canPersistUserScopedState('user-a', 'user-b'), false);
   assert.equal(canPersistUserScopedState('user-a', 'guest'), false);
   assert.equal(canPersistUserScopedState('', ''), false);
+});
+
+test('F-03 dynamic subject codes preserve canonical ma_mon and map legacy aliases cleanly', () => {
+  assert.equal(normalizeServerSubjectId('TIN_HOC'), 'TIN_HOC');
+  assert.equal(normalizeServerSubjectId('CONG_NGHE'), 'CONG_NGHE');
+  assert.equal(normalizeServerSubjectId('GDKTPL'), 'GDKTPL');
+  assert.equal(toServerSubjectCode('toan'), 'TOAN');
+  assert.equal(toServerSubjectCode('ly'), 'VAT_LI');
+  assert.equal(toServerSubjectCode('anh'), 'TIENG_ANH');
+  assert.equal(toServerSubjectCode('tin'), 'TIN_HOC');
+  assert.equal(toServerSubjectCode('TIN_HOC'), 'TIN_HOC');
+  assert.equal(toServerSubjectCode('CONG_NGHE'), 'CONG_NGHE');
+});
+
+test('F-01 & F-02 regression guards: Guest syncs live catalog and LessonStudyWorkspace uses zero mock questions', () => {
+  const appCtxSrc = readFileSync(resolve(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
+  assert.match(appCtxSrc, /currentUser\.role === 'guest'/, 'AppContext must trigger refreshLearningState for guest');
+
+  const workspaceSrc = readFileSync(
+    resolve(process.cwd(), 'src/components/learning/LessonStudyWorkspace.tsx'),
+    'utf8',
+  );
+  assert.doesNotMatch(
+    workspaceSrc,
+    /getLessonExerciseSetFromQTND/,
+    'LessonStudyWorkspace must not import or call mock question generator getLessonExerciseSetFromQTND',
+  );
 });

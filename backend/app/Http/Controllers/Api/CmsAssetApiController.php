@@ -12,14 +12,20 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Scholyx\Modules\Auth\Repositories\AccountRepository;
 use Scholyx\Modules\Cms\Repositories\AssetRepository;
 use Scholyx\Modules\Cms\Services\AssetUpload;
 use Scholyx\Modules\Cms\Services\CmsStorage;
+use Scholyx\Modules\Lesson\Repositories\LessonRepository;
 use Scholyx\Modules\Lesson\Services\LessonService;
+use Scholyx\Modules\Lesson\Validators\LessonValidator;
 use Scholyx\Shared\Audit\AuditLogRepository;
+use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Exceptions\AppError;
 use Scholyx\Shared\Exceptions\BadRequestException;
+use Scholyx\Shared\Exceptions\ForbiddenException;
 use Scholyx\Shared\Exceptions\NotFoundException;
+use Scholyx\Shared\Exceptions\UnauthorizedException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\ResponseHeaderBag;
@@ -559,7 +565,28 @@ final class CmsAssetApiController
 
     public function lessonFile(Request $request, string $lessonId, string $assetId): Response
     {
-        $lesson = (new LessonService())->requireVisibleLesson($lessonId, ScholyxRequestInput::actorId($request));
+        $account = ScholyxRequestInput::account($request);
+        $accountId = $account['id'] ?? null;
+
+        if ($accountId !== null && $accountId !== '') {
+            if (!app(AccountRepository::class)->hasPermission($accountId, 'content.published.view')) {
+                throw new ForbiddenException('Bạn không có quyền truy cập tài nguyên bài giảng này', 'FORBIDDEN');
+            }
+            $lesson = (new LessonService())->requireVisibleLesson($lessonId, $accountId);
+        } else {
+            // Guest: chỉ được phép đọc/stream tài nguyên khi bài giảng thỏa chặt
+            // trang_thai = 'published' (kèm chuỗi chủ đề/môn/khóa) AND muc_truy_cap = 'public'.
+            // Mọi bài free/vip hoặc chưa xuất bản đều bị chặn 401 tuyệt đối với Guest.
+            $validatedLessonId = LessonValidator::assertLessonId($lessonId);
+            $lesson = (new LessonRepository(DatabaseConnection::getInstance()))->findById($validatedLessonId);
+            if (
+                !LessonService::isLessonHierarchyPublished($lesson)
+                || (string) ($lesson['muc_truy_cap'] ?? '') !== 'public'
+            ) {
+                throw new UnauthorizedException('Vui lòng đăng nhập để truy cập tài nguyên bài giảng này', 'UNAUTHORIZED');
+            }
+        }
+
         $canonicalLessonId = (string) ($lesson['ma_bai_giang'] ?? $lessonId);
         $asset = AssetRepository::linked('bai_giang', $canonicalLessonId, true)->where('a.id', $assetId)->select('a.*')->first();
         if (

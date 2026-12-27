@@ -79,6 +79,8 @@ final class QuestionRepository
             "q.trang_thai = 'published'",
             'q.da_duyet = true',
             "c.trang_thai = 'published'",
+            "m.trang_thai = 'published'",
+            "(m.ma_khoa IS NULL OR k.trang_thai = 'published')",
             "(q.ma_ngan_hang IS NULL OR b.trang_thai = 'active')",
         ];
 
@@ -120,6 +122,8 @@ final class QuestionRepository
                q.trang_thai, q.phien_ban
              FROM cau_hoi q
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
              WHERE {$whereSql}
              ORDER BY q.ma_chu_de ASC, q.ma_cau_hoi ASC
@@ -185,6 +189,7 @@ final class QuestionRepository
              FROM cau_hoi q
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
              JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
              WHERE q.trang_thai = 'published'
                AND q.da_duyet = true
@@ -192,6 +197,7 @@ final class QuestionRepository
                AND q.muc_truy_cap = 'public'
                AND c.trang_thai = 'published'
                AND m.trang_thai = 'published'
+               AND (m.ma_khoa IS NULL OR k.trang_thai = 'published')
                AND (q.ma_ngan_hang IS NULL OR (b.trang_thai = 'active' AND b.muc_truy_cap = 'public'))
                {$subjectClause}
              ORDER BY q.ma_chu_de ASC, q.ma_cau_hoi ASC
@@ -226,6 +232,7 @@ final class QuestionRepository
              FROM cau_hoi q
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
              JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
              WHERE q.ma_cau_hoi = ANY(CAST(:ids AS text[]))
                AND q.trang_thai = 'published'
@@ -234,6 +241,7 @@ final class QuestionRepository
                AND q.muc_truy_cap = 'public'
                AND c.trang_thai = 'published'
                AND m.trang_thai = 'published'
+               AND (m.ma_khoa IS NULL OR k.trang_thai = 'published')
                AND (q.ma_ngan_hang IS NULL OR (b.trang_thai = 'active' AND b.muc_truy_cap = 'public'))"
         );
         $stmt->execute([':ids' => $pgArr]);

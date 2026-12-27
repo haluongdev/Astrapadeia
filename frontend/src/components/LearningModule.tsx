@@ -24,6 +24,7 @@ import { Lesson, Subject } from '../types';
 import { RichLessonContent } from './common/RichLessonContent';
 import { learningApi, type ApiCourse, type ApiCourseEnrollment, type ApiLesson } from '../services/learningApi';
 import { matchesVietnameseSearch } from '../utils/contentAccess';
+import { normalizeServerSubjectId } from '../utils/loadLearningResource';
 import { evaluateLessonDetailAccess } from '../utils/studentPhase2Helpers';
 import { getScreenMetadata } from '../routes/screenRegistry';
 import { AccessGuard } from './common/AccessGuard';
@@ -310,15 +311,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
       {continueLesson && (
         <button
           onClick={() => {
-            setSelectedSubjectId(
-              continueLesson.ma_mon === 'VAT_LI' ? 'ly'
-                : continueLesson.ma_mon === 'HOA_HOC' ? 'hoa'
-                : continueLesson.ma_mon === 'SINH_HOC' ? 'sinh'
-                : continueLesson.ma_mon === 'LICH_SU' ? 'su'
-                : continueLesson.ma_mon === 'DIA_LI' ? 'dia'
-                : continueLesson.ma_mon === 'TIENG_ANH' ? 'anh'
-                : 'toan'
-            );
+            setSelectedSubjectId(normalizeServerSubjectId(continueLesson.ma_mon));
             navigateTo('lesson-detail', { lessonId: continueLesson.ma_bai_giang });
           }}
           className="w-full p-4 rounded-2xl cosmic-card border border-cyan-500/30 flex items-center justify-between text-left"

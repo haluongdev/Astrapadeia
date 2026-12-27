@@ -36,6 +36,10 @@ import {
   type ApiSubmissionResult,
   type SubmittedAnswerPayload
 } from '../services/learningApi';
+import {
+  normalizeServerSubjectId,
+  toServerSubjectCode,
+} from '../utils/loadLearningResource';
 import confetti from 'canvas-confetti';
 
 interface PracticeModuleProps {
@@ -43,33 +47,6 @@ interface PracticeModuleProps {
   onOpenVIPModal: () => void;
   onAskAIQuestion: (question: Question) => void;
 }
-
-const SUBJECT_CODE_TO_UI: Record<string, string> = {
-  TOAN: 'toan',
-  VAT_LI: 'ly',
-  HOA_HOC: 'hoa',
-  SINH_HOC: 'sinh',
-  LICH_SU: 'su',
-  DIA_LI: 'dia',
-  TIENG_ANH: 'anh',
-};
-
-const UI_SUBJECT_TO_CODE: Record<string, string> = {
-  toan: 'TOAN',
-  TOAN: 'TOAN',
-  ly: 'VAT_LI',
-  VAT_LI: 'VAT_LI',
-  hoa: 'HOA_HOC',
-  HOA_HOC: 'HOA_HOC',
-  sinh: 'SINH_HOC',
-  SINH_HOC: 'SINH_HOC',
-  su: 'LICH_SU',
-  LICH_SU: 'LICH_SU',
-  dia: 'DIA_LI',
-  DIA_LI: 'DIA_LI',
-  anh: 'TIENG_ANH',
-  TIENG_ANH: 'TIENG_ANH',
-};
 
 function mapApiQuestionToUiQuestion(q: ApiQuestion): Question {
   const formatMap: Record<string, QuestionType> = {
@@ -102,7 +79,7 @@ function mapApiQuestionToUiQuestion(q: ApiQuestion): Question {
 
   return {
     id: q.ma_cau_hoi,
-    subjectId: q.ma_mon ? (SUBJECT_CODE_TO_UI[q.ma_mon] ?? q.ma_mon.toLowerCase()) : 'toan',
+    subjectId: normalizeServerSubjectId(q.ma_mon),
     grade: (q.khoi_lop as 10 | 11 | 12) || 12,
     chapterId: q.ma_chu_de,
     topic: q.ten_chu_de || q.ma_chu_de,
@@ -155,7 +132,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
   // Builder configuration state
   const explicitSubjectKey = initialSubjectId || screenParams?.subjectId;
   // Không chọn sẵn môn nào: chỉ dùng môn được truyền vào, còn lại lấy môn đầu tiên trong danh mục sau khi tải.
-  const initialCode = explicitSubjectKey ? (UI_SUBJECT_TO_CODE[explicitSubjectKey] || String(explicitSubjectKey).toUpperCase()) : '';
+  const initialCode = explicitSubjectKey ? toServerSubjectCode(explicitSubjectKey) : '';
   const [selectedSubjectCode, setSelectedSubjectCode] = useState<string>(initialCode);
   const [selectedTopicId, setSelectedTopicId] = useState<string>('all');
   const [selectedLevelFilter, setSelectedLevelFilter] = useState<'biet' | 'hieu' | 'van_dung' | 'hon_hop'>('hon_hop');
@@ -207,7 +184,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
   // Sync route params (e.g. subjectId or retryMistakes from MistakeNotebook)
   useEffect(() => {
     if (screenParams?.subjectId) {
-      const mapped = UI_SUBJECT_TO_CODE[screenParams.subjectId] || String(screenParams.subjectId).toUpperCase();
+      const mapped = toServerSubjectCode(screenParams.subjectId);
       if (mapped !== selectedSubjectCode) {
         setSelectedSubjectCode(mapped);
         setSelectedTopicId('all');
@@ -290,7 +267,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
   useEffect(() => {
     if (screenParams?.retryMistakes && currentUser.id !== 'guest' && !isStartingSession) {
       const targetQuestionIds = Array.isArray(screenParams.questionIds) ? screenParams.questionIds : undefined;
-      const targetSubject = screenParams.subjectId ? UI_SUBJECT_TO_CODE[screenParams.subjectId] || screenParams.subjectId : undefined;
+      const targetSubject = screenParams.subjectId ? toServerSubjectCode(screenParams.subjectId) : undefined;
       void handleStartPracticeSession({
         retryMistakes: true,
         questionIds: targetQuestionIds,
@@ -704,7 +681,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
         };
       }
 
-      const uiSubjectId = SUBJECT_CODE_TO_UI[selectedSubjectCode] || selectedSubjectCode.toLowerCase();
+      const uiSubjectId = normalizeServerSubjectId(selectedSubjectCode);
       const subjectLabel =
         dbSubjects.find(s => s.ma_mon === selectedSubjectCode)?.ten_mon ||
         contextSubjects.find(s => s.id === uiSubjectId)?.name ||

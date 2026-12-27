@@ -19,7 +19,7 @@ use Scholyx\Shared\Validation\Guards;
 
 final class LessonService
 {
-    private static function isLessonHierarchyPublished(?array $lesson): bool
+    public static function isLessonHierarchyPublished(?array $lesson): bool
     {
         if ($lesson === null || (string)($lesson['trang_thai'] ?? '') !== 'published') {
             return false;
@@ -154,7 +154,11 @@ final class LessonService
         $repo = new LessonRepository(DatabaseConnection::getInstance());
 
         // Lesson resources come exclusively from `cms_assets` + `bai_giang_tai_nguyen` (and published `chu_de_tai_nguyen`).
-        if ($includeAssets && $accountId) {
+        // Authenticated users with `content.published.view` and Guests on strictly `published` + `public` lessons receive linked assets.
+        if (
+            ($includeAssets && $accountId)
+            || (!$accountId && ($lesson['muc_truy_cap'] ?? '') === 'public')
+        ) {
             $assets = AssetRepository::lessonLinks($lessonId, (string) $lesson['ma_chu_de']);
             $lesson['assets'] = $assets;
             $lesson = array_merge($lesson, AssetRepository::primaryVideoMetadata($assets));

@@ -316,8 +316,7 @@ Route::prefix('lessons')->group(static function (): void {
         ->middleware('auth:scholyx');
     Route::get('/{lessonId}', [LessonApiController::class, 'detail']);
     Route::get('/{lessonId}/assets/{assetId}/file', [CmsAssetApiController::class, 'lessonFile'])
-        ->whereUuid('assetId')
-        ->middleware(['auth:scholyx', 'scholyx.permission:content.published.view']);
+        ->whereUuid('assetId');
     Route::post('/{lessonId}/progress', [LessonApiController::class, 'saveProgress'])
         ->middleware(['auth:scholyx', 'scholyx.permission:content.published.view']);
     Route::patch('/{lessonId}/progress', [LessonApiController::class, 'saveProgress'])

@@ -106,7 +106,8 @@ final class CurriculumService
         $pdo = DatabaseConnection::getInstance();
         $stmt = $pdo->prepare(
             "SELECT
-               b.ma_bai_giang, b.trang_thai, b.muc_truy_cap, b.phien_ban, b.cms_published_key_points,
+               b.ma_bai_giang, b.ma_chu_de, b.trang_thai, b.muc_truy_cap, b.phien_ban, b.cms_published_key_points,
+               c.ten_chu_de, c.ma_mon, c.khoi_lop,
                c.trang_thai AS topic_status,
                m.trang_thai AS subject_status,
                k.trang_thai AS course_status
@@ -717,7 +718,28 @@ final class CurriculumService
                 }
                 $matched[] = $item;
             }
-            return ['lessonId' => $canonicalId, 'total' => count($matched), 'items' => $matched];
+
+            $source = 'lesson_questions';
+            if (count($matched) === 0) {
+                $topicId = (string) ($access['lesson']['ma_chu_de'] ?? '');
+                if ($topicId !== '') {
+                    $matched = $this->fallbackTopicQuestionsForLesson(
+                        $canonicalId,
+                        $topicId,
+                        $isGuest,
+                        $isVip,
+                        $isCmsEditor
+                    );
+                    $source = 'topic_question_bank';
+                }
+            }
+
+            return [
+                'lessonId' => $canonicalId,
+                'source' => $source,
+                'total' => count($matched),
+                'items' => $matched,
+            ];
         }
 
         $all = $this->readJson('lesson_questions.json', []);
@@ -725,7 +747,157 @@ final class CurriculumService
             $all,
             static fn (array $q): bool => ($q['lessonId'] ?? null) === $lessonId
         ));
-        return ['lessonId' => $lessonId, 'total' => count($matched), 'items' => $matched];
+        return ['lessonId' => $lessonId, 'source' => 'legacy_json', 'total' => count($matched), 'items' => $matched];
+    }
+
+    /**
+     * Fallback: lấy tối đa 20 câu hỏi thật đã xuất bản + đã duyệt (`cau_hoi`) thuộc cùng `ma_chu_de`
+     * khi bài giảng chưa có câu hỏi riêng trong `bai_giang_cau_hoi`.
+     * Tuân thủ chặt chẽ trạng thái chuỗi phân cấp (`published`), trạng thái ngân hàng (`active`),
+     * phân tầng `public` / `free` / `vip` và ẩn đáp án chuẩn với Khách.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function fallbackTopicQuestionsForLesson(
+        string $canonicalLessonId,
+        string $topicId,
+        bool $isGuest,
+        bool $isVip,
+        bool $isCmsEditor
+    ): array {
+        $pdo = DatabaseConnection::getInstance();
+        $clauses = [
+            'q.ma_chu_de = :topic_id',
+            "q.trang_thai = 'published'",
+            'q.da_duyet = true',
+            "c.trang_thai = 'published'",
+            "m.trang_thai = 'published'",
+            "(m.ma_khoa IS NULL OR k.trang_thai = 'published')",
+            "(q.ma_ngan_hang IS NULL OR b.trang_thai = 'active')",
+        ];
+
+        if (!$isCmsEditor) {
+            if ($isGuest) {
+                $clauses[] = "q.muc_truy_cap = 'public'";
+                $clauses[] = "(q.ma_ngan_hang IS NULL OR b.muc_truy_cap = 'public')";
+            } elseif (!$isVip) {
+                $clauses[] = "q.muc_truy_cap IN ('public', 'free')";
+                $clauses[] = "(q.ma_ngan_hang IS NULL OR b.muc_truy_cap IN ('public', 'free'))";
+            }
+        }
+
+        $whereSql = implode(' AND ', $clauses);
+        $stmt = $pdo->prepare(
+            "SELECT
+               q.ma_cau_hoi, q.ma_chu_de, q.noi_dung, q.dinh_dang_cau, q.muc_do,
+               q.du_lieu_cau_hoi, q.dap_an_dung, q.loi_giai, q.muc_truy_cap, q.phien_ban, q.the,
+               c.ten_chu_de, c.ma_mon, c.khoi_lop
+             FROM cau_hoi q
+             JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
+             WHERE {$whereSql}
+             ORDER BY
+               CASE q.muc_do WHEN 'biet' THEN 1 WHEN 'hieu' THEN 2 WHEN 'van_dung' THEN 3 ELSE 4 END ASC,
+               q.created_at ASC,
+               q.ma_cau_hoi ASC
+             LIMIT 20"
+        );
+        $stmt->execute([':topic_id' => $topicId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $subjectUiMap = [
+            'TOAN' => 'toan',
+            'VAT_LI' => 'ly',
+            'HOA_HOC' => 'hoa',
+            'SINH_HOC' => 'sinh',
+            'LICH_SU' => 'su',
+            'DIA_LI' => 'dia',
+            'TIENG_ANH' => 'anh',
+        ];
+        $formatMap = [
+            'nhieu_lua_chon' => 'choice',
+            'dung_sai' => 'true_false',
+            'tra_loi_ngan' => 'short_answer',
+        ];
+        $levelMap = [
+            'biet' => 'nhan_biet',
+            'hieu' => 'thong_hieu',
+            'van_dung' => 'van_dung',
+        ];
+
+        $items = [];
+        foreach ($rows as $r) {
+            $data = DatabaseConnection::decodeJson($r['du_lieu_cau_hoi'] ?? null, []);
+            $answer = DatabaseConnection::decodeJson($r['dap_an_dung'] ?? null, []);
+            $data = is_array($data) ? $data : [];
+            $answer = is_array($answer) ? $answer : [];
+
+            $rawSubject = strtoupper(trim((string) ($r['ma_mon'] ?? '')));
+            $uiSubjectId = $subjectUiMap[$rawSubject] ?? ($rawSubject !== '' ? $rawSubject : 'toan');
+            $rawFormat = (string) ($r['dinh_dang_cau'] ?? 'nhieu_lua_chon');
+            $uiType = $formatMap[$rawFormat] ?? 'choice';
+            $uiLevel = $levelMap[(string) ($r['muc_do'] ?? 'biet')] ?? 'nhan_biet';
+
+            $item = [
+                'id' => (string) $r['ma_cau_hoi'],
+                'subjectId' => $uiSubjectId,
+                'grade' => (int) ($r['khoi_lop'] ?? 12),
+                'chapterId' => (string) $r['ma_chu_de'],
+                'lessonId' => $canonicalLessonId,
+                'topic' => (string) ($r['ten_chu_de'] ?? $r['ma_chu_de']),
+                'type' => $uiType,
+                'level' => $uiLevel,
+                'content' => (string) ($r['noi_dung'] ?? ''),
+                'explanation' => (string) ($r['loi_giai'] ?? ''),
+                'accessTier' => (string) ($r['muc_truy_cap'] ?? 'free'),
+                'status' => 'published',
+                'points' => $uiType === 'true_false' ? 1.0 : ($uiType === 'short_answer' ? 0.5 : 0.25),
+                'sourceType' => 'bank',
+                'version' => (int) ($r['phien_ban'] ?? 1),
+            ];
+
+            if (isset($data['imageUrl']) && is_string($data['imageUrl']) && trim($data['imageUrl']) !== '') {
+                $item['imageUrl'] = trim($data['imageUrl']);
+            }
+
+            if ($uiType === 'choice' && isset($data['phuong_an']) && is_array($data['phuong_an'])) {
+                $item['options'] = array_values(array_map('strval', $data['phuong_an']));
+                if (isset($answer['index']) && is_numeric($answer['index'])) {
+                    $item['correctOptionIndex'] = (int) $answer['index'];
+                } elseif (isset($answer['dap_an']) && is_string($answer['dap_an'])) {
+                    $letterIdx = ['A' => 0, 'B' => 1, 'C' => 2, 'D' => 3][strtoupper(trim($answer['dap_an']))] ?? null;
+                    if ($letterIdx !== null) {
+                        $item['correctOptionIndex'] = $letterIdx;
+                    }
+                }
+            } elseif ($uiType === 'true_false' && isset($data['menh_de']) && is_array($data['menh_de'])) {
+                $keyMap = is_array($answer['menh_de'] ?? null) ? $answer['menh_de'] : [];
+                $props = [];
+                foreach (array_values($data['menh_de']) as $idx => $m) {
+                    if (!is_array($m)) {
+                        continue;
+                    }
+                    $propId = (string) ($m['id'] ?? (['a', 'b', 'c', 'd'][$idx] ?? ('p' . ($idx + 1))));
+                    $props[] = [
+                        'id' => $propId,
+                        'text' => (string) ($m['text'] ?? $m['noi_dung'] ?? ''),
+                        'isCorrect' => (bool) ($keyMap[$propId] ?? false),
+                    ];
+                }
+                $item['propositions'] = $props;
+            } elseif ($uiType === 'short_answer' && array_key_exists('gia_tri', $answer) && $answer['gia_tri'] !== null) {
+                $item['shortAnswerKey'] = (string) $answer['gia_tri'];
+            }
+
+            if ($isGuest) {
+                $item = self::stripQuestionAnswerKeys($item);
+            }
+            $items[] = $item;
+        }
+
+        return $items;
     }
 
     /** Sinh bộ đề luyện tập ngẫu nhiên chuẩn 70% câu hỏi bài giảng + 30% mở rộng (bắt buộc đăng nhập + tôn trọng quota & VIP). */
@@ -1025,8 +1197,12 @@ final class CurriculumService
             ['hoa', 'hoa_hoc'],
             ['sinh', 'sinh_hoc'],
             ['su', 'lich_su'],
-            ['dia', 'dia_li'],
+            ['dia', 'dia_li', 'dia_ly'],
             ['anh', 'tieng_anh'],
+            ['van', 'ngu_van'],
+            ['tin', 'tin_hoc'],
+            ['ktpl', 'gdktpl'],
+            ['cong_nghe'],
         ];
         foreach ($groups as $g) {
             if (in_array($lower, $g, true)) {

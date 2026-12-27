@@ -129,9 +129,10 @@ final class ExamService
         $pdo = DatabaseConnection::getInstance();
         $repo = new ExamRepository($pdo);
         $exam = $repo->findById($examId);
-        if ($exam === null || ($exam['trang_thai'] ?? '') !== 'published') {
+        if (!ExamRepository::isExamHierarchyPublished($exam)) {
             throw new NotFoundException('Không tìm thấy đề thi');
         }
+        unset($exam['subject_status'], $exam['course_status']);
         $canonicalExamId = (string)$exam['ma_de'];
         $this->finalizeExpiredExamAttempts(['examId' => $canonicalExamId]);
         $sections = $repo->listSections($canonicalExamId);
@@ -258,9 +259,10 @@ final class ExamService
             $practiceRepo = new PracticeRepository($pdo);
             $exam = $examRepo->findById($examId);
 
-            if ($exam === null || ($exam['trang_thai'] ?? '') !== 'published') {
+            if (!ExamRepository::isExamHierarchyPublished($exam)) {
                 throw new NotFoundException('Không tìm thấy đề thi hoặc đề chưa được xuất bản');
             }
+            unset($exam['subject_status'], $exam['course_status']);
             $examId = (string)$exam['ma_de'];
 
             $clockStmt = $pdo->query('SELECT NOW() AS now');
@@ -1086,9 +1088,10 @@ final class ExamService
 
         $repo = new ExamRepository(DatabaseConnection::getInstance());
         $exam = $repo->findById($examId);
-        if ($exam === null || ($exam['trang_thai'] ?? '') !== 'published') {
+        if (!ExamRepository::isExamHierarchyPublished($exam)) {
             throw new NotFoundException('Không tìm thấy đề thi');
         }
+        unset($exam['subject_status'], $exam['course_status']);
         $canonicalExamId = (string)$exam['ma_de'];
         $this->finalizeExpiredExamAttempts(['examId' => $canonicalExamId]);
 

@@ -2207,7 +2207,14 @@ final class AIService
         $q = null;
         if ($questionId !== '') {
             $q = $repo->getQuestionDetailForExplain($questionId);
-            if ($q === null || (string)($q['trang_thai'] ?? '') !== 'published') {
+            if (
+                $q === null
+                || (string)($q['trang_thai'] ?? '') !== 'published'
+                || (array_key_exists('da_duyet', $q) && !$q['da_duyet'])
+                || (isset($q['topic_status']) && (string)$q['topic_status'] !== 'published')
+                || (isset($q['subject_status']) && (string)$q['subject_status'] !== 'published')
+                || (isset($q['course_status']) && $q['course_status'] !== null && (string)$q['course_status'] !== 'published')
+            ) {
                 throw new NotFoundException('Không tìm thấy câu hỏi đã xuất bản tương ứng.');
             }
             if (($q['bank_trang_thai'] ?? null) !== null && (string)$q['bank_trang_thai'] !== 'active') {

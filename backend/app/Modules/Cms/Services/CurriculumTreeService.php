@@ -212,15 +212,22 @@ final class CurriculumTreeService
         $target = (string) $d['trang_thai'];
 
         $db = DB::connection('pgsql');
-        return $db->transaction(function () use ($db, $actor, $id, $target): array {
+        $changed = false;
+        $result = $db->transaction(function () use ($db, $actor, $id, $target, &$changed): array {
             $old = $db->table('khoa_on_luyen')->where('ma_khoa', $id)->lockForUpdate()->first();
             if (!$old) {
                 throw new NotFoundException('Không tìm thấy khóa ôn luyện.');
             }
+            $changed = (string) ($old->trang_thai ?? '') !== $target;
             $db->table('khoa_on_luyen')->where('ma_khoa', $id)->update(['trang_thai' => $target]);
             self::audit($actor, 'CMS_COURSE_STATUS', $id, ['from' => $old->trang_thai, 'to' => $target]);
             return ['item' => $this->findCourseOrFail($id)];
         });
+
+        if ($changed) {
+            $this->syncLessonsRagForHierarchy('course', $id, $actor, $target === 'published');
+        }
+        return $result;
     }
 
     // -------------------------------------------------------------------------
@@ -328,15 +335,22 @@ final class CurriculumTreeService
         $target = (string) $d['trang_thai'];
 
         $db = DB::connection('pgsql');
-        return $db->transaction(function () use ($db, $actor, $id, $target): array {
+        $changed = false;
+        $result = $db->transaction(function () use ($db, $actor, $id, $target, &$changed): array {
             $old = $db->table('mon_hoc')->where('ma_mon', $id)->lockForUpdate()->first();
             if (!$old) {
                 throw new NotFoundException('Không tìm thấy môn học.');
             }
+            $changed = (string) ($old->trang_thai ?? 'published') !== $target;
             $db->table('mon_hoc')->where('ma_mon', $id)->update(['trang_thai' => $target]);
             self::audit($actor, 'CMS_SUBJECT_STATUS', $id, ['from' => $old->trang_thai ?? 'published', 'to' => $target]);
             return ['item' => $this->findSubjectOrFail($id)];
         });
+
+        if ($changed) {
+            $this->syncLessonsRagForHierarchy('subject', $id, $actor, $target === 'published');
+        }
+        return $result;
     }
 
     // -------------------------------------------------------------------------
@@ -465,15 +479,62 @@ final class CurriculumTreeService
         $target = (string) $d['trang_thai'];
 
         $db = DB::connection('pgsql');
-        return $db->transaction(function () use ($db, $actor, $id, $target): array {
+        $changed = false;
+        $result = $db->transaction(function () use ($db, $actor, $id, $target, &$changed): array {
             $old = $db->table('chu_de')->where('ma_chu_de', $id)->lockForUpdate()->first();
             if (!$old) {
                 throw new NotFoundException('Không tìm thấy chủ đề.');
             }
+            $changed = (string) ($old->trang_thai ?? 'published') !== $target;
             $db->table('chu_de')->where('ma_chu_de', $id)->update(['trang_thai' => $target]);
             self::audit($actor, 'CMS_TOPIC_STATUS', $id, ['from' => $old->trang_thai, 'to' => $target]);
             return ['item' => $this->findTopicOrFail($id)];
         });
+
+        if ($changed) {
+            $this->syncLessonsRagForHierarchy('topic', $id, $actor, $target === 'published');
+        }
+        return $result;
+    }
+
+    /**
+     * Đồng bộ lại trạng thái tài liệu RAG `TL_BG_*` của các bài giảng thuộc khóa/môn/chủ đề vừa đổi trạng thái
+     * (thu hồi & xóa chunk + xóa rag_semantic_cache khi cha bị draft/archived; khôi phục khi cha published trở lại).
+     */
+    private function syncLessonsRagForHierarchy(string $scope, string $scopeId, string $actor, bool $triggerIndexing): void
+    {
+        try {
+            $db = DB::connection('pgsql');
+            $query = $db->table('bai_giang as b')
+                ->join('chu_de as c', 'c.ma_chu_de', '=', 'b.ma_chu_de')
+                ->join('mon_hoc as m', 'm.ma_mon', '=', 'c.ma_mon')
+                ->leftJoin('tai_lieu_tri_thuc as tl', static function ($join): void {
+                    $join->on('tl.ma_bai_giang_nguon', '=', 'b.ma_bai_giang')
+                        ->where('tl.nguon_loai', '=', \Scholyx\Modules\AI\Services\LessonRagSyncService::SOURCE_KIND_LESSON);
+                })
+                ->where(static function ($q): void {
+                    $q->where('b.trang_thai', 'published')->orWhereNotNull('tl.ma_tai_lieu');
+                });
+
+            if ($scope === 'course') {
+                $query->where('m.ma_khoa', $scopeId);
+            } elseif ($scope === 'subject') {
+                $query->where('c.ma_mon', $scopeId);
+            } else {
+                $query->where('b.ma_chu_de', $scopeId);
+            }
+
+            $lessonIds = $query->distinct()->pluck('b.ma_bai_giang')->all();
+            if ($lessonIds === []) {
+                return;
+            }
+            $syncer = new \Scholyx\Modules\AI\Services\LessonRagSyncService();
+            foreach ($lessonIds as $lessonId) {
+                $syncer->syncLesson((string) $lessonId, $actor, $triggerIndexing);
+            }
+        } catch (\Throwable) {
+            // Non-fatal: không làm fail thao tác cập nhật trạng thái cây chương trình
+        }
     }
 
     /**

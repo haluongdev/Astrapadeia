@@ -373,9 +373,12 @@ final class LessonRevisionService
             }
         }
         $topic = DB::connection('pgsql')->table('chu_de')->where('ma_chu_de', $doc['chapterId'])->sharedLock()->first();
-        if (!$topic || strcasecmp($doc['subjectId'], $topic->ma_mon) !== 0) {
+        $normalizedDocSubject = \Scholyx\Modules\Course\Validators\CourseValidator::optionalSubjectId((string) $doc['subjectId'])
+            ?? strtoupper(trim((string) $doc['subjectId']));
+        if (!$topic || strcasecmp($normalizedDocSubject, (string) $topic->ma_mon) !== 0) {
             throw new BadRequestException('Chủ đề không thuộc môn đã chọn');
         }
+        $doc['subjectId'] = (string) $topic->ma_mon;
         $snapshot['document'] = $doc;
         $tokens = $this->checkAssets($input['assetLinks']);
         $existing = array_combine(array_map('strtolower', array_column($snapshot['assetLinks'], 'id')), $snapshot['assetTokens']);

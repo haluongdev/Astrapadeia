@@ -63,7 +63,6 @@ import {
   type VideoSeekRequest,
 } from "../../utils/studentPhase3Helpers";
 import { LESSON_KEY_POINTS } from "../../data/curriculum/lessonKeyPoints";
-import { getLessonExerciseSetFromQTND } from "../../services/questionPoolService";
 
 interface LessonStudyWorkspaceProps {
   lesson: Lesson;
@@ -183,8 +182,9 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
   const [noteDraft, setNoteDraft] = useState<string>(noteValue);
   const [noteSavedToast, setNoteSavedToast] = useState<boolean>(false);
 
-  // Bài tập luyện tập gắn với bài học
+  // Bài tập luyện tập gắn với bài học (chỉ dùng câu hỏi thật từ PostgreSQL, không sinh mock)
   const [lessonQuestions, setLessonQuestions] = useState<Question[]>([]);
+  const [questionsLoading, setQuestionsLoading] = useState<boolean>(false);
   const [selectedAnswers, setSelectedAnswers] = useState<
     Record<string, LessonQuizAnswerValue>
   >({});
@@ -254,8 +254,8 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
       : LESSON_KEY_POINTS[lesson.id] || [];
     setKeyPoints(localKps);
 
-    const localQs = getLessonExerciseSetFromQTND(lesson, qtndQuestions, 30, 30);
-    setLessonQuestions(localQs);
+    setLessonQuestions([]);
+    setQuestionsLoading(true);
 
     let active = true;
     void curriculumApi
@@ -269,11 +269,16 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
     void curriculumApi
       .getLessonQuestions(lesson.id)
       .then((res) => {
-        if (active && Array.isArray(res.items) && res.items.length > 0) {
-          setLessonQuestions(res.items);
+        if (active) {
+          setLessonQuestions(Array.isArray(res.items) ? res.items : []);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setLessonQuestions([]);
+      })
+      .finally(() => {
+        if (active) setQuestionsLoading(false);
+      });
 
     void curriculumApi
       .listComments(lesson.id)
@@ -1064,10 +1069,15 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
         {/* Nội dung Bài tập cho bài học — hiển thị thoáng đầy đủ không ô cuộn cắt chữ */}
         {bottomTab === "exercise" && (
           <div className="p-3.5 space-y-3.5">
-            {visibleQuestions.length === 0 ? (
+            {questionsLoading ? (
               <p className="text-xs text-slate-400">
-                Chưa có câu hỏi bài tập cho bài giảng này. QTND có thể tải lên
-                trong mục Quản trị Nội dung.
+                Đang tải câu hỏi bài tập từ ngân hàng học liệu…
+              </p>
+            ) : visibleQuestions.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                Chưa có câu hỏi bài tập đã xuất bản cho bài giảng này. QTND có
+                thể thêm câu hỏi bài giảng hoặc duyệt câu hỏi cùng chủ đề trong
+                Ngân hàng câu hỏi.
               </p>
             ) : (
               <>

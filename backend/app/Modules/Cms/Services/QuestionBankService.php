@@ -100,7 +100,7 @@ final class QuestionBankService
 
     private function isQuestionInUse(string $id): bool
     {
-        foreach (['cau_hoi_trong_de', 'cau_tra_loi', 'bai_luyen_tap_cau_hoi'] as $table) {
+        foreach (['cau_hoi_trong_de', 'cau_tra_loi', 'bai_luyen_tap_cau_hoi', 'so_cau_sai'] as $table) {
             if ($this->db()->table($table)->where('ma_cau_hoi', $id)->exists()) {
                 return true;
             }

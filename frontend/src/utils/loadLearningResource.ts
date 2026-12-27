@@ -15,14 +15,54 @@ export const SERVER_SUBJECT_MAP: Readonly<Record<string, string>> = {
   LICH_SU: 'su',
   DIA_LI: 'dia',
   TIENG_ANH: 'anh',
-  NGU_VAN: 'van',
-  TIN_HOC: 'tin',
 };
 
+export const UI_SUBJECT_TO_SERVER_CODE: Readonly<Record<string, string>> = {
+  toan: 'TOAN',
+  ly: 'VAT_LI',
+  vat_li: 'VAT_LI',
+  vat_ly: 'VAT_LI',
+  hoa: 'HOA_HOC',
+  hoa_hoc: 'HOA_HOC',
+  sinh: 'SINH_HOC',
+  sinh_hoc: 'SINH_HOC',
+  su: 'LICH_SU',
+  lich_su: 'LICH_SU',
+  dia: 'DIA_LI',
+  dia_li: 'DIA_LI',
+  dia_ly: 'DIA_LI',
+  anh: 'TIENG_ANH',
+  tieng_anh: 'TIENG_ANH',
+  van: 'NGU_VAN',
+  ngu_van: 'NGU_VAN',
+  tin: 'TIN_HOC',
+  tin_hoc: 'TIN_HOC',
+  ktpl: 'GDKTPL',
+  gdktpl: 'GDKTPL',
+  cong_nghe: 'CONG_NGHE',
+};
+
+/**
+ * Chuẩn hóa `ma_mon` từ PostgreSQL sang ID UI:
+ * - Giữ 7 alias kinh điển (`TOAN` -> `toan`, `VAT_LI` -> `ly`, ..., `TIENG_ANH` -> `anh`).
+ * - Bảo toàn nguyên mã chuẩn viết hoa từ DB cho mọi môn mới/động (`TIN_HOC`, `CONG_NGHE`, `GDKTPL`...)
+ *   để không bao giờ bị cắt mã `'tin' -> 'TIN'`.
+ */
 export function normalizeServerSubjectId(rawCode?: string | null, fallback = 'toan'): string {
   const key = String(rawCode ?? '').trim().toUpperCase();
   if (!key) return fallback;
-  return SERVER_SUBJECT_MAP[key] ?? key.toLowerCase();
+  return SERVER_SUBJECT_MAP[key] ?? key;
+}
+
+/**
+ * Chuyển ngược ID môn trên UI (alias ngắn hoặc mã chuẩn DB như `TIN_HOC`, `CONG_NGHE`)
+ * về mã chuẩn `ma_mon` gửi lên Backend API.
+ */
+export function toServerSubjectCode(rawSubjectId?: string | null): string {
+  const trimmed = String(rawSubjectId ?? '').trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  return UI_SUBJECT_TO_SERVER_CODE[lower] ?? trimmed.toUpperCase();
 }
 
 export function canPersistUserScopedState(hydratedUserId: string, activeUserId: string): boolean {

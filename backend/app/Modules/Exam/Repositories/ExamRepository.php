@@ -56,6 +56,20 @@ final class ExamRepository
         return $row;
     }
 
+    public static function isExamHierarchyPublished(?array $exam): bool
+    {
+        if ($exam === null || (string)($exam['trang_thai'] ?? '') !== 'published') {
+            return false;
+        }
+        if (isset($exam['subject_status']) && (string)$exam['subject_status'] !== 'published') {
+            return false;
+        }
+        if (isset($exam['course_status']) && $exam['course_status'] !== null && (string)$exam['course_status'] !== 'published') {
+            return false;
+        }
+        return true;
+    }
+
     /**
      * @param array<string, mixed> $filters
      * @return array{items: array<int, array<string, mixed>>, total: int}
@@ -63,7 +77,11 @@ final class ExamRepository
     public function listPublished(array $filters): array
     {
         $params = [];
-        $clauses = ["d.trang_thai = 'published'"];
+        $clauses = [
+            "d.trang_thai = 'published'",
+            "m.trang_thai = 'published'",
+            "(m.ma_khoa IS NULL OR k.trang_thai = 'published')",
+        ];
 
         if (!empty($filters['subjectId'])) {
             $params[':subj_id'] = $filters['subjectId'];
@@ -95,6 +113,8 @@ final class ExamRepository
         $cntStmt = $this->pdo->prepare(
             "SELECT COUNT(*)::int AS cnt
              FROM de_thi d
+             JOIN mon_hoc m ON m.ma_mon = d.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              LEFT JOIN de_thi_day_du v ON v.ma_de = d.ma_de
              WHERE {$whereSql}"
         );
@@ -117,6 +137,8 @@ final class ExamRepository
                COALESCE(v.muc_do_de, 'hon_hop') AS muc_do_de,
                COALESCE(v.so_luot_thi, 0)::int AS so_luot_thi
              FROM de_thi d
+             JOIN mon_hoc m ON m.ma_mon = d.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              LEFT JOIN de_thi_day_du v ON v.ma_de = d.ma_de
              WHERE {$whereSql}
              ORDER BY d.created_at DESC, d.ma_de ASC
@@ -145,6 +167,8 @@ final class ExamRepository
             "SELECT
                d.*,
                v.ten_mon,
+               m.trang_thai AS subject_status,
+               k.trang_thai AS course_status,
                COALESCE(v.so_phan, 0)::int AS so_phan,
                COALESCE(v.so_cau_thuc_te, 0)::int AS so_cau_thuc_te,
                COALESCE(v.tong_diem_toi_da, 0) AS tong_diem_toi_da,
@@ -154,6 +178,8 @@ final class ExamRepository
                COALESCE(v.muc_do_de, 'hon_hop') AS muc_do_de,
                COALESCE(v.so_luot_thi, 0)::int AS so_luot_thi
              FROM de_thi d
+             LEFT JOIN mon_hoc m ON m.ma_mon = d.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              LEFT JOIN de_thi_day_du v ON v.ma_de = d.ma_de
              WHERE d.ma_de = :id
                 OR (d.slug IS NOT NULL AND lower(d.slug) = lower(:slug))

@@ -62,25 +62,43 @@ final class PracticeRepository
         $topicName = null;
 
         if ($resolvedSubjectId !== null && $resolvedSubjectId !== '') {
-            $subStmt = $this->pdo->prepare('SELECT ma_mon FROM mon_hoc WHERE ma_mon = :id LIMIT 1');
+            $subStmt = $this->pdo->prepare(
+                "SELECT m.ma_mon, m.trang_thai AS subject_status, k.trang_thai AS course_status
+                 FROM mon_hoc m
+                 LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
+                 WHERE m.ma_mon = :id
+                 LIMIT 1"
+            );
             $subStmt->execute([':id' => $resolvedSubjectId]);
-            $foundSub = $subStmt->fetchColumn();
-            if (!is_string($foundSub) || $foundSub === '') {
-                throw new BadRequestException("Môn học '{$resolvedSubjectId}' không tồn tại trong hệ thống");
+            $subRow = $subStmt->fetch(PDO::FETCH_ASSOC);
+            if (
+                !$subRow
+                || (string)($subRow['subject_status'] ?? '') !== 'published'
+                || ($subRow['course_status'] !== null && (string)$subRow['course_status'] !== 'published')
+            ) {
+                throw new BadRequestException("Môn học '{$resolvedSubjectId}' không tồn tại hoặc không khả dụng");
             }
-            $resolvedSubjectId = $foundSub;
+            $resolvedSubjectId = (string)$subRow['ma_mon'];
         }
 
         if ($resolvedTopicId !== null && $resolvedTopicId !== '') {
             $topStmt = $this->pdo->prepare(
-                "SELECT ma_chu_de, ma_mon, ten_chu_de, trang_thai
-                 FROM chu_de
-                 WHERE ma_chu_de = :id
+                "SELECT c.ma_chu_de, c.ma_mon, c.ten_chu_de, c.trang_thai,
+                        m.trang_thai AS subject_status, k.trang_thai AS course_status
+                 FROM chu_de c
+                 JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+                 LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
+                 WHERE c.ma_chu_de = :id
                  LIMIT 1"
             );
             $topStmt->execute([':id' => $resolvedTopicId]);
             $topRow = $topStmt->fetch(PDO::FETCH_ASSOC);
-            if (!$topRow || ($topRow['trang_thai'] ?? '') !== 'published') {
+            if (
+                !$topRow
+                || ($topRow['trang_thai'] ?? '') !== 'published'
+                || ($topRow['subject_status'] ?? '') !== 'published'
+                || ($topRow['course_status'] !== null && (string)$topRow['course_status'] !== 'published')
+            ) {
                 throw new BadRequestException("Chủ đề '{$resolvedTopicId}' không tồn tại hoặc không khả dụng");
             }
             if ($resolvedSubjectId !== null && (string)$topRow['ma_mon'] !== $resolvedSubjectId) {
@@ -107,24 +125,31 @@ final class PracticeRepository
     {
         $params = [];
         $clauses = [
-            "trang_thai = 'published'",
-            "ma_bai NOT LIKE 'BLT_MISTAKE_%'",
-            "ma_bai !~ '^BLT_[A-Z0-9_]+_[0-9]{10,}_[0-9]+$'",
+            "blt.trang_thai = 'published'",
+            "blt.ma_bai NOT LIKE 'BLT_MISTAKE_%'",
+            "blt.ma_bai !~ '^BLT_[A-Z0-9_]+_[0-9]{10,}_[0-9]+$'",
+            "(blt.ma_chu_de IS NULL OR c.trang_thai = 'published')",
+            "(m.ma_mon IS NULL OR m.trang_thai = 'published')",
+            "(m.ma_khoa IS NULL OR k.trang_thai = 'published')",
         ];
         if (!empty($filters['topicId'])) {
             $params[':topic_id'] = $filters['topicId'];
-            $clauses[] = 'ma_chu_de = :topic_id';
+            $clauses[] = 'blt.ma_chu_de = :topic_id';
         }
         if (!empty($filters['subjectId'])) {
             $params[':subject_id'] = $filters['subjectId'];
-            $clauses[] = 'ma_mon = :subject_id';
+            $clauses[] = 'blt.ma_mon = :subject_id';
         }
         $whereSql = implode(' AND ', $clauses);
         $stmt = $this->pdo->prepare(
-            "SELECT ma_bai, ma_chu_de, ten_bai, so_cau, muc_do, dinh_dang_cau, ma_mon, che_do_hoc, muc_truy_cap, trang_thai
-             FROM bai_luyen_tap
+            "SELECT blt.ma_bai, blt.ma_chu_de, blt.ten_bai, blt.so_cau, blt.muc_do, blt.dinh_dang_cau,
+                    blt.ma_mon, blt.che_do_hoc, blt.muc_truy_cap, blt.trang_thai
+             FROM bai_luyen_tap blt
+             LEFT JOIN chu_de c ON c.ma_chu_de = blt.ma_chu_de
+             LEFT JOIN mon_hoc m ON m.ma_mon = COALESCE(blt.ma_mon, c.ma_mon)
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              WHERE {$whereSql}
-             ORDER BY created_at DESC"
+             ORDER BY blt.created_at DESC"
         );
         $stmt->execute($params);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -554,55 +579,81 @@ final class PracticeRepository
 
         // 1. Mistake retry mode (Luyện lại câu hỏi sai từ Sổ câu sai)
         if ($retryMistakes || (is_array($questionIds) && count($questionIds) > 0)) {
-            $params = [':acc_id' => $accountId];
-            $clauses = [
-                's.ma_tai_khoan = :acc_id',
-                "q.trang_thai = 'published'",
-                "(q.ma_ngan_hang IS NULL OR b.trang_thai = 'active')",
-            ];
+            $fetchEligibleMistakes = function (?array $explicitQuestionIds) use (
+                $accountId,
+                $isVip,
+                $subjectId,
+                $topicId,
+                $questionCount
+            ): array {
+                $params = [':acc_id' => $accountId];
+                $clauses = [
+                    's.ma_tai_khoan = :acc_id',
+                    "q.trang_thai = 'published'",
+                    'q.da_duyet = true',
+                    "c.trang_thai = 'published'",
+                    "m.trang_thai = 'published'",
+                    "(m.ma_khoa IS NULL OR k.trang_thai = 'published')",
+                    "(q.ma_ngan_hang IS NULL OR b.trang_thai = 'active')",
+                ];
 
-            if (is_array($questionIds) && count($questionIds) > 0) {
-                $params[':q_ids'] = DatabaseConnection::toPgTextArray($questionIds);
-                $clauses[] = 'q.ma_cau_hoi = ANY(CAST(:q_ids AS text[]))';
-            } else {
-                $clauses[] = 's.da_khac_phuc = false';
-            }
+                if (!$isVip) {
+                    $clauses[] = "q.muc_truy_cap IN ('public', 'free')";
+                    $clauses[] = "(q.ma_ngan_hang IS NULL OR b.muc_truy_cap IN ('public', 'free'))";
+                }
 
-            if ($subjectId) {
-                $params[':subj_id'] = $subjectId;
-                $clauses[] = 'c.ma_mon = :subj_id';
-            }
-            if ($topicId) {
-                $params[':topic_id'] = $topicId;
-                $clauses[] = 'q.ma_chu_de = :topic_id';
-            }
+                if (is_array($explicitQuestionIds) && count($explicitQuestionIds) > 0) {
+                    $params[':q_ids'] = DatabaseConnection::toPgTextArray($explicitQuestionIds);
+                    $clauses[] = 'q.ma_cau_hoi = ANY(CAST(:q_ids AS text[]))';
+                } else {
+                    $clauses[] = 's.da_khac_phuc = false';
+                }
 
-            $whereSql = implode(' AND ', $clauses);
-            $mStmt = $this->pdo->prepare(
-                "SELECT
-                   q.ma_cau_hoi, q.ma_ngan_hang, q.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
-                   q.noi_dung, q.dinh_dang_cau, q.muc_do, q.du_lieu_cau_hoi, q.dap_an_dung,
-                   q.loi_giai, q.sai_so_cho_phep, q.huong_dan_cham, q.the, q.muc_truy_cap, q.trang_thai, q.phien_ban
-                 FROM so_cau_sai s
-                 JOIN cau_hoi q ON q.ma_cau_hoi = s.ma_cau_hoi
-                 JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
-                 LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
-                 WHERE {$whereSql}
-                 ORDER BY
-                   CASE
-                     WHEN COALESCE(s.streak_khac_phuc, 0) = 0 THEN 0
-                     WHEN s.lan_on_tiep_theo IS NULL OR s.lan_on_tiep_theo <= NOW() THEN 1
-                     ELSE 2
-                   END ASC,
-                   RANDOM()
-                 LIMIT :lim"
-            );
-            foreach ($params as $k => $v) {
-                $mStmt->bindValue($k, $v);
+                if ($subjectId) {
+                    $params[':subj_id'] = $subjectId;
+                    $clauses[] = 'c.ma_mon = :subj_id';
+                }
+                if ($topicId) {
+                    $params[':topic_id'] = $topicId;
+                    $clauses[] = 'q.ma_chu_de = :topic_id';
+                }
+
+                $whereSql = implode(' AND ', $clauses);
+                $mStmt = $this->pdo->prepare(
+                    "SELECT
+                       q.ma_cau_hoi, q.ma_ngan_hang, q.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
+                       q.noi_dung, q.dinh_dang_cau, q.muc_do, q.du_lieu_cau_hoi, q.dap_an_dung,
+                       q.loi_giai, q.sai_so_cho_phep, q.huong_dan_cham, q.the, q.muc_truy_cap, q.trang_thai, q.phien_ban
+                     FROM so_cau_sai s
+                     JOIN cau_hoi q ON q.ma_cau_hoi = s.ma_cau_hoi
+                     JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+                     JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+                     LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
+                     LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
+                     WHERE {$whereSql}
+                     ORDER BY
+                       CASE
+                         WHEN COALESCE(s.streak_khac_phuc, 0) = 0 THEN 0
+                         WHEN s.lan_on_tiep_theo IS NULL OR s.lan_on_tiep_theo <= NOW() THEN 1
+                         ELSE 2
+                       END ASC,
+                       RANDOM()
+                     LIMIT :lim"
+                );
+                foreach ($params as $k => $v) {
+                    $mStmt->bindValue($k, $v);
+                }
+                $mStmt->bindValue(':lim', $questionCount, PDO::PARAM_INT);
+                $mStmt->execute();
+                return array_map([QuestionRepository::class, 'normalizeRow'], $mStmt->fetchAll(PDO::FETCH_ASSOC));
+            };
+
+            $mistakeQuestions = $fetchEligibleMistakes($questionIds);
+            // Nếu tab cũ gửi lên `questionIds` nhưng toàn bộ các câu đó vừa bị archived hoặc vượt tầng VIP ->
+            // êm ái fallback sang các câu sai hợp lệ còn lại của học sinh (không văng 400 oan).
+            if (count($mistakeQuestions) === 0 && $retryMistakes && is_array($questionIds) && count($questionIds) > 0) {
+                $mistakeQuestions = $fetchEligibleMistakes(null);
             }
-            $mStmt->bindValue(':lim', $questionCount, PDO::PARAM_INT);
-            $mStmt->execute();
-            $mistakeQuestions = array_map([QuestionRepository::class, 'normalizeRow'], $mStmt->fetchAll(PDO::FETCH_ASSOC));
 
             $criteriaMeta = [
                 'subjectId' => $subjectId,
@@ -674,6 +725,8 @@ final class PracticeRepository
             "q.trang_thai = 'published'",
             "q.da_duyet = true",
             "c.trang_thai = 'published'",
+            "m.trang_thai = 'published'",
+            "(m.ma_khoa IS NULL OR k.trang_thai = 'published')",
             "(q.ma_ngan_hang IS NULL OR b.trang_thai = 'active')",
         ];
 
@@ -711,6 +764,8 @@ final class PracticeRepository
             "SELECT COUNT(*)::int AS cnt
              FROM cau_hoi q
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
              WHERE {$whereSql}"
         );
@@ -741,6 +796,8 @@ final class PracticeRepository
                q.trang_thai, q.phien_ban
              FROM cau_hoi q
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
              WHERE {$whereSql}
              ORDER BY RANDOM()
@@ -1059,9 +1116,30 @@ final class PracticeRepository
         $exists = $exStmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$exists && $mistakeBookLimit !== null) {
-            $cntStmt = $this->pdo->prepare(
-                'SELECT COUNT(*)::int AS cnt FROM so_cau_sai WHERE ma_tai_khoan = :acc_id AND da_khac_phuc = false'
-            );
+            // Chỉ tính các câu sai đang khả dụng (published + da_duyet + chuỗi cha published + hợp lệ gói truy cập)
+            // vào hạn mức 50 câu của tài khoản Free — câu đã archived hoặc khóa VIP không bao giờ chiếm quota.
+            $isVip = $this->hasActiveVipEntitlement($accountId);
+            $tierFilterSql = $isVip
+                ? ''
+                : " AND q.muc_truy_cap IN ('public', 'free') AND (q.ma_ngan_hang IS NULL OR b.muc_truy_cap IN ('public', 'free'))";
+
+            $activeOpenSql = "SELECT COUNT(*)::int AS cnt
+                 FROM so_cau_sai s
+                 JOIN cau_hoi q ON q.ma_cau_hoi = s.ma_cau_hoi
+                 JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+                 JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+                 LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
+                 LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
+                 WHERE s.ma_tai_khoan = :acc_id
+                   AND s.da_khac_phuc = false
+                   AND q.trang_thai = 'published'
+                   AND q.da_duyet = true
+                   AND c.trang_thai = 'published'
+                   AND m.trang_thai = 'published'
+                   AND (m.ma_khoa IS NULL OR k.trang_thai = 'published')
+                   AND (q.ma_ngan_hang IS NULL OR b.trang_thai = 'active'){$tierFilterSql}";
+
+            $cntStmt = $this->pdo->prepare($activeOpenSql);
             $cntStmt->execute([':acc_id' => $accountId]);
             $currentOpen = (int)($cntStmt->fetch(PDO::FETCH_ASSOC)['cnt'] ?? 0);
 
@@ -1076,12 +1154,10 @@ final class PracticeRepository
                 );
                 $delStmt->execute([':acc_id' => $accountId]);
 
-                $recheckStmt = $this->pdo->prepare(
-                    'SELECT COUNT(*)::int AS cnt FROM so_cau_sai WHERE ma_tai_khoan = :acc_id'
-                );
+                $recheckStmt = $this->pdo->prepare($activeOpenSql);
                 $recheckStmt->execute([':acc_id' => $accountId]);
-                $totalCnt = (int)($recheckStmt->fetch(PDO::FETCH_ASSOC)['cnt'] ?? 0);
-                if ($totalCnt >= $mistakeBookLimit) {
+                $activeOpenAfter = (int)($recheckStmt->fetch(PDO::FETCH_ASSOC)['cnt'] ?? 0);
+                if ($activeOpenAfter >= $mistakeBookLimit) {
                     return;
                 }
             }
@@ -1161,8 +1237,13 @@ final class PracticeRepository
      */
     public function listMistakes(string $accountId, bool $includeResolved = false): array
     {
+        $isVip = $this->hasActiveVipEntitlement($accountId);
+        $tierFilterSql = $isVip
+            ? ''
+            : "\n               AND q.muc_truy_cap IN ('public', 'free')\n               AND (q.ma_ngan_hang IS NULL OR b.muc_truy_cap IN ('public', 'free'))";
+
         $stmt = $this->pdo->prepare(
-            'SELECT
+            "SELECT
                s.id, s.ma_tai_khoan, s.ma_cau_hoi, s.ma_bai_lam,
                s.so_lan_sai, s.da_khac_phuc, s.streak_khac_phuc, s.lan_on_tiep_theo, s.lan_sai_cuoi,
                (s.da_khac_phuc = false AND (s.lan_on_tiep_theo IS NULL OR s.lan_on_tiep_theo <= NOW())) AS is_due,
@@ -1173,8 +1254,16 @@ final class PracticeRepository
              JOIN cau_hoi q ON q.ma_cau_hoi = s.ma_cau_hoi
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
              JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
              LEFT JOIN cau_tra_loi ctl ON ctl.ma_bai_lam = s.ma_bai_lam AND ctl.ma_cau_hoi = s.ma_cau_hoi
              WHERE s.ma_tai_khoan = :acc_id
+               AND q.trang_thai = 'published'
+               AND q.da_duyet = true
+               AND c.trang_thai = 'published'
+               AND m.trang_thai = 'published'
+               AND (m.ma_khoa IS NULL OR k.trang_thai = 'published')
+               AND (q.ma_ngan_hang IS NULL OR b.trang_thai = 'active'){$tierFilterSql}
                AND (
                  CAST(:inc AS boolean)
                  OR (s.da_khac_phuc = false AND (s.lan_on_tiep_theo IS NULL OR s.lan_on_tiep_theo <= NOW()))
@@ -1187,7 +1276,7 @@ final class PracticeRepository
                  ELSE 3
                END ASC,
                s.lan_sai_cuoi DESC
-             LIMIT 100'
+             LIMIT 100"
         );
         $stmt->bindValue(':acc_id', $accountId);
         $stmt->bindValue(':inc', $includeResolved, PDO::PARAM_BOOL);

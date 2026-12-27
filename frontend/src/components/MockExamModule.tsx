@@ -47,22 +47,16 @@ import {
   type ApiExamLeaderboard,
   type SubmittedAnswerPayload
 } from '../services/learningApi';
+import {
+  normalizeServerSubjectId,
+  toServerSubjectCode,
+} from '../utils/loadLearningResource';
 import confetti from 'canvas-confetti';
 
 interface MockExamModuleProps {
   onOpenVIPModal: () => void;
   onAskAIQuestion: (question: Question) => void;
 }
-
-const SUBJECT_CODE_TO_UI: Record<string, string> = {
-  TOAN: 'toan',
-  TIENG_ANH: 'anh',
-  VAT_LI: 'ly',
-  HOA_HOC: 'hoa',
-  SINH_HOC: 'sinh',
-  LICH_SU: 'su',
-  DIA_LI: 'dia',
-};
 
 const SUBJECT_CODE_LABELS: Record<string, string> = {
   TOAN: 'Toán học',
@@ -119,7 +113,7 @@ function mapApiQuestionToUiQuestion(q: ApiQuestion): Question & { sectionId?: st
 
   return {
     id: q.ma_cau_hoi,
-    subjectId: q.ma_mon ? (SUBJECT_CODE_TO_UI[q.ma_mon] ?? q.ma_mon.toLowerCase()) : 'toan',
+    subjectId: normalizeServerSubjectId(q.ma_mon),
     grade: (q.khoi_lop as 10 | 11 | 12) || 12,
     chapterId: q.ma_chu_de,
     topic: q.ten_chu_de || q.ma_chu_de,
@@ -152,6 +146,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 }) => {
   const {
     currentUser,
+    subjects: contextSubjects,
     questions,
     examSubmissions,
     submitExamOrPractice,
@@ -806,7 +801,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
         id: result.attemptId,
         examId: result.examId || activeExam?.ma_de || '',
         examTitle: result.examTitle || activeExam?.tieu_de || 'Đề thi thử THPT',
-        subjectId: SUBJECT_CODE_TO_UI[result.subjectId || activeExam?.ma_mon || 'TOAN'] || 'toan',
+        subjectId: normalizeServerSubjectId(result.subjectId || activeExam?.ma_mon || 'TOAN'),
         userId: currentUser.id,
         startedAt: result.startedAt || new Date().toISOString(),
         submittedAt: result.submittedAt || new Date().toISOString(),
@@ -1130,7 +1125,10 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
               >
                 Tất Cả Môn
               </button>
-              {Object.entries(SUBJECT_CODE_LABELS).map(([code, name]) => (
+              {(contextSubjects.length > 0
+                ? contextSubjects.map((s) => [toServerSubjectCode(s.code || s.id), s.name] as [string, string])
+                : Object.entries(SUBJECT_CODE_LABELS)
+              ).map(([code, name]) => (
                 <button
                   key={code}
                   onClick={() => setSelectedSubject(code)}
@@ -2027,8 +2025,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                         </button>
                         <button
                           onClick={() => {
-                            const rawSub = String(item.subjectId || serverResult.subjectId || activeExam?.ma_mon || 'TOAN').toUpperCase();
-                            const resolvedUiSubject = SUBJECT_CODE_TO_UI[rawSub] ?? rawSub.toLowerCase();
+                            const resolvedUiSubject = normalizeServerSubjectId(
+                              item.subjectId || serverResult.subjectId || activeExam?.ma_mon || 'TOAN',
+                            );
                             onAskAIQuestion({
                               id: item.questionId,
                               subjectId: resolvedUiSubject,

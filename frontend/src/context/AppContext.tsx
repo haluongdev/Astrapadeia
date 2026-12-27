@@ -899,7 +899,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser.id]);
 
   useEffect(() => {
-    if (currentUser.id !== 'guest' && currentUser.role === 'student') {
+    if (
+      currentUser.role === 'guest' ||
+      (currentUser.id !== 'guest' && currentUser.role === 'student')
+    ) {
       void refreshLearningState();
     }
   }, [currentUser.id, currentUser.role, refreshLearningState]);

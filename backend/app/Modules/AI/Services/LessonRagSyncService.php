@@ -66,9 +66,14 @@ final class LessonRagSyncService
             $lessonStmt = $pdo->prepare(
                 'SELECT b.ma_bai_giang, b.ma_chu_de, b.tieu_de, b.mo_ta, b.noi_dung,
                         b.trang_thai, b.muc_truy_cap, b.cms_published_key_points,
-                        c.ma_mon, c.ten_chu_de, c.khoi_lop
+                        c.ma_mon, c.ten_chu_de, c.khoi_lop,
+                        c.trang_thai AS topic_status,
+                        m.trang_thai AS subject_status,
+                        k.trang_thai AS course_status
                  FROM bai_giang b
                  JOIN chu_de c ON c.ma_chu_de = b.ma_chu_de
+                 JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+                 LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
                  WHERE b.ma_bai_giang = :lid
                  LIMIT 1'
             );
@@ -99,8 +104,14 @@ final class LessonRagSyncService
 
             $targetDocId = $existing !== null ? (string)$existing['ma_tai_lieu'] : $docId;
 
-            // Trường hợp 1: Bài giảng không tồn tại hoặc không còn ở trạng thái published (draft / archived) -> thu hồi & dọn chunk
-            if (!is_array($lesson) || (string)($lesson['trang_thai'] ?? '') !== 'published') {
+            // Trường hợp 1: Bài giảng không tồn tại hoặc bài giảng / chuỗi chủ đề-môn-khóa không còn published -> thu hồi & dọn chunk
+            $hierarchyPublished = is_array($lesson)
+                && (string)($lesson['trang_thai'] ?? '') === 'published'
+                && (string)($lesson['topic_status'] ?? 'published') === 'published'
+                && (string)($lesson['subject_status'] ?? 'published') === 'published'
+                && ($lesson['course_status'] === null || (string)$lesson['course_status'] === 'published');
+
+            if (!$hierarchyPublished) {
                 if ($existing === null) {
                     return [
                         'action' => 'skipped_unpublished',

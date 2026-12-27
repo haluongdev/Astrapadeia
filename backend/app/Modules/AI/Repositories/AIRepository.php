@@ -1250,13 +1250,17 @@ final class AIRepository
         $stmt = $this->pdo->prepare(
             'SELECT q.ma_cau_hoi, q.noi_dung, q.dinh_dang_cau, q.muc_do,
                     q.du_lieu_cau_hoi, q.dap_an_dung, q.loi_giai,
-                    q.trang_thai, q.muc_truy_cap,
+                    q.trang_thai, q.da_duyet, q.muc_truy_cap,
                     b.muc_truy_cap AS bank_muc_truy_cap,
                     b.trang_thai AS bank_trang_thai,
-                    c.ma_chu_de, c.ten_chu_de, c.ma_mon, m.ten_mon
+                    c.ma_chu_de, c.ten_chu_de, c.ma_mon, m.ten_mon,
+                    c.trang_thai AS topic_status,
+                    m.trang_thai AS subject_status,
+                    k.trang_thai AS course_status
              FROM cau_hoi q
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
              LEFT JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
              WHERE q.ma_cau_hoi = :qid
              LIMIT 1'
@@ -2244,8 +2248,11 @@ final class AIRepository
                      FROM tien_do_chu_de td
                      JOIN chu_de c ON c.ma_chu_de = td.ma_chu_de
                      JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+                     LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
                      WHERE td.ma_ho_so = :hs
                        AND c.trang_thai = 'published'
+                       AND m.trang_thai = 'published'
+                       AND (m.ma_khoa IS NULL OR k.trang_thai = 'published')
                      ORDER BY
                        {$tdOrderSql}
                      LIMIT 25"
@@ -2502,6 +2509,7 @@ final class AIRepository
             FROM bai_giang b
             JOIN chu_de c ON c.ma_chu_de = b.ma_chu_de
             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+            LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
             LEFT JOIN tien_do_bai_giang td
               ON td.ma_bai_giang = b.ma_bai_giang AND td.ma_tai_khoan = :acc_td
             LEFT JOIN ho_so_hoc_tap hs
@@ -2510,6 +2518,8 @@ final class AIRepository
               ON tdc.ma_ho_so = hs.ma_ho_so AND tdc.ma_chu_de = b.ma_chu_de
             WHERE b.trang_thai = 'published'
               AND c.trang_thai = 'published'
+              AND m.trang_thai = 'published'
+              AND (m.ma_khoa IS NULL OR k.trang_thai = 'published')
               AND COALESCE(b.muc_truy_cap, 'free') IN ({$tierInSql})
               AND {$lessonScopeSql}
             ORDER BY
@@ -2603,6 +2613,7 @@ final class AIRepository
                 tdc.muc_thanh_thao
             FROM chu_de c
             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+            LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
             JOIN (
                 SELECT q.ma_chu_de, COUNT(*)::int AS available_questions
                 FROM cau_hoi q
@@ -2617,6 +2628,8 @@ final class AIRepository
             LEFT JOIN tien_do_chu_de tdc
               ON tdc.ma_ho_so = hs.ma_ho_so AND tdc.ma_chu_de = c.ma_chu_de
             WHERE c.trang_thai = 'published'
+              AND m.trang_thai = 'published'
+              AND (m.ma_khoa IS NULL OR k.trang_thai = 'published')
               AND qc.available_questions > 0
               AND {$pracScopeSql}
             ORDER BY

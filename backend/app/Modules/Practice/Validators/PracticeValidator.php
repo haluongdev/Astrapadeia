@@ -39,6 +39,17 @@ final class PracticeValidator
         'anh' => 'TIENG_ANH',
         'tieng_anh' => 'TIENG_ANH',
         'TIENG_ANH' => 'TIENG_ANH',
+        'van' => 'NGU_VAN',
+        'ngu_van' => 'NGU_VAN',
+        'NGU_VAN' => 'NGU_VAN',
+        'tin' => 'TIN_HOC',
+        'tin_hoc' => 'TIN_HOC',
+        'TIN_HOC' => 'TIN_HOC',
+        'ktpl' => 'GDKTPL',
+        'gdktpl' => 'GDKTPL',
+        'GDKTPL' => 'GDKTPL',
+        'cong_nghe' => 'CONG_NGHE',
+        'CONG_NGHE' => 'CONG_NGHE',
     ];
 
     public const LEVEL_ALIAS = [
