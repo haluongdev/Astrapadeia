@@ -600,6 +600,8 @@ header .astr-header-btn {
   border: none !important;
   box-shadow: none !important;
   color: #ffffff !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
 }
 header .astr-header-btn:hover {
   background: rgba(56, 189, 248, 0.18) !important;
@@ -641,9 +643,16 @@ html[data-theme="day"] footer * {
   color: #0c2d57 !important;
 }
 
-/* Giữ menu thả (dropdown) bên trong Header ở Ban ngày có nền kính sáng bo tròn + chữ đen sắc nét */
+/* Giữ menu thả (dropdown) bên trong Header ở cả Ban ngày & Ban đêm hoàn toàn đặc (opaque), không bị xuyên chữ nền */
+header .cosmic-card {
+  background: #0c122b !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
 html[data-theme="day"] header .cosmic-card {
-  background: rgba(255, 255, 255, 0.97) !important;
+  background: #ffffff !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border-color: rgba(148, 163, 184, 0.35) !important;
   box-shadow: 0 18px 40px -10px rgba(2, 1, 131, 0.28) !important;
 }

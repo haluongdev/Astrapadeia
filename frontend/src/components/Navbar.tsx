@@ -474,9 +474,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-30 mx-2 sm:mx-4 xl:mx-auto max-w-7xl rounded-b-2xl rounded-t-none border-x border-b border-cyan-400/30 cosmic-glass backdrop-blur-xl shadow-xl">
-      <div className="px-3 sm:px-5 lg:px-6 h-16 flex items-center justify-between gap-4">
-        {/* Left Section: Brand Logo — tách rộng rõ ràng khỏi thanh menu */}
-        <div className="flex items-center gap-2 sm:gap-3 lg:pr-7 lg:mr-6 lg:border-r lg:border-cyan-300/20 shrink-0">
+      <div className="px-3 sm:px-4 xl:px-5 h-16 flex items-center justify-between gap-2 xl:gap-3">
+        {/* Left Section: Brand Logo — tách rõ ràng khỏi thanh menu */}
+        <div className="flex items-center gap-2 sm:gap-2.5 lg:pr-3.5 lg:mr-1.5 xl:pr-5 xl:mr-3 lg:border-r lg:border-cyan-300/20 shrink-0">
           {/* Brand Logo - Click quay về Trang chủ */}
           <button
             onClick={() => navigateTo("home")}
@@ -502,7 +502,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Center Section: Desktop Navigation Links (Nền trùng khối cha, không viền, menu thả mượt) */}
-        <nav className="hidden lg:flex items-center gap-1">
+        <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 min-w-0">
           {primaryNavItems.map((item) => {
             const Icon = item.icon;
             const itemTab = item.params?.tab;
@@ -539,7 +539,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() =>
                       setOpenDropdownId(isConfigAuditOpen ? null : "qtv-config-audit")
                     }
-                    className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                    className="astr-header-btn relative px-2.5 xl:px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{item.label}</span>
@@ -606,7 +606,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     type="button"
                     data-active={isActive ? "true" : "false"}
                     onClick={() => navigateTo("lessons")}
-                    className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                    className="astr-header-btn relative px-2.5 xl:px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{item.label}</span>
@@ -659,7 +659,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     type="button"
                     data-active={isActive ? "true" : "false"}
                     onClick={() => navigateTo("practice-setup")}
-                    className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                    className="astr-header-btn relative px-2.5 xl:px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{item.label}</span>
@@ -715,7 +715,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     type="button"
                     data-active={isActive ? "true" : "false"}
                     onClick={() => navigateTo("exam-catalog")}
-                    className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                    className="astr-header-btn relative px-2.5 xl:px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{item.label}</span>
@@ -777,7 +777,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() =>
                       navigateTo("review-progress", { tab: "progress" })
                     }
-                    className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                    className="astr-header-btn relative px-2.5 xl:px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{item.label}</span>
@@ -826,7 +826,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 data-active={isActive ? "true" : "false"}
                 onClick={() => navigateTo(item.id, item.params)}
-                className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                className="astr-header-btn relative px-2.5 xl:px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
               >
                 <Icon className="w-3.5 h-3.5" />
                 <span>{item.label}</span>
@@ -848,7 +848,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 setShowNotifications(false);
                 setShowUserMenu(false);
               }}
-              className="astr-header-btn px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1"
+              className="astr-header-btn px-2.5 xl:px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1"
               title="Menu mở rộng cho các chức năng khác"
             >
               <MoreHorizontal className="w-4 h-4" />
@@ -861,7 +861,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {showMoreMenu && (
               <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
                 <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/40 shadow-2xl text-xs">
-                  <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 border-b border-white/10 mb-1">
+                  <div className="px-3 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider text-slate-400 border border-white/10 mb-1">
                     Chức Năng Mở Rộng
                   </div>
 
