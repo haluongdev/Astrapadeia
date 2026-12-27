@@ -114,9 +114,9 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     title: 'Chi tiết bài học',
     path: '/lessons/detail',
     category: 'Học tập Học sinh',
-    description: 'Không gian học tập chuyên sâu: Lý thuyết trọng tâm, công thức toán/lý có Lightbox phóng to, video bài giảng, ghi chú cá nhân.',
+    description: 'Không gian học tập chuyên sâu: Lý thuyết trọng tâm, công thức toán/lý có Lightbox phóng to, video bài giảng, ghi chú cá nhân (hỗ trợ học thử bài công khai cho Khách).',
     iconName: 'FileText',
-    allowedRoles: ['student'],
+    allowedRoles: ['student', 'guest'],
     sourceScreens: 'Thư viện bài học (08), Trang chủ (01 - Bento bài học gần đây)',
     targetScreens: 'Thư viện bài học (08), Luyện tập chuyên đề (10), Trợ lý AI (18)',
     implementationStatus: 'Hoàn thành'

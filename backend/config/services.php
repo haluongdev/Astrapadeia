@@ -25,6 +25,7 @@ return [
     'payment' => [
         'webhook_secret' => env('PAYMENT_WEBHOOK_SECRET', ''),
         'mode' => env('PAYMENT_MODE', 'simulation'), // simulation | production
+        'simulation_enabled' => filter_var(env('PAYMENT_SIMULATION_ENABLED', true), FILTER_VALIDATE_BOOL),
         'payos' => [
             'client_id' => env('PAYOS_CLIENT_ID', ''),
             'api_key' => env('PAYOS_API_KEY', ''),

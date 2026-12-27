@@ -1,9 +1,8 @@
 import { useEffect, type Dispatch, type SetStateAction } from 'react';
 import { authApi, type ApiUser } from '../../services/authApi';
 import { isUnauthorized } from '../../services/http/apiClient';
-import { preApi } from '../../services/preApi';
 import { clearActiveSession, loadActiveSessionProfile } from '../../services/localAuthStore';
-import type { UserProfile } from '../../types';
+import type { UserProfile, VIPTier } from '../../types';
 
 export interface ServerSessionHandlers {
   makeGuest: () => UserProfile;
@@ -11,19 +10,65 @@ export interface ServerSessionHandlers {
 }
 
 /**
- * Giữ `currentUser` đồng bộ chính xác với phiên cookie `sx_session` của Backend:
+ * Chuẩn hóa trạng thái VIP duy nhất từ payload Backend (`dang_ky_pre`).
+ * Không tin cờ VIP lưu trong `localStorage`; tự động hạ về `free` khi hết hạn hoặc bị thu hồi.
+ */
+export function resolveServerVipStatus(
+  user: Pick<ApiUser, 'role' | 'vipTier' | 'vipExpiresAt'>,
+  nowMs: number = Date.now()
+): { vipTier: VIPTier; vipExpiresAt?: string } {
+  if (user.role !== 'student') {
+    return { vipTier: 'free', vipExpiresAt: undefined };
+  }
+  if (user.vipTier === 'vip') {
+    if (!user.vipExpiresAt) {
+      return { vipTier: 'vip', vipExpiresAt: undefined };
+    }
+    const expiresMs = Date.parse(user.vipExpiresAt);
+    if (!Number.isNaN(expiresMs) && expiresMs > nowMs) {
+      return { vipTier: 'vip', vipExpiresAt: user.vipExpiresAt };
+    }
+  }
+  return { vipTier: 'free', vipExpiresAt: undefined };
+}
+
+/**
+ * Chỉ hiển thị khung Hộp thư OTP nhanh trong môi trường local development.
+ */
+export function canShowDevOtpPreview(
+  isDev: boolean,
+  hostname: string,
+  devOtp?: string | null
+): boolean {
+  return (
+    isDev &&
+    (hostname === 'localhost' || hostname === '127.0.0.1') &&
+    typeof devOtp === 'string' &&
+    /^\d{6}$/.test(devOtp)
+  );
+}
+
+/**
+ * Chỉ cho phép học sinh đã đăng nhập thật (không phải Guest / QTND / QTV) khởi tạo thanh toán VIP.
+ */
+export function canInitiateStudentVipCheckout(user: Pick<UserProfile, 'id' | 'role'>): boolean {
+  return user.id !== 'guest' && user.role === 'student';
+}
+
+/**
+ * Giữ `currentUser` đồng bộ chính xác với phiên cookie `sx_session` & bảng `dang_ky_pre` của Backend:
  *  1. Khôi phục tạm phiên localStorage (nếu có) để tránh chớp UI, nhưng LUÔN xác thực lại với `/api/auth/me`.
- *  2. Nếu `/api/auth/me` trả về user hợp lệ → đồng bộ `currentUser` theo server (UUID & role thật).
- *  3. Nếu `/api/auth/me` trả về 401 (chưa có cookie hoặc phiên hết hạn) và phiên local là QTND/QTV →
- *     xóa phiên local bị lệch cookie để tránh lỗi "Vui lòng đăng nhập để tiếp tục" trên các màn CMS/Admin.
- *  4. Nếu backend chưa bật (lỗi mạng) → giữ phiên local hoạt động offline mượt mà.
+ *  2. `/api/auth/me` là nguồn sự thật duy nhất về danh tính, role và trạng thái VIP (`vipTier`, `vipExpiresAt`).
+ *  3. Nếu `/api/auth/me` trả về 401 (chưa có cookie hoặc phiên hết hạn/bị thu hồi) →
+ *     xóa phiên local bị lệch cho TẤT CẢ các vai trò (`student`, `qtnd`, `qtv`) để loại bỏ phiên "zombie".
+ *  4. Tự động kiểm tra hạn `vipExpiresAt` và hạ về `free` sạch sẽ khi gói hết hạn (không xóa lịch sử học tập).
  */
 export function useServerSession(
   currentUser: UserProfile,
   setCurrentUser: Dispatch<SetStateAction<UserProfile>>,
   { makeGuest, fromApiUser }: ServerSessionHandlers
 ): void {
-  // 1. Khôi phục nhanh & luôn xác thực lại phiên cookie với Backend
+  // 1. Khôi phục nhanh & luôn xác thực lại phiên cookie + VIP với Backend
   useEffect(() => {
     let alive = true;
     const localProfile = loadActiveSessionProfile();
@@ -40,15 +85,10 @@ export function useServerSession(
       })
       .catch((err) => {
         if (!alive) return;
-        if (
-          isUnauthorized(err) &&
-          localProfile &&
-          (localProfile.role === 'qtnd' || localProfile.role === 'qtv')
-        ) {
+        if (isUnauthorized(err)) {
           clearActiveSession();
           setCurrentUser(makeGuest());
         }
-        // Giữ nguyên khi backend/DB offline (lỗi mạng) hoặc tài khoản học sinh cục bộ
       });
 
     return () => {
@@ -57,27 +97,39 @@ export function useServerSession(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 2. Đồng bộ quyền PRE mô phỏng (chỉ cập nhật khi server trả về hợp lệ, không ghi đè lỗi)
+  // 2. Tự động đồng bộ lại trạng thái VIP từ server khi phiên chuyển sang học sinh hoặc khi sắp hết hạn
   useEffect(() => {
     if (currentUser.id === 'guest' || currentUser.role !== 'student') return;
-    const accountId = currentUser.id;
-    let alive = true;
-    void preApi
-      .demoEntitlement()
-      .then((data) => {
-        if (!alive || !data?.simulation) return;
-        setCurrentUser((prev) => {
-          if (prev.id !== accountId) return prev;
-          if (data.active && data.expiresAt && Date.parse(data.expiresAt) > Date.now()) {
-            return { ...prev, vipTier: 'vip', vipExpiresAt: data.expiresAt };
+    if (currentUser.vipTier !== 'vip' || !currentUser.vipExpiresAt) return;
+
+    const expiresMs = Date.parse(currentUser.vipExpiresAt);
+    if (Number.isNaN(expiresMs)) return;
+
+    const remainingMs = expiresMs - Date.now();
+    if (remainingMs <= 0) {
+      setCurrentUser((prev) =>
+        prev.id === currentUser.id ? { ...prev, vipTier: 'free', vipExpiresAt: undefined } : prev
+      );
+      return;
+    }
+
+    // Hẹn lịch tự động hạ cấp ngay thời điểm gói VIP hết hạn (tối đa giới hạn setTimeout 24h)
+    const timer = window.setTimeout(() => {
+      void authApi
+        .me(5000)
+        .then(({ user }) => {
+          if (user) {
+            setCurrentUser(fromApiUser(user));
           }
-          return prev;
+        })
+        .catch(() => {
+          setCurrentUser((prev) =>
+            prev.id === currentUser.id ? { ...prev, vipTier: 'free', vipExpiresAt: undefined } : prev
+          );
         });
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
+    }, Math.min(remainingMs + 500, 86_400_000));
+
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser.id, currentUser.role]);
+  }, [currentUser.id, currentUser.role, currentUser.vipTier, currentUser.vipExpiresAt]);
 }

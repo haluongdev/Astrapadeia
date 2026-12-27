@@ -62,10 +62,13 @@ final class AuthService
      */
     public function publicAccountWithRole(array $account): array
     {
-        $roles = (new AccountRepository(DatabaseConnection::getInstance()))->systemRoles((string)$account['id']);
+        $pdo = DatabaseConnection::getInstance();
+        $accountId = (string)$account['id'];
+        $roles = (new AccountRepository($pdo))->systemRoles($accountId);
         $role = in_array('qtv', $roles, true)
             ? 'qtv'
             : (in_array('qtnd', $roles, true) ? 'qtnd' : 'student');
+        $vip = \Scholyx\Modules\Billing\Services\VipEntitlementService::userVipSummary($pdo, $accountId, $role);
 
         return [
             'id' => $account['id'],
@@ -75,6 +78,8 @@ final class AuthService
             'grade' => isset($account['grade']) && $account['grade'] !== null ? (int)$account['grade'] : null,
             'status' => $account['status'],
             'role' => $role,
+            'vipTier' => $vip['vipTier'],
+            'vipExpiresAt' => $vip['vipExpiresAt'],
         ];
     }
 
@@ -159,8 +164,9 @@ final class AuthService
 
     /**
      * @param array<string, mixed> $input
+     * @return array{code: string, deliveryMode: 'gmail_sent'|'local_preview', deliveryMessage: string}
      */
-    public function register(array $input): void
+    public function register(array $input): array
     {
         $normalizedEmail = Guards::normalizeIdentifier($input['email'] ?? null);
         $fullName = $input['fullName'] ?? null;
@@ -197,14 +203,14 @@ final class AuthService
         }
 
         try {
-            UnitOfWork::withTransaction(function (PDO $txPdo) use (
+            $code = UnitOfWork::withTransaction(function (PDO $txPdo) use (
                 $fullName,
                 $normalizedEmail,
                 $grade,
                 $password,
                 $termsVersion,
                 $privacyVersion
-            ): void {
+            ): string {
                 $passwordHash = Hash::hashPassword($password);
                 $accountId = (new AccountRepository($txPdo))->createStudent([
                     'fullName' => trim($fullName),
@@ -214,8 +220,9 @@ final class AuthService
                     'termsVersion' => (string)$termsVersion,
                     'privacyVersion' => (string)$privacyVersion,
                 ]);
-                $this->issueOtp($txPdo, $accountId, 'activate');
+                $issuedCode = $this->issueOtp($txPdo, $accountId, 'activate');
                 (new AuditLogRepository($txPdo))->record($accountId, 'REGISTER_PENDING', $accountId);
+                return $issuedCode;
             });
         } catch (\Throwable $e) {
             if (DatabaseConnection::isUniqueViolation($e)) {
@@ -223,9 +230,20 @@ final class AuthService
             }
             throw $e;
         }
+
+        $delivery = OtpMailSender::send($normalizedEmail, trim($fullName), $code, 'activate');
+
+        return [
+            'code' => $code,
+            'deliveryMode' => $delivery['deliveryMode'],
+            'deliveryMessage' => $delivery['message'],
+        ];
     }
 
-    public function resendOtp(mixed $rawEmail, mixed $rawPurpose = null): ?string
+    /**
+     * @return array{code: string, deliveryMode: 'gmail_sent'|'local_preview', deliveryMessage: string}|null
+     */
+    public function resendOtp(mixed $rawEmail, mixed $rawPurpose = null): ?array
     {
         $email = Guards::normalizeIdentifier($rawEmail);
         $purpose = $rawPurpose === 'reset' ? 'reset' : 'activate';
@@ -233,7 +251,7 @@ final class AuthService
             throw new BadRequestException('Địa chỉ email không hợp lệ');
         }
 
-        return UnitOfWork::withTransaction(function (PDO $pdo) use ($email, $purpose): ?string {
+        $issued = UnitOfWork::withTransaction(function (PDO $pdo) use ($email, $purpose): ?string {
             $accounts = new AccountRepository($pdo);
             $accountId = $purpose === 'activate'
                 ? $accounts->findPendingIdByEmail($email)
@@ -245,6 +263,17 @@ final class AuthService
             (new AuditLogRepository($pdo))->record($accountId, 'OTP_RESEND_REQUESTED', $accountId, ['purpose' => $purpose]);
             return $code;
         });
+
+        if ($issued === null) {
+            return null;
+        }
+
+        $delivery = OtpMailSender::send($email, 'Học sinh', $issued, $purpose);
+        return [
+            'code' => $issued,
+            'deliveryMode' => $delivery['deliveryMode'],
+            'deliveryMessage' => $delivery['message'],
+        ];
     }
 
     public function activate(mixed $rawEmail, mixed $rawCode): void
@@ -276,22 +305,36 @@ final class AuthService
         }
     }
 
-    public function forgotPassword(mixed $rawEmail): ?string
+    /**
+     * @return array{code: string, deliveryMode: 'gmail_sent'|'local_preview', deliveryMessage: string}|null
+     */
+    public function forgotPassword(mixed $rawEmail): ?array
     {
         $email = Guards::normalizeIdentifier($rawEmail);
         if ($email === '' || strlen($email) > 254 || !str_contains($email, '@')) {
             throw new BadRequestException('Địa chỉ email không hợp lệ');
         }
 
-        return UnitOfWork::withTransaction(function (PDO $pdo) use ($email): ?string {
+        $resetCode = UnitOfWork::withTransaction(function (PDO $pdo) use ($email): ?string {
             $accountId = (new AccountRepository($pdo))->findActiveIdByEmailForUpdate($email);
             if ($accountId === null) {
                 return null;
             }
-            $resetCode = $this->issueOtp($pdo, $accountId, 'reset');
+            $code = $this->issueOtp($pdo, $accountId, 'reset');
             (new AuditLogRepository($pdo))->record($accountId, 'PASSWORD_RESET_REQUESTED', $accountId);
-            return $resetCode;
+            return $code;
         });
+
+        if ($resetCode === null) {
+            return null;
+        }
+
+        $delivery = OtpMailSender::send($email, 'Học sinh', $resetCode, 'reset');
+        return [
+            'code' => $resetCode,
+            'deliveryMode' => $delivery['deliveryMode'],
+            'deliveryMessage' => $delivery['message'],
+        ];
     }
 
     public function resetPassword(mixed $rawEmail, mixed $rawCode, mixed $rawNewPassword): void

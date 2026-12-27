@@ -7,6 +7,7 @@ import {
   loadLearningResource,
   normalizeServerSubjectId,
 } from '../utils/loadLearningResource';
+import { DEFAULT_SYSTEM_LIMITS } from '../utils/studentPhase2Helpers';
 import {
   clearActiveSession,
   findAccountByIdentifier,
@@ -27,7 +28,11 @@ import { preApi } from '../services/preApi';
 import { learningApi } from '../services/learningApi';
 import { aiApi } from '../services/aiApi';
 import { feedbackApi } from '../services/adminApi';
-import { useServerSession } from './session/useServerSession';
+import {
+  useServerSession,
+  resolveServerVipStatus,
+  canInitiateStudentVipCheckout,
+} from './session/useServerSession';
 import { loadJson, loadUserScopedData, saveJson, saveUserScopedData, STORAGE_KEYS } from './persistence/localStore';
 import {
   UserProfile,
@@ -143,27 +148,43 @@ interface AppContextType {
   approveTransaction: (transactionId: string) => void;
   rejectTransaction: (transactionId: string) => void;
 
-  // Demo Authentication & Pending Registration (Requirement 4)
+  // Authentication & Pending Registration
   pendingRegistration: {
     name: string;
     email: string;
     grade: 10 | 11 | 12;
-    password?: string;
     school?: string;
     province?: string;
     phone?: string;
+    deliveryMode?: 'gmail_sent' | 'local_preview';
+    deliveryMessage?: string;
+    devOtp?: string;
   } | null;
   setPendingRegistration: (data: any) => void;
-  completeRegistrationWithOtp: (otp: string) => { success: boolean; message: string; user?: UserProfile };
+  completeRegistrationWithOtp: (otp: string) => Promise<{ success: boolean; message: string; user?: UserProfile; needsLogin?: boolean }>;
   registerWithEmailOtp: (params: {
     fullName: string;
     email: string;
     grade: 10 | 11 | 12;
     password: string;
     phone?: string;
-  }) => Promise<{ success: boolean; message: string; otpRecord?: PendingOtpRecord }>;
-  verifyRegistrationOtp: (email: string, otp: string) => { success: boolean; message: string; user?: UserProfile };
-  resendRegistrationOtp: (email: string) => Promise<{ success: boolean; message: string; otpRecord?: PendingOtpRecord }>;
+  }) => Promise<{
+    success: boolean;
+    message: string;
+    deliveryMode?: 'gmail_sent' | 'local_preview';
+    deliveryMessage?: string;
+    devOtp?: string;
+    otpRecord?: PendingOtpRecord;
+  }>;
+  verifyRegistrationOtp: (email: string, otp: string) => Promise<{ success: boolean; message: string; user?: UserProfile; needsLogin?: boolean }>;
+  resendRegistrationOtp: (email: string) => Promise<{
+    success: boolean;
+    message: string;
+    deliveryMode?: 'gmail_sent' | 'local_preview';
+    deliveryMessage?: string;
+    devOtp?: string;
+    otpRecord?: PendingOtpRecord;
+  }>;
   registerWithGoogle: (input: GoogleAccountInput) => { success: boolean; message: string; targetScreen?: ScreenId; user?: UserProfile };
   loginWithGoogle: (input: GoogleAccountInput) => { success: boolean; message: string; targetScreen?: ScreenId; user?: UserProfile; notRegistered?: boolean };
   loginWithCredentials: (identifier: string, password: string, rememberMe?: boolean) => Promise<{ success: boolean; message: string; targetScreen?: ScreenId; user?: UserProfile; needsOtp?: boolean; pendingEmail?: string }>;
@@ -298,22 +319,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     email: 'guest@scholyx.vn', vipTier: 'free', status: 'active'
   });
   const fromApiUser = (u: ApiUser): UserProfile => {
-    const localMatch = findAccountByIdentifier(u.email || u.phone || '');
-    const defaultVipTier: VIPTier =
-      u.role === 'qtv' || u.role === 'qtnd' || localMatch?.vipTier === 'vip' ? 'vip' : 'free';
+    const serverVip = resolveServerVipStatus(u);
     return {
       ...INITIAL_USERS[0],
-      ...(localMatch ? toUserProfile(localMatch) : {}),
       id: u.id,
-      name: u.fullName || localMatch?.fullName || 'Học sinh Astrapeidia',
+      name: u.fullName || 'Học sinh Astrapeidia',
       email: u.email || '',
       phone: u.phone || undefined,
       grade: u.grade || 12,
       role: u.role,
-      vipTier: defaultVipTier,
+      vipTier: serverVip.vipTier,
+      vipExpiresAt: serverVip.vipExpiresAt,
       status: u.status || 'active',
     };
   };
+  // Giữ mật khẩu tạm CHỈ trong React memory để tự đăng nhập ngay sau khi kích hoạt OTP (tuyệt đối không lưu localStorage/sessionStorage)
+  const pendingRegistrationPasswordRef = useRef<string | null>(null);
   // SCHOLYX_REAL_LOGIN_V1: never trust saved localStorage as authentication.
   const [currentUser, setCurrentUser] = useState<UserProfile>(makeGuest);
   // Server-authoritative session: identity resolution, revocation polling, profile & PRE demo hydration.
@@ -323,9 +344,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [subjects, setSubjects] = useState<Subject[]>(INITIAL_SUBJECTS);
   const [chapters, setChapters] = useState<Chapter[]>(INITIAL_CHAPTERS);
-  const [lessons, setLessons] = useState<Lesson[]>(() => loadJson(STORAGE_KEYS.lessons, INITIAL_LESSONS));
+  const [lessons, setLessons] = useState<Lesson[]>(() => loadJson(STORAGE_KEYS.lessons, []));
   const [questions, setQuestions] = useState<Question[]>(() => loadJson(STORAGE_KEYS.questions, INITIAL_QUESTIONS));
-  const [exams, setExams] = useState<Exam[]>(() => loadJson(STORAGE_KEYS.exams, INITIAL_EXAMS));
+  const [exams, setExams] = useState<Exam[]>(() => loadJson(STORAGE_KEYS.exams, []));
   const [ragDocs, setRagDocs] = useState<RAGDocument[]>(() => loadJson(STORAGE_KEYS.rag, INITIAL_RAG_DOCS));
 
   // User learning state (strictly partitioned by userId)
@@ -392,105 +413,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveUserScopedData(currentUser.id, 'active_practice', null);
   };
 
-  // Weak Topics
-  const [weakTopics, setWeakTopics] = useState<WeakTopic[]>([
-    {
-      topic: 'Khảo sát hàm phân thức hữu tỉ',
-      subjectId: 'toan',
-      masteryPercentage: 42,
-      status: 'Yếu',
-      sampleCount: 12,
-      recommendedLessonId: 'BG_TOAN_KSHS_01'
-    },
-    {
-      topic: 'Xác suất có điều kiện & Bayes',
-      subjectId: 'toan',
-      masteryPercentage: 58,
-      status: 'Trung bình',
-      sampleCount: 8,
-      recommendedLessonId: 'BG_TOAN_KSHS_02'
-    },
-    {
-      topic: 'Nhiệt động học & Phương trình trạng thái',
-      subjectId: 'ly',
-      masteryPercentage: 48,
-      status: 'Yếu',
-      sampleCount: 15,
-      recommendedLessonId: 'BG_LI_NH_01'
-    },
-    {
-      topic: 'Toạ độ không gian Oxyz',
-      subjectId: 'toan',
-      masteryPercentage: 88,
-      status: 'Tốt',
-      sampleCount: 22,
-      recommendedLessonId: 'BG_TOAN_OXYZ_01'
-    }
-  ]);
+  // Weak Topics (chỉ nạp từ dữ liệu tiến độ thật trên PostgreSQL, không gán 4 chủ đề yếu giả cho học sinh mới)
+  const [weakTopics, setWeakTopics] = useState<WeakTopic[]>([]);
 
-  // Weekly study plan
+  // Weekly study plan (khởi tạo rỗng an toàn, tránh kế hoạch giả cứng 16/03/2026)
   const [weeklyPlan, setWeeklyPlan] = useState<WeeklyStudyPlan>({
-    weekNumber: 12,
-    startDate: '16/03/2026',
-    endDate: '22/03/2026',
-    focusTopics: ['Hàm phân thức & Tiệm cận', 'Nhiệt dung riêng & Khí lý tưởng', 'Toạ độ Oxyz nâng cao'],
-    tasks: [
-      {
-        id: 'task-1',
-        dayOfWeek: 'Thứ Hai',
-        dateStr: '16/03',
-        title: 'Ôn tập tính đơn điệu & giải lại 5 câu sai phần Khảo sát hàm số',
-        subjectId: 'toan',
-        type: 'review',
-        durationMinutes: 45,
-        completed: true,
-        priority: 'high'
-      },
-      {
-        id: 'task-2',
-        dayOfWeek: 'Thứ Ba',
-        dateStr: '17/03',
-        title: 'Học lý thuyết Bài 1 Vật lí nhiệt & làm bài luyện tập mức Vận dụng',
-        subjectId: 'ly',
-        type: 'lesson',
-        durationMinutes: 60,
-        completed: false,
-        priority: 'high'
-      },
-      {
-        id: 'task-3',
-        dayOfWeek: 'Thứ Tư',
-        dateStr: '18/03',
-        title: 'Làm đề thi thử Toán THPT 2025 Phần II Đúng/Sai',
-        subjectId: 'toan',
-        type: 'practice',
-        durationMinutes: 45,
-        completed: false,
-        priority: 'medium'
-      },
-      {
-        id: 'task-4',
-        dayOfWeek: 'Thứ Năm',
-        dateStr: '19/03',
-        title: 'Tra cứu Trợ lý AI Astrapeidia Cosmos các công thức xác suất toàn phần',
-        subjectId: 'toan',
-        type: 'review',
-        durationMinutes: 30,
-        completed: false,
-        priority: 'normal'
-      },
-      {
-        id: 'task-5',
-        dayOfWeek: 'Thứ Bảy',
-        dateStr: '21/03',
-        title: 'Thi thử trọn vẹn 90 phút Đề Toán Mã M101',
-        subjectId: 'toan',
-        type: 'exam',
-        durationMinutes: 90,
-        completed: false,
-        priority: 'high'
-      }
-    ]
+    weekNumber: 1,
+    startDate: '',
+    endDate: '',
+    focusTopics: [],
+    tasks: [],
   });
 
   // AI chat
@@ -545,16 +477,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [currentUser.id, currentUser.role]);
 
-  // System Config
+  // System Config (đồng bộ đúng hạn mức Backend: 30 câu/ngày Free, 10 AI Free, 50 AI VIP)
   const [systemConfig, setSystemConfig] = useState<SystemConfig>({
     minPasswordLength: 8,
     sessionTimeoutMinutes: 30,
     allowRegistration: true,
     enableAI: true,
     enableVIPSale: true,
-    maxFreePracticeDaily: 999,
-    maxFreeAIQueriesDaily: 9999,
-    maxVIPAIQueriesDaily: 99999
+    maxFreePracticeDaily: DEFAULT_SYSTEM_LIMITS.maxFreePracticeDaily,
+    maxFreeAIQueriesDaily: DEFAULT_SYSTEM_LIMITS.maxFreeAIQueriesDaily,
+    maxVIPAIQueriesDaily: DEFAULT_SYSTEM_LIMITS.maxVIPAIQueriesDaily,
   });
 
   const [activeNavTab, setActiveNavTab] = useState<string>('home');
@@ -650,9 +582,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [learningScope]);
 
-  // Synchronize user learning states whenever currentUser or cmsRevision changes (race-safe & error-isolated)
+  // Synchronize learning catalog & user states (bao gồm cả Guest tải danh mục thật từ PostgreSQL)
   const refreshLearningState = useCallback(async () => {
-    if (!learningUserId || learningUserId === 'guest') return;
+    if (!learningUserId) return;
 
     const ticket = learningGuardRef.current.begin(learningScope);
     if (!ticket) return;
@@ -702,9 +634,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : [];
 
           mappedLessonsFromServer = mappedLessons;
-          if (mappedLessons.length > 0) {
-            setLessons(mappedLessons);
-          }
+          setLessons(mappedLessons);
 
           if (learningRole === 'student' && Array.isArray(lessonsRes.progress)) {
             const completed = lessonsRes.progress
@@ -773,8 +703,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ),
     ];
 
-    if (learningRole === 'student') {
+    if (learningRole === 'student' && learningUserId !== 'guest') {
       tasks.push(
+        load(
+          'aiStatus',
+          () => aiApi.status(),
+          (aiStatusRes) => {
+            if (aiStatusRes?.quota) {
+              setAiDailyUsage(Number(aiStatusRes.quota.usedToday ?? 0));
+              if (typeof aiStatusRes.quota.dailyLimit === 'number' && aiStatusRes.quota.dailyLimit > 0) {
+                setServerAiDailyLimit(aiStatusRes.quota.dailyLimit);
+              }
+            }
+          },
+        ),
         load(
           'mistakes',
           () => learningApi.listMistakes(true),
@@ -849,24 +791,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           (progressRes) => {
             if (Array.isArray(progressRes.topics)) {
               const activeTopics = progressRes.topics.filter((t: any) => t.total_questions_answered > 0);
-              if (activeTopics.length > 0) {
-                const statusMap: Record<string, 'Yếu' | 'Trung bình' | 'Khá' | 'Tốt'> = {
-                  yeu: 'Yếu',
-                  trung_binh: 'Trung bình',
-                  kha: 'Khá',
-                  tot: 'Tốt',
-                  chua_du_du_lieu: 'Trung bình',
-                };
-                setWeakTopics(
-                  activeTopics.map((t: any) => ({
-                    topic: t.ten_chu_de,
-                    subjectId: normalizeServerSubjectId(t.ma_mon),
-                    masteryPercentage: Math.round((t.mastery_ratio ?? 0) * 100),
-                    status: statusMap[t.cap_do] ?? 'Trung bình',
-                    sampleCount: Number(t.total_questions_answered ?? 0),
-                  }))
-                );
-              }
+              const statusMap: Record<string, 'Yếu' | 'Trung bình' | 'Khá' | 'Tốt'> = {
+                yeu: 'Yếu',
+                trung_binh: 'Trung bình',
+                kha: 'Khá',
+                tot: 'Tốt',
+                chua_du_du_lieu: 'Trung bình',
+              };
+              setWeakTopics(
+                activeTopics.map((t: any) => ({
+                  topic: t.ten_chu_de,
+                  subjectId: normalizeServerSubjectId(t.ma_mon),
+                  masteryPercentage: Math.round((t.mastery_ratio ?? 0) * 100),
+                  status: statusMap[t.cap_do] ?? 'Trung bình',
+                  sampleCount: Number(t.total_questions_answered ?? 0),
+                }))
+              );
             }
           },
         ),
@@ -951,139 +891,206 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.removeItem(STORAGE_KEYS.pendingRegistration);
     if (pendingRegistration) {
-      const { password: _discard, ...safe } = pendingRegistration;
+      const { devOtp: _omitOtp, ...safe } = pendingRegistration;
       sessionStorage.setItem('scholyx_pending_registration', JSON.stringify(safe));
     } else {
       sessionStorage.removeItem('scholyx_pending_registration');
     }
   }, [pendingRegistration]);
 
-  // Đăng ký bằng Email/Gmail + gửi mã OTP ngẫu nhiên 6 số (lưu localStorage, tốc độ < 1s)
+  // Đăng ký tài khoản thật trên PostgreSQL (`POST /api/auth/register`) — Backend sinh & gửi OTP nội bộ
   const registerWithEmailOtp = async (params: {
     fullName: string;
     email: string;
     grade: 10 | 11 | 12;
     password: string;
     phone?: string;
-  }): Promise<{ success: boolean; message: string; otpRecord?: PendingOtpRecord }> => {
-    const res = await registerAccountLocal(params);
-    if (res.success) {
+  }): Promise<{
+    success: boolean;
+    message: string;
+    deliveryMode?: 'gmail_sent' | 'local_preview';
+    deliveryMessage?: string;
+    devOtp?: string;
+    otpRecord?: PendingOtpRecord;
+  }> => {
+    const cleanEmail = params.email.trim().toLowerCase();
+    const cleanName = params.fullName.trim();
+    try {
+      const res = await authApi.register({
+        fullName: cleanName,
+        email: cleanEmail,
+        grade: params.grade,
+        password: params.password,
+        agreeTerms: true,
+        agreePrivacy: true,
+        termsVersion: '2026-01',
+        privacyVersion: '2026-01',
+      });
+      pendingRegistrationPasswordRef.current = params.password;
       setPendingRegistration({
-        name: params.fullName.trim(),
-        email: params.email.trim().toLowerCase(),
+        name: cleanName,
+        email: cleanEmail,
         grade: params.grade,
         phone: params.phone?.trim(),
+        deliveryMode: res.deliveryMode,
+        deliveryMessage: res.deliveryMessage || res.message,
+        devOtp: res.devOtp,
       });
+      return {
+        success: true,
+        message: res.deliveryMessage || res.message || 'Đã tạo tài khoản và gửi mã OTP xác thực.',
+        deliveryMode: res.deliveryMode,
+        deliveryMessage: res.deliveryMessage,
+        devOtp: res.devOtp,
+      };
+    } catch (err) {
+      pendingRegistrationPasswordRef.current = null;
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Không thể đăng ký tài khoản. Vui lòng thử lại.',
+      };
     }
-    return res;
   };
 
-  // Xác thực OTP ngẫu nhiên, kích hoạt tài khoản và tự động đăng nhập luôn (< 50ms)
-  const verifyRegistrationOtp = (
+  // Xác thực OTP thật với PostgreSQL (`POST /api/auth/activate`) & tự đăng nhập nhận cookie `sx_session` nếu còn mật khẩu trong memory
+  const verifyRegistrationOtp = async (
     email: string,
     otp: string
-  ): { success: boolean; message: string; user?: UserProfile } => {
-    const res = verifyActivationOtpLocal(email, otp);
-    if (res.success && res.user) {
-      const activated = res.user;
-      setUsers((prev) => {
-        const filtered = prev.filter((u) => u.id !== activated.id && u.email !== activated.email);
-        return [activated, ...filtered];
-      });
-      setCurrentUser(activated);
-      setPendingRegistration(null);
-      markUserNeedsInitialPlacement(activated.id);
-      saveUserScopedData(activated.id, 'completed_lessons', loadUserScopedData(activated.id, 'completed_lessons', []));
-      saveUserScopedData(activated.id, 'fav_lessons', loadUserScopedData(activated.id, 'fav_lessons', []));
-      saveUserScopedData(activated.id, 'notes', loadUserScopedData(activated.id, 'notes', {}));
-      saveUserScopedData(activated.id, 'mistakes', loadUserScopedData(activated.id, 'mistakes', []));
-      saveUserScopedData(activated.id, 'submissions', loadUserScopedData(activated.id, 'submissions', []));
+  ): Promise<{ success: boolean; message: string; user?: UserProfile; needsLogin?: boolean }> => {
+    const cleanEmail = email.trim().toLowerCase();
+    try {
+      await authApi.activate(cleanEmail, otp.trim());
+    } catch (err) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Mã OTP không chính xác hoặc đã hết hạn.',
+      };
     }
-    return res;
+
+    const memPassword = pendingRegistrationPasswordRef.current;
+    pendingRegistrationPasswordRef.current = null;
+
+    if (memPassword) {
+      try {
+        const loginRes = await authApi.login(cleanEmail, memPassword, 8000);
+        clearActiveSession();
+        const profile = fromApiUser(loginRes.user);
+        setUsers((prev) => {
+          const filtered = prev.filter((u) => u.id !== profile.id && u.email !== profile.email);
+          return [profile, ...filtered];
+        });
+        setCurrentUser(profile);
+        setPendingRegistration(null);
+        markUserNeedsInitialPlacement(profile.id);
+        return {
+          success: true,
+          message: 'Kích hoạt tài khoản và đăng nhập thành công.',
+          user: profile,
+        };
+      } catch {
+        // Kích hoạt đã thành công trong DB; chuyển người dùng sang trang đăng nhập
+      }
+    }
+
+    setPendingRegistration(null);
+    return {
+      success: true,
+      needsLogin: true,
+      message: 'Kích hoạt tài khoản thành công! Vui lòng đăng nhập để bắt đầu học.',
+    };
   };
 
   const resendRegistrationOtp = async (
     email: string
-  ): Promise<{ success: boolean; message: string; otpRecord?: PendingOtpRecord }> => {
-    return resendOtpLocal(email, 'activate');
+  ): Promise<{
+    success: boolean;
+    message: string;
+    deliveryMode?: 'gmail_sent' | 'local_preview';
+    deliveryMessage?: string;
+    devOtp?: string;
+    otpRecord?: PendingOtpRecord;
+  }> => {
+    const cleanEmail = email.trim().toLowerCase();
+    try {
+      const res = await authApi.resendOtp(cleanEmail, 'activate');
+      setPendingRegistration((prev: AppContextType['pendingRegistration']) =>
+        prev
+          ? {
+              ...prev,
+              deliveryMode: res.deliveryMode ?? prev.deliveryMode,
+              deliveryMessage: res.deliveryMessage || res.message,
+              devOtp: res.devOtp,
+            }
+          : {
+              name: cleanEmail.split('@')[0] || 'Học sinh',
+              email: cleanEmail,
+              grade: 12,
+              deliveryMode: res.deliveryMode,
+              deliveryMessage: res.deliveryMessage || res.message,
+              devOtp: res.devOtp,
+            }
+      );
+      return {
+        success: true,
+        message: res.deliveryMessage || res.message || 'Đã gửi lại mã OTP mới.',
+        deliveryMode: res.deliveryMode,
+        deliveryMessage: res.deliveryMessage,
+        devOtp: res.devOtp,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Không thể gửi lại mã OTP. Vui lòng thử lại.',
+      };
+    }
   };
 
-  // Đăng ký nhanh bằng Google (lưu localStorage và vào học ngay < 50ms)
+  // Google OAuth Backend chưa triển khai: tuyệt đối không tạo tài khoản ảo trên localStorage
   const registerWithGoogle = (
-    input: GoogleAccountInput
+    _input: GoogleAccountInput
   ): { success: boolean; message: string; targetScreen?: ScreenId; user?: UserProfile } => {
-    const res = registerWithGoogleLocal(input);
-    if (!res.success || !res.user) {
-      return { success: false, message: res.message };
-    }
-    const profile = res.user;
-    setUsers((prev) => {
-      const filtered = prev.filter((u) => u.id !== profile.id && u.email !== profile.email);
-      return [profile, ...filtered];
-    });
-    setCurrentUser(profile);
-    if (!res.isExisting) {
-      markUserNeedsInitialPlacement(profile.id);
-    }
-    const placement = loadUserPlacement(profile.id);
     return {
-      success: true,
-      message: res.message,
-      targetScreen: placement.needsInitialPlacement && !placement.completedInitial ? 'onboarding' : 'home',
-      user: profile,
+      success: false,
+      message: 'Đăng ký nhanh qua Google OAuth đang được phát triển (Sắp ra mắt). Vui lòng đăng ký bằng Email & mã OTP.',
     };
   };
 
-  // Đăng nhập nhanh bằng Google — truy xuất chính xác dữ liệu tài khoản đã đăng ký (< 50ms)
   const loginWithGoogle = (
-    input: GoogleAccountInput
+    _input: GoogleAccountInput
   ): { success: boolean; message: string; targetScreen?: ScreenId; user?: UserProfile; notRegistered?: boolean } => {
-    const res = loginWithGoogleLocal(input);
-    if (!res.success || !res.user) {
-      return { success: false, message: res.message, notRegistered: res.notRegistered };
-    }
-    const profile = res.user;
-    setUsers((prev) => {
-      const filtered = prev.filter((u) => u.id !== profile.id && u.email !== profile.email);
-      return [profile, ...filtered];
-    });
-    setCurrentUser(profile);
     return {
-      success: true,
-      message: res.message,
-      targetScreen: 'home',
-      user: profile,
+      success: false,
+      message: 'Đăng nhập nhanh qua Google OAuth đang được phát triển (Sắp ra mắt). Vui lòng đăng nhập bằng Email và mật khẩu.',
     };
   };
 
   // Complete registration via OTP (giữ tương thích)
-  const completeRegistrationWithOtp = (otp: string): { success: boolean; message: string; user?: UserProfile } => {
+  const completeRegistrationWithOtp = async (
+    otp: string
+  ): Promise<{ success: boolean; message: string; user?: UserProfile; needsLogin?: boolean }> => {
     if (pendingRegistration?.email) {
       return verifyRegistrationOtp(pendingRegistration.email, otp);
     }
     return { success: false, message: 'Thiếu email đăng ký. Vui lòng quay lại màn hình Đăng ký.' };
   };
 
-  // Ưu tiên xác thực thật với Backend Laravel (/api/auth/login) để nhận HttpOnly cookie sx_session;
-  // chỉ fallback sang localStorage cho tài khoản học sinh offline hoặc khi backend chưa chạy.
+  // Xác thực 100% qua Backend Laravel (`/api/auth/login`) để cấp cookie phiên `sx_session` thật trên PostgreSQL
   const loginWithCredentials = async (
     identifier: string,
     password: string,
-    rememberMe = true
+    _rememberMe = true
   ): Promise<{ success: boolean; message: string; targetScreen?: ScreenId; user?: UserProfile; needsOtp?: boolean; pendingEmail?: string }> => {
     const cleanId = identifier.trim();
     if (!cleanId || !password) {
       return { success: false, message: 'Vui lòng nhập email/số điện thoại và mật khẩu.' };
     }
 
-    // 1. Luôn thử đăng nhập thật trên Backend trước để cấp cookie phiên sx_session cho mọi API (QTND/QTV/CMS/Learning/AI)
-    let backendUnreachable = false;
-    let backendErrorMsg: string | null = null;
     try {
       const result = await authApi.login(cleanId, password, 8000);
       if (result.user.status !== 'active') {
-        return { success: false, message: 'Tài khoản chưa được kích hoạt.' };
+        return { success: false, message: 'Tài khoản chưa được kích hoạt hoặc đã bị khóa.' };
       }
+      pendingRegistrationPasswordRef.current = null;
       clearActiveSession();
       const profile = fromApiUser(result.user);
       setUsers((prev) => {
@@ -1098,57 +1105,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         user: profile,
       };
     } catch (err) {
-      if (err instanceof ApiError && err.status !== 408 && err.status !== 503) {
-        backendErrorMsg = err.message;
-      } else {
-        backendUnreachable = true;
+      if (err instanceof ApiError) {
+        if (err.status === 403 && cleanId.includes('@') && err.message.toLowerCase().includes('kích hoạt')) {
+          const normalizedEmail = cleanId.toLowerCase();
+          pendingRegistrationPasswordRef.current = password;
+          setPendingRegistration({
+            name: normalizedEmail.split('@')[0] || 'Học sinh',
+            email: normalizedEmail,
+            grade: 12,
+          });
+          return {
+            success: false,
+            needsOtp: true,
+            pendingEmail: normalizedEmail,
+            message: err.message,
+          };
+        }
+        return {
+          success: false,
+          message: err.message || 'Email/số điện thoại hoặc mật khẩu không chính xác.',
+        };
       }
-    }
-
-    // 2. Fallback localStorage khi backend offline hoặc tài khoản học sinh chỉ đăng ký cục bộ
-    const localAccount = findAccountByIdentifier(cleanId);
-    const isPrivilegedLocal = localAccount?.role === 'qtnd' || localAccount?.role === 'qtv';
-    if (!backendUnreachable && isPrivilegedLocal) {
       return {
         success: false,
-        message: backendErrorMsg || 'Email/số điện thoại hoặc mật khẩu không chính xác.',
+        message: 'Không thể kết nối máy chủ xác thực. Vui lòng kiểm tra kết nối và thử lại.',
       };
     }
-
-    const localRes = loginWithPasswordLocal(cleanId, password, rememberMe);
-    if (localRes.success && localRes.user) {
-      const profile = localRes.user;
-      setUsers((prev) => {
-        const filtered = prev.filter((u) => u.id !== profile.id && u.email !== profile.email);
-        return [profile, ...filtered];
-      });
-      setCurrentUser(profile);
-      return {
-        success: true,
-        message: localRes.message,
-        targetScreen: 'home',
-        user: profile,
-      };
-    }
-
-    if (localRes.needsOtp && localRes.pendingEmail) {
-      setPendingRegistration({
-        name: localRes.pendingEmail.split('@')[0],
-        email: localRes.pendingEmail,
-        grade: 12,
-      });
-      return {
-        success: false,
-        needsOtp: true,
-        pendingEmail: localRes.pendingEmail,
-        message: localRes.message,
-      };
-    }
-
-    return {
-      success: false,
-      message: backendErrorMsg || localRes.message,
-    };
   };
 
   // Cập nhật ngay lập tức toàn hệ thống khi đăng xuất (< 20ms) & dọn sạch toàn bộ state nhạy cảm
@@ -1159,6 +1141,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     learningGuardRef.current.invalidate();
+    pendingRegistrationPasswordRef.current = null;
     clearActiveSession();
     localStorage.removeItem(STORAGE_KEYS.user);
     setLearningSyncStatus('idle');
@@ -1620,12 +1603,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     method: 'vietqr' | 'momo' | 'zalopay' | 'vnpay',
     coupon?: string
   ): Promise<Transaction> => {
+    if (!canInitiateStudentVipCheckout(currentUser)) {
+      throw new Error('Vui lòng đăng nhập tài khoản học sinh trước khi đăng ký gói VIP.');
+    }
+
     const plansMap: Record<string, { name: string; price: number; days: number }> = {
-      'plan-comet': { name: 'Gói Sao Băng (1 Tháng)', price: 79000, days: 30 },
-      'plan-galaxy': { name: 'Gói Nhật Thực (3 Tháng)', price: 199000, days: 90 },
-      'plan-cosmos': { name: 'Gói Thiên Hà Trọn Năm', price: 499000, days: 365 }
+      'plan-comet': { name: 'Gói PRE 30 ngày', price: 79000, days: 30 },
+      'PRE_30': { name: 'Gói PRE 30 ngày', price: 79000, days: 30 },
+      'plan-galaxy': { name: 'Gói PRE 90 ngày', price: 199000, days: 90 },
+      'PRE_90': { name: 'Gói PRE 90 ngày', price: 199000, days: 90 },
+      'plan-cosmos': { name: 'Gói PRE 365 ngày', price: 499000, days: 365 },
+      'PRE_365': { name: 'Gói PRE 365 ngày', price: 499000, days: 365 },
     };
-    const targetPlan = plansMap[planId] || plansMap['plan-galaxy'];
+    let targetPlan = plansMap[planId] || null;
+    if (!targetPlan) {
+      try {
+        const livePlans = await preApi.plans();
+        const found = (livePlans.items ?? []).find(
+          (p: any) => p.code === planId || p.id === planId
+        );
+        if (found) {
+          targetPlan = {
+            name: String(found.name || planId),
+            price: Number(found.price_vnd ?? 0),
+            days: Number(found.duration_days ?? 30),
+          };
+        }
+      } catch {
+        // Fallback below if catalog fetch fails
+      }
+    }
+    targetPlan = targetPlan || plansMap['PRE_90'];
     let discount = 0;
     if (coupon?.toUpperCase() === 'ASTRA2025' || coupon?.toUpperCase() === 'SCHOLYX2025') {
       discount = Math.round(targetPlan.price * 0.2);
@@ -1634,8 +1642,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const finalAmount = Math.max(0, targetPlan.price - discount);
     const txnCode = Math.floor(100000 + Math.random() * 900000);
+    const clientRef = `TXN-${txnCode}`;
     const transferSyntax = `ASTRAPEIDIA VIP ${txnCode}`;
     const invoiceNum = `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    // Tạo giao dịch mô phỏng thật trên PostgreSQL (tôn trọng PAYMENT_SIMULATION_ENABLED & auth)
+    await preApi.createDemo({ clientReference: clientRef, planCode: planId, method });
 
     const bankDetails = method === 'momo'
       ? { name: MOCK_PAYMENT_CONFIG.momo.accountName, num: MOCK_PAYMENT_CONFIG.momo.walletPhone }
@@ -1644,7 +1656,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : { name: MOCK_PAYMENT_CONFIG.vietqr.bankName, num: MOCK_PAYMENT_CONFIG.vietqr.accountNumber };
 
     const newTxn: Transaction = {
-      id: `TXN-${txnCode}`,
+      id: clientRef,
       userId: currentUser.id,
       userName: currentUser.name,
       planId,
@@ -1660,21 +1672,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       accountNumber: bankDetails.num,
       vatAmount: Math.round(finalAmount * 0.1 / 1.1),
       expiresAt: new Date(Date.now() + 15 * 60 * 1000).toLocaleTimeString('vi-VN'),
-      customerNote: 'Đang chờ quét mã QR từ ví điện tử/ngân hàng hoặc QTV duyệt'
+      customerNote: 'Đang chờ xác nhận thanh toán Demo trên máy chủ'
     };
 
-    // Lưu ngay tức thì (< 20ms) vào giao dịch local và đồng bộ nền với server nếu có DB
     setTransactions(prev => [newTxn, ...prev]);
     addAuditLog('TẠO_GIAO_DỊCH_QR_PENDING', `Mã ${newTxn.id}`, `Số tiền: ${finalAmount.toLocaleString('vi-VN')}đ qua ${method.toUpperCase()}`);
-    void preApi.createDemo({ clientReference: newTxn.id, planCode: planId, method }).catch(() => {});
     return newTxn;
   };
 
   const simulateScanAndPay = async (transactionId: string): Promise<boolean> => {
-    // Xử lý xác nhận thanh toán tức thì (< 50ms), đồng bộ nền với backend nếu có DB
-    void preApi.completeDemo(transactionId).catch(() => {});
+    if (!canInitiateStudentVipCheckout(currentUser)) {
+      throw new Error('Vui lòng đăng nhập tài khoản học sinh để xác nhận thanh toán.');
+    }
 
-    const txn = transactions.find(t => t.id === transactionId);
+    const res = await preApi.completeDemo(transactionId);
+
     setTransactions(prev =>
       prev.map(t =>
         t.id === transactionId
@@ -1682,22 +1694,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ...t,
               status: 'success',
               completedAt: new Date().toLocaleString('vi-VN'),
-              approvedBy: 'Cổng thanh toán tức thì Astrapeidia Pay',
+              approvedBy: 'Cổng thanh toán Demo Astrapeidia (dang_ky_pre)',
             }
           : t
       )
     );
 
-    const days = txn?.planId === 'plan-cosmos' ? 365 : txn?.planId === 'plan-comet' ? 30 : 90;
-    const previous = currentUser.vipExpiresAt ? new Date(currentUser.vipExpiresAt) : new Date();
-    const next = new Date(Math.max(Date.now(), previous.getTime()) + days * 86400000);
-    setCurrentUser(prev => {
-      const updated = { ...prev, vipTier: 'vip' as VIPTier, vipExpiresAt: next.toISOString() };
-      syncProfileToLocalStore(updated.id, { vipTier: 'vip' });
-      return updated;
-    });
+    // Đồng bộ lại trạng thái VIP chính xác từ `/api/auth/me` (nguồn sự thật `dang_ky_pre`)
+    try {
+      const { user } = await authApi.me(5000);
+      if (user) {
+        setCurrentUser(fromApiUser(user));
+      }
+    } catch {
+      const serverExpiresAt = (res as { subscription?: { expiresAt?: string } })?.subscription?.expiresAt;
+      if (serverExpiresAt) {
+        setCurrentUser(prev => ({ ...prev, vipTier: 'vip', vipExpiresAt: serverExpiresAt }));
+      }
+    }
+
     setUserGameStats(gs => ({ ...gs, combatPower: gs.combatPower + 1500, crystals: gs.crystals + 250 }));
-    addAuditLog('MÔ_PHỎNG_QR_HOÀN_TẤT', `Giao dịch ${transactionId}`, 'Thanh toán hoàn tất tức thì < 1s');
+    addAuditLog('MÔ_PHỎNG_QR_HOÀN_TẤT', `Giao dịch ${transactionId}`, 'Kích hoạt kỳ hạn VIP trên dang_ky_pre thành công');
     return true;
   };
 

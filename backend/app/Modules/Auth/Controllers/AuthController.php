@@ -21,23 +21,33 @@ final class AuthController
 
     public function register(Request $req): JsonResponse
     {
-        $this->service->register(ScholyxRequestInput::body($req));
-        return ScholyxJsonResponse::make([
+        $result = $this->service->register(ScholyxRequestInput::body($req));
+        $payload = [
             'status' => 'pending',
             'message' => 'Đã tạo tài khoản chờ kích hoạt',
-        ], 201);
+            'deliveryMode' => $result['deliveryMode'],
+            'deliveryMessage' => $result['deliveryMessage'],
+        ];
+        if (ScholyxRequestInput::isLocalDemoRequest($req)) {
+            $payload['devOtp'] = $result['code'];
+        }
+        return ScholyxJsonResponse::noStore($payload, 201);
     }
 
     public function resendOtp(Request $req): JsonResponse
     {
-        $devCode = $this->service->resendOtp(ScholyxRequestInput::body($req)['email'] ?? null, ScholyxRequestInput::body($req)['purpose'] ?? null);
-        $exposeDevCode = ScholyxRequestInput::isLocalDemoRequest($req) && $devCode !== null;
+        $result = $this->service->resendOtp(ScholyxRequestInput::body($req)['email'] ?? null, ScholyxRequestInput::body($req)['purpose'] ?? null);
+        $exposeDevCode = ScholyxRequestInput::isLocalDemoRequest($req) && $result !== null;
         $payload = [
             'ok' => true,
             'message' => AuthService::RESEND_OTP_MESSAGE,
         ];
+        if ($result !== null) {
+            $payload['deliveryMode'] = $result['deliveryMode'];
+            $payload['deliveryMessage'] = $result['deliveryMessage'];
+        }
         if ($exposeDevCode) {
-            $payload['devOtp'] = $devCode;
+            $payload['devOtp'] = $result['code'];
         }
         return ScholyxJsonResponse::noStore($payload);
     }
@@ -53,13 +63,16 @@ final class AuthController
 
     public function forgotPassword(Request $req): JsonResponse
     {
-        $resetCode = $this->service->forgotPassword(ScholyxRequestInput::body($req)['email'] ?? null);
-        $exposeDevCode = ScholyxRequestInput::isLocalDemoRequest($req) && $resetCode !== null;
+        $result = $this->service->forgotPassword(ScholyxRequestInput::body($req)['email'] ?? null);
+        $exposeDevCode = ScholyxRequestInput::isLocalDemoRequest($req) && $result !== null;
         $payload = [
             'message' => AuthService::RESET_REQUEST_MESSAGE,
         ];
+        if ($result !== null) {
+            $payload['deliveryMode'] = $result['deliveryMode'];
+        }
         if ($exposeDevCode) {
-            $payload['devOtp'] = $resetCode;
+            $payload['devOtp'] = $result['code'];
         }
         return ScholyxJsonResponse::noStore($payload);
     }

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Sparkles,
@@ -17,6 +17,7 @@ import {
 import { ScreenId } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { CosmicCountdown } from '../CosmicCountdown';
+import { learningApi, type ApiPracticeQuota } from '../../services/learningApi';
 
 interface FreeOverviewScreenProps {
   onNavigate: (screenId: ScreenId) => void;
@@ -27,14 +28,41 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
   onNavigate,
   onOpenVIPModal
 }) => {
-  const { currentUser, aiDailyUsage, maxAIDailyUsage, mistakeItems, weakTopics, completedLessonIds, subjects } = useApp();
+  const { currentUser, aiDailyUsage, maxAIDailyUsage, mistakeItems, weakTopics, completedLessonIds, subjects, examSubmissions } = useApp();
+
+  const [quotaInfo, setQuotaInfo] = useState<ApiPracticeQuota | null>(null);
+
+  useEffect(() => {
+    if (currentUser.id === 'guest' || currentUser.role !== 'student') {
+      setQuotaInfo(null);
+      return;
+    }
+    let alive = true;
+    void learningApi
+      .getPracticeQuota()
+      .then((res) => {
+        if (alive) setQuotaInfo(res);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [currentUser.id, currentUser.role, currentUser.vipTier]);
 
   const isFree = currentUser.vipTier === 'free';
-  const practiceUsedToday = 18;
-  const practiceMaxDaily = 30; // BR-VIP-02
-  const practicePct = Math.round((practiceUsedToday / practiceMaxDaily) * 100);
-  const aiPct = Math.round((aiDailyUsage / maxAIDailyUsage) * 100);
+  const isVip = currentUser.vipTier === 'vip';
+  const practiceUsedToday = quotaInfo ? quotaInfo.usedToday : 0;
+  const practiceMaxDaily = quotaInfo ? quotaInfo.dailyLimit : (isVip ? null : 30);
+  const practicePct =
+    practiceMaxDaily && practiceMaxDaily > 0
+      ? Math.min(100, Math.round((practiceUsedToday / practiceMaxDaily) * 100))
+      : 0;
+  const safeMaxAI = Math.max(1, maxAIDailyUsage || (isVip ? 50 : 10));
+  const aiPct = Math.min(100, Math.round((aiDailyUsage / safeMaxAI) * 100));
   const unresolvedMistakes = mistakeItems.filter(m => !m.resolved);
+  const completedMockExamsCount = examSubmissions.filter(
+    (s) => s.examId && !String(s.examId).startsWith('practice') && !String(s.examId).startsWith('BLT_')
+  ).length;
 
   return (
     <div className="space-y-6 pb-16">
@@ -86,9 +114,19 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
           </div>
           <div>
             <div className="text-2xl font-black text-white font-space">
-              {practiceUsedToday} <span className="text-sm font-normal text-slate-400">/ {practiceMaxDaily} câu</span>
+              {practiceMaxDaily === null ? (
+                <span>{practiceUsedToday} <span className="text-sm font-normal text-emerald-300">/ Không giới hạn</span></span>
+              ) : (
+                <span>{practiceUsedToday} <span className="text-sm font-normal text-slate-400">/ {practiceMaxDaily} câu</span></span>
+              )}
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">Còn lại {practiceMaxDaily - practiceUsedToday} câu hôm nay</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {practiceMaxDaily === null
+                ? 'Đặc quyền gói VIP/PRE không giới hạn'
+                : currentUser.id === 'guest'
+                ? 'Đăng nhập để sử dụng 30 câu/ngày miễn phí'
+                : `Còn lại ${Math.max(0, practiceMaxDaily - practiceUsedToday)} câu hôm nay`}
+            </p>
           </div>
           <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
             <div
@@ -142,24 +180,26 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
           </div>
         </div>
 
-        {/* Mock Exams Quota */}
+        {/* Mock Exams Completed (dữ liệu thực tế từ PostgreSQL) */}
         <div className="p-5 rounded-2xl cosmic-card border border-white/5 space-y-3 box-lift">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-400 uppercase">Thi thử chuẩn 2025</span>
+            <span className="text-xs font-bold text-slate-400 uppercase">Đề thi thử đã làm</span>
             <span className="p-2 rounded-xl bg-amber-500/15 text-amber-400">
               <Award className="w-4 h-4" />
             </span>
           </div>
           <div>
             <div className="text-2xl font-black text-amber-300 font-space">
-              1 <span className="text-sm font-normal text-slate-400">/ 2 đề/tháng</span>
+              {completedMockExamsCount} <span className="text-sm font-normal text-slate-400">lượt thi</span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">Đề thi cấu trúc 3 phần QĐ 764</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {isVip ? 'Mở toàn bộ đề chuẩn QĐ 764 (gồm đề VIP)' : 'Mở toàn bộ đề công khai & miễn phí QĐ 764'}
+            </p>
           </div>
           <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
             <div
               className="bg-amber-400 h-full rounded-full transition-all duration-500"
-              style={{ width: `50%` }}
+              style={{ width: `${Math.min(100, completedMockExamsCount * 20)}%` }}
             />
           </div>
         </div>

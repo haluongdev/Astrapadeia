@@ -560,7 +560,8 @@ final class CmsAssetApiController
     public function lessonFile(Request $request, string $lessonId, string $assetId): Response
     {
         $lesson = (new LessonService())->requireVisibleLesson($lessonId, ScholyxRequestInput::actorId($request));
-        $asset = AssetRepository::linked('bai_giang', $lessonId, true)->where('a.id', $assetId)->select('a.*')->first();
+        $canonicalLessonId = (string) ($lesson['ma_bai_giang'] ?? $lessonId);
+        $asset = AssetRepository::linked('bai_giang', $canonicalLessonId, true)->where('a.id', $assetId)->select('a.*')->first();
         if (
             !$asset
             && DB::connection('pgsql')->table('chu_de')->where('ma_chu_de', $lesson['ma_chu_de'])->where('trang_thai', 'published')->exists()

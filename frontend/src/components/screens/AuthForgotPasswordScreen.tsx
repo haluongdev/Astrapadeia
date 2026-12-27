@@ -12,10 +12,8 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { ScreenId } from '../../types';
-import {
-  requestPasswordResetOtpLocal,
-  resetPasswordWithOtpLocal,
-} from '../../services/localAuthStore';
+import { authApi } from '../../services/authApi';
+import { canShowDevOtpPreview } from '../../context/session/useServerSession';
 
 interface AuthForgotPasswordScreenProps {
   onNavigate: (screenId: ScreenId) => void;
@@ -48,16 +46,19 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
     setIsLoading(true);
 
     try {
-      const result = await requestPasswordResetOtpLocal(normalizedEmail);
-      if (!result.success) {
-        setErrorMessage(result.message);
-        return;
-      }
+      const result = await authApi.forgotPassword(normalizedEmail);
       setEmail(normalizedEmail);
       setStep(2);
 
-      if (result.otpRecord?.deliveryMode === 'local_preview' && result.otpRecord.code) {
-        setDevResetOtp(result.otpRecord.code);
+      if (
+        canShowDevOtpPreview(
+          Boolean(import.meta.env.DEV),
+          typeof window !== 'undefined' ? window.location.hostname : '',
+          result.devOtp
+        ) &&
+        result.devOtp
+      ) {
+        setDevResetOtp(result.devOtp);
         setShowDevResetOtp(true);
       }
     } catch (error) {
@@ -92,15 +93,11 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
     setIsLoading(true);
 
     try {
-      const res = resetPasswordWithOtpLocal(
+      await authApi.resetPassword(
         email.trim().toLowerCase(),
         resetCode.trim(),
         newPassword
       );
-      if (!res.success) {
-        setErrorMessage(res.message);
-        return;
-      }
 
       setResetCode('');
       setNewPassword('');

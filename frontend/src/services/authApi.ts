@@ -9,6 +9,8 @@ export type ApiUser = {
   grade: 10 | 11 | 12;
   status: 'pending' | 'active' | 'locked' | 'disabled';
   role: 'student' | 'qtnd' | 'qtv';
+  vipTier?: 'free' | 'vip';
+  vipExpiresAt?: string | null;
 };
 
 export interface RegisterPayload {
@@ -37,10 +39,22 @@ export interface PersonalDataExport {
 
 export const authApi = {
   register: (body: RegisterPayload) =>
-    request<{ status: 'pending'; message: string }>('/api/auth/register', { method: 'POST', body }),
+    request<{
+      status: 'pending';
+      message: string;
+      deliveryMode?: 'gmail_sent' | 'local_preview';
+      deliveryMessage?: string;
+      devOtp?: string;
+    }>('/api/auth/register', { method: 'POST', body }),
 
   resendOtp: (email: string, purpose: 'activate' | 'reset' = 'activate') =>
-    request<{ ok: boolean; message: string; devOtp?: string }>('/api/auth/resend-otp', {
+    request<{
+      ok: boolean;
+      message: string;
+      deliveryMode?: 'gmail_sent' | 'local_preview';
+      deliveryMessage?: string;
+      devOtp?: string;
+    }>('/api/auth/resend-otp', {
       method: 'POST',
       body: { email, purpose },
     }),
@@ -48,7 +62,7 @@ export const authApi = {
   devOtp: (email: string) => request<{ code: string }>('/api/auth/dev-otp', { method: 'POST', body: { email } }),
 
   forgotPassword: (email: string) =>
-    request<{ message: string; devOtp?: string }>('/api/auth/forgot-password', { method: 'POST', body: { email } }),
+    request<{ message: string; deliveryMode?: 'gmail_sent' | 'local_preview'; devOtp?: string }>('/api/auth/forgot-password', { method: 'POST', body: { email } }),
 
   resetPassword: (email: string, code: string, newPassword: string) =>
     request<{ ok: boolean; message: string }>('/api/auth/reset-password', { method: 'POST', body: { email, code, newPassword } }),

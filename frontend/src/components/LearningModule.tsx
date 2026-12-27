@@ -24,6 +24,9 @@ import { Lesson, Subject } from '../types';
 import { RichLessonContent } from './common/RichLessonContent';
 import { learningApi, type ApiCourse, type ApiCourseEnrollment, type ApiLesson } from '../services/learningApi';
 import { matchesVietnameseSearch } from '../utils/contentAccess';
+import { evaluateLessonDetailAccess } from '../utils/studentPhase2Helpers';
+import { getScreenMetadata } from '../routes/screenRegistry';
+import { AccessGuard } from './common/AccessGuard';
 import { LessonStudyWorkspace } from './learning/LessonStudyWorkspace';
 import { SubjectVisualShowcase } from './learning/SubjectVisualShowcase';
 
@@ -69,7 +72,19 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
 
   React.useEffect(() => {
     let active = true;
-    if (currentUser.id === 'guest') return () => { active = false; };
+    const isGuest = currentUser.id === 'guest' || currentUser.role === 'guest';
+    if (isGuest) {
+      void learningApi
+        .getCatalog({ grade: currentUser.grade })
+        .then((catalog) => {
+          if (!active) return;
+          setServerCourses(catalog.courses);
+          setCourseEnrollments([]);
+          setContinueLesson(null);
+        })
+        .catch(() => {});
+      return () => { active = false; };
+    }
     void Promise.all([
       learningApi.getCatalog({ grade: currentUser.grade }),
       learningApi.getContinueLearning(),
@@ -82,7 +97,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [currentUser.id, currentUser.grade]);
+  }, [currentUser.id, currentUser.role, currentUser.grade]);
 
   const handleEnrollCourse = async (courseId: string) => {
     if (currentUser.id === 'guest') {
@@ -126,7 +141,13 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
         }
       }
       if (!activeLesson && lessons.length > 0) {
-        const target = lessons.find(l => l.subjectId === selectedSubjectId && l.grade === selectedGrade) || lessons[0];
+        const isGuest = currentUser.id === 'guest' || currentUser.role === 'guest';
+        const candidates = isGuest
+          ? lessons.filter((l) => l.accessTier === 'public')
+          : lessons;
+        const target =
+          candidates.find(l => l.subjectId === selectedSubjectId && l.grade === selectedGrade) ||
+          candidates[0];
         if (target) {
           setActiveLesson(target);
           setCurrentNote(lessonNotes[target.id] || '');
@@ -185,8 +206,42 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
   const subjectChapters = chapters.filter(c => c.subjectId === selectedSubjectId && c.grade === selectedGrade);
   const lessonsInSelectedSubject = lessons.filter(l => l.subjectId === selectedSubjectId && l.grade === selectedGrade);
 
-  // Chế độ học chi tiết bài giảng: hiển thị gọn toàn khung không cuộn mất video
+  // Chế độ học chi tiết bài giảng: kiểm tra phân tầng Guest (chỉ bài public) / Free / VIP trước khi hiển thị
   if (activeLesson) {
+    const detailAccess = evaluateLessonDetailAccess(currentUser, activeLesson);
+    if (!detailAccess.allowed) {
+      return (
+        <AccessGuard
+          activeScreenId="lesson-detail"
+          screenMeta={(() => {
+            const base = getScreenMetadata('lesson-detail');
+            return base
+              ? { ...base, title: activeLesson.title, isVIPOnly: activeLesson.accessTier === 'vip' }
+              : undefined;
+          })()}
+          accessResult={{
+            allowed: false,
+            reason: detailAccess.reason || 'not_logged_in',
+            message: detailAccess.reason === 'vip_required'
+              ? 'Bài giảng chuyên sâu này chỉ dành cho tài khoản VIP.'
+              : 'Vui lòng đăng nhập tài khoản học sinh để mở bài giảng này.',
+          }}
+          navigateTo={navigateTo}
+          onOpenVIPModal={onOpenVIPModal}
+          onOpenGuestTrial={() => {
+            const publicLesson = lessons.find(l => l.accessTier === 'public');
+            if (publicLesson) {
+              setSelectedSubjectId(publicLesson.subjectId);
+              setSelectedGrade(publicLesson.grade);
+              handleSelectLesson(publicLesson);
+            } else {
+              handleBackToCatalog();
+            }
+          }}
+          onOpenNavigator={handleBackToCatalog}
+        />
+      );
+    }
     return (
       <LessonStudyWorkspace
         lesson={activeLesson}

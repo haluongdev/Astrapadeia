@@ -525,7 +525,9 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
               <span className="text-[11px] text-cyan-300 font-semibold">
                 {serverRoadmap?.roadmap
                   ? `${serverRoadmap.roadmap.ngay_bat_dau} - ${serverRoadmap.roadmap.ngay_ket_thuc}`
-                  : `${weeklyPlan.startDate} - ${weeklyPlan.endDate}`}
+                  : weeklyPlan.startDate && weeklyPlan.endDate
+                  ? `${weeklyPlan.startDate} - ${weeklyPlan.endDate}`
+                  : 'Chưa có lịch trình tuần'}
               </span>
             </div>
             <button
@@ -649,6 +651,13 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
                   </div>
                 );
               })
+            ) : weeklyPlan.tasks.length === 0 ? (
+              <div className="p-5 rounded-xl bg-[#090d20] border border-white/5 text-center space-y-2">
+                <p className="text-xs text-slate-300 font-semibold">Chưa có lộ trình học tuần nào</p>
+                <p className="text-[11px] text-slate-400">
+                  Nhấn nút "Tạo Lộ Trình AI" ở phía trên để hệ thống xây dựng kế hoạch ôn thi cá nhân hóa dựa trên dữ liệu làm bài thật của bạn.
+                </p>
+              </div>
             ) : (
               weeklyPlan.tasks.map(task => (
                 <div

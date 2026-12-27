@@ -6,11 +6,12 @@ import {
   CheckCircle2,
   AlertCircle,
   MailCheck,
-  Sparkles
+  Sparkles,
+  Mail,
 } from 'lucide-react';
 import { ScreenId } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { getPendingOtp, type PendingOtpRecord } from '../../services/localAuthStore';
+import { canShowDevOtpPreview } from '../../context/session/useServerSession';
 
 interface AuthOtpScreenProps {
   onNavigate: (screenId: ScreenId) => void;
@@ -18,42 +19,40 @@ interface AuthOtpScreenProps {
 
 export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
   const { pendingRegistration, verifyRegistrationOtp, resendRegistrationOtp } = useApp();
+  const [manualEmail, setManualEmail] = useState(pendingRegistration?.email || '');
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
-  const [otpInfo, setOtpInfo] = useState<PendingOtpRecord | null>(() =>
-    getPendingOtp(pendingRegistration?.email)
+  const [deliveryMessage, setDeliveryMessage] = useState<string | null>(
+    pendingRegistration?.deliveryMessage || null
   );
-  const [timeLeft, setTimeLeft] = useState(() => {
-    const rec = getPendingOtp(pendingRegistration?.email);
-    if (!rec) return 600;
-    return Math.max(0, Math.floor((rec.expiresAt - Date.now()) / 1000));
-  });
-  const [attemptsLeft, setAttemptsLeft] = useState(() => otpInfo?.attemptsLeft ?? 5);
+  const [devOtp, setDevOtp] = useState<string | null>(pendingRegistration?.devOtp || null);
+  const [timeLeft, setTimeLeft] = useState(600);
   const [errorMessage, setErrorMessage] = useState('');
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [successNeedsLogin, setSuccessNeedsLogin] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const inputsRef = useRef<(HTMLInputElement | null)[]>([]);
 
-  const targetEmail = pendingRegistration?.email || otpInfo?.email || '';
+  const targetEmail = (pendingRegistration?.email || manualEmail).trim().toLowerCase();
+  const showLocalDevOtp = canShowDevOtpPreview(
+    Boolean(import.meta.env.DEV),
+    typeof window !== 'undefined' ? window.location.hostname : '',
+    devOtp
+  );
 
   useEffect(() => {
     inputsRef.current[0]?.focus();
-    const rec = getPendingOtp(pendingRegistration?.email);
-    if (rec) {
-      setOtpInfo(rec);
-      setAttemptsLeft(rec.attemptsLeft);
-      setTimeLeft(Math.max(0, Math.floor((rec.expiresAt - Date.now()) / 1000)));
+    if (pendingRegistration?.email) {
+      setManualEmail(pendingRegistration.email);
     }
-    const onOtpUpdated = (evt: Event) => {
-      const detail = (evt as CustomEvent<PendingOtpRecord>).detail;
-      if (detail && (!pendingRegistration?.email || detail.email === pendingRegistration.email.toLowerCase())) {
-        setOtpInfo(detail);
-      }
-    };
-    window.addEventListener('astrapeidia:otp-updated', onOtpUpdated);
-    return () => window.removeEventListener('astrapeidia:otp-updated', onOtpUpdated);
-  }, [pendingRegistration?.email]);
+    if (pendingRegistration?.deliveryMessage) {
+      setDeliveryMessage(pendingRegistration.deliveryMessage);
+    }
+    if (pendingRegistration?.devOtp) {
+      setDevOtp(pendingRegistration.devOtp);
+    }
+  }, [pendingRegistration?.email, pendingRegistration?.deliveryMessage, pendingRegistration?.devOtp]);
 
   useEffect(() => {
     if (timeLeft <= 0) return;
@@ -92,12 +91,12 @@ export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
   };
 
   const handleAutoFillOtp = () => {
-    if (!otpInfo?.code) return;
-    setOtpDigits(otpInfo.code.split('').slice(0, 6));
+    if (!showLocalDevOtp || !devOtp) return;
+    setOtpDigits(devOtp.split('').slice(0, 6));
     setErrorMessage('');
   };
 
-  const handleVerify = (e: React.FormEvent) => {
+  const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
     const fullOtp = otpDigits.join('');
@@ -105,34 +104,33 @@ export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
       setErrorMessage('Vui lòng nhập đủ 6 chữ số OTP.');
       return;
     }
-    if (!targetEmail) {
-      setErrorMessage('Thiếu email đăng ký. Vui lòng quay lại trang Đăng ký.');
+    if (!targetEmail || !targetEmail.includes('@')) {
+      setErrorMessage('Vui lòng nhập địa chỉ email đã đăng ký.');
       return;
     }
     if (timeLeft <= 0) {
-      setErrorMessage('Mã OTP đã hết hạn. Vui lòng nhấn "Gửi lại mã OTP".');
+      setErrorMessage('Mã OTP đã hết hạn. Vui lòng nhấn "Gửi lại mã OTP mới".');
       return;
     }
 
     setIsVerifying(true);
     try {
-      const res = verifyRegistrationOtp(targetEmail, fullOtp);
+      const res = await verifyRegistrationOtp(targetEmail, fullOtp);
       if (!res.success) {
-        const refreshed = getPendingOtp(targetEmail);
-        setAttemptsLeft(refreshed?.attemptsLeft ?? Math.max(0, attemptsLeft - 1));
         setErrorMessage(res.message);
         return;
       }
       setIsSuccess(true);
-      setTimeout(() => onNavigate('onboarding'), 450);
+      setSuccessNeedsLogin(Boolean(res.needsLogin));
+      setTimeout(() => onNavigate(res.needsLogin ? 'auth-login' : 'onboarding'), 500);
     } finally {
       setIsVerifying(false);
     }
   };
 
   const handleResend = async () => {
-    if (!targetEmail) {
-      setErrorMessage('Thiếu email đăng ký. Vui lòng quay lại trang Đăng ký.');
+    if (!targetEmail || !targetEmail.includes('@')) {
+      setErrorMessage('Vui lòng nhập địa chỉ email đã đăng ký trước khi gửi lại mã OTP.');
       return;
     }
     setErrorMessage('');
@@ -144,11 +142,11 @@ export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
         setErrorMessage(res.message);
         return;
       }
-      if (res.otpRecord) {
-        setOtpInfo(res.otpRecord);
-        setTimeLeft(600);
-        setAttemptsLeft(res.otpRecord.attemptsLeft);
+      setDeliveryMessage(res.deliveryMessage || res.message);
+      if (res.devOtp) {
+        setDevOtp(res.devOtp);
       }
+      setTimeLeft(600);
       setOtpDigits(['', '', '', '', '', '']);
       setResendNotice(res.message);
       setTimeout(() => setResendNotice(null), 6000);
@@ -178,8 +176,8 @@ export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
           Kích Hoạt Tài Khoản
         </h2>
         <p className="text-xs text-slate-300">
-          Nhập mã OTP ngẫu nhiên 6 chữ số đã gửi tới{' '}
-          <strong className="text-cyan-300">{targetEmail || 'Gmail của bạn'}</strong>
+          Nhập mã OTP 6 chữ số đã gửi tới{' '}
+          <strong className="text-cyan-300">{targetEmail || 'email của bạn'}</strong>
         </p>
       </div>
 
@@ -188,24 +186,46 @@ export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
           <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
           <h3 className="text-base font-bold text-white">Xác Thực Thành Công!</h3>
           <p className="text-xs text-slate-300">
-            Tài khoản đã được kích hoạt và lưu trữ an toàn. Đang mở không gian học tập Astrapeidia...
+            {successNeedsLogin
+              ? 'Tài khoản đã được kích hoạt trên máy chủ. Đang chuyển về trang Đăng nhập...'
+              : 'Tài khoản đã được kích hoạt và đăng nhập an toàn. Đang mở không gian học tập Astrapeidia...'}
           </p>
         </div>
       ) : (
         <form onSubmit={handleVerify} className="space-y-5">
-          {/* Trạng thái gửi OTP về Gmail */}
-          {otpInfo && (
-            <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-3.5 space-y-2.5 text-xs">
-              <div className="flex items-start gap-2 text-cyan-200">
-                <MailCheck className="w-4 h-4 shrink-0 mt-0.5 text-cyan-400" />
-                <span>{otpInfo.deliveryMessage}</span>
+          {!pendingRegistration?.email && (
+            <div className="text-xs">
+              <label className="text-slate-300 font-semibold block mb-1">
+                Email đã đăng ký:
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="email"
+                  value={manualEmail}
+                  onChange={e => setManualEmail(e.target.value)}
+                  placeholder="hocsinh@gmail.com"
+                  className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#0a0e22] border border-white/10 text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                />
               </div>
-              {otpInfo.deliveryMode === 'local_preview' && (
+            </div>
+          )}
+
+          {/* Trạng thái gửi OTP về Email — Hộp thư OTP nhanh CHỈ hiện trên localhost DEV */}
+          {(deliveryMessage || showLocalDevOtp) && (
+            <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-3.5 space-y-2.5 text-xs">
+              {deliveryMessage && (
+                <div className="flex items-start gap-2 text-cyan-200">
+                  <MailCheck className="w-4 h-4 shrink-0 mt-0.5 text-cyan-400" />
+                  <span>{deliveryMessage}</span>
+                </div>
+              )}
+              {showLocalDevOtp && devOtp && (
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-cyan-500/20">
                   <div>
-                    <div className="text-[11px] text-slate-300">Hộp thư OTP nhanh (chế độ Local):</div>
+                    <div className="text-[11px] text-slate-300">Hộp thư OTP nhanh (chỉ localhost DEV):</div>
                     <div className="text-xl font-mono font-extrabold tracking-[0.25em] text-cyan-200">
-                      {otpInfo.code}
+                      {devOtp}
                     </div>
                   </div>
                   <button
@@ -259,9 +279,7 @@ export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
               <Clock className="w-3.5 h-3.5 text-cyan-400" />
               Hiệu lực: <strong className="text-white">{formatTime(timeLeft)}</strong>
             </span>
-            <span>
-              Còn <strong className="text-amber-300">{attemptsLeft}</strong> lần thử
-            </span>
+            <span>Tối đa 5 lần nhập sai</span>
           </div>
 
           <button
@@ -269,7 +287,7 @@ export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
             disabled={isVerifying}
             className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/20 transition disabled:opacity-50"
           >
-            <span>{isVerifying ? 'Đang xác thực...' : 'Xác Thực & Vào Học Ngay'}</span>
+            <span>{isVerifying ? 'Đang xác thực...' : 'Xác Thực & Kích Hoạt Tài Khoản'}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
 
@@ -289,7 +307,7 @@ export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
               onClick={() => onNavigate('auth-register')}
               className="text-slate-400 hover:text-white"
             >
-              Đổi Gmail khác
+              Đổi Email khác
             </button>
           </div>
         </form>

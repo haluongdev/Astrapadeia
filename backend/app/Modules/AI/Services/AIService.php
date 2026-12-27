@@ -2161,7 +2161,47 @@ final class AIService
             throw new ForbiddenException('Chức năng Trợ lý AI hiện đang tạm dừng bởi Quản trị viên hệ thống.');
         }
 
-        $q = $questionId !== '' ? $repo->getQuestionDetailForExplain($questionId) : null;
+        if (!$repo->isAiPersonalizationAllowed($accountId)) {
+            throw new ForbiddenException(
+                'Bạn đang tắt quyền sử dụng Trợ lý AI cá nhân hóa. Vui lòng bật lại trong Cài đặt quyền riêng tư để sử dụng tính năng này.',
+                'AI_CONSENT_REQUIRED'
+            );
+        }
+
+        $q = null;
+        if ($questionId !== '') {
+            $q = $repo->getQuestionDetailForExplain($questionId);
+            if ($q === null || (string)($q['trang_thai'] ?? '') !== 'published') {
+                throw new NotFoundException('Không tìm thấy câu hỏi đã xuất bản tương ứng.');
+            }
+            if (($q['bank_trang_thai'] ?? null) !== null && (string)$q['bank_trang_thai'] !== 'active') {
+                throw new NotFoundException('Ngân hàng chứa câu hỏi này hiện không khả dụng.');
+            }
+
+            if ($repo->hasActiveAttemptForQuestion($accountId, $questionId)) {
+                throw new ForbiddenException(
+                    'Không thể xem lời giải chuẩn của câu hỏi khi bạn đang trong phiên làm bài thi chưa nộp.',
+                    'EXAM_IN_PROGRESS_SOLUTION_LOCKED'
+                );
+            }
+
+            if ($repo->hasHiddenSolutionExamForQuestion($accountId, $questionId)) {
+                throw new ForbiddenException(
+                    'Đề thi chứa câu hỏi này đang áp dụng chính sách ẩn đáp án và lời giải.',
+                    'EXAM_SOLUTION_HIDDEN'
+                );
+            }
+
+            $requiresVip = ((string)($q['muc_truy_cap'] ?? 'free') === 'vip')
+                || ((string)($q['bank_muc_truy_cap'] ?? 'free') === 'vip');
+            if ($requiresVip && !$repo->hasActiveVip($accountId)) {
+                throw new ForbiddenException(
+                    'Câu hỏi và lời giải chi tiết này thuộc học liệu gói VIP/PRE. Vui lòng nâng cấp để xem.',
+                    'VIP_REQUIRED'
+                );
+            }
+        }
+
         $qContent = $q ? (string)$q['noi_dung'] : trim((string)($body['questionContent'] ?? ''));
         if ($qContent === '') {
             throw new BadRequestException('Thiếu nội dung câu hỏi cần giải thích');

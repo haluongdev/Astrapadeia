@@ -217,9 +217,9 @@ final class PracticeService
             }
 
             $quotaBefore = $repo->getAccountPracticeQuota($accountId);
+            // Không tin prefix practiceId từ client để miễn quota; chỉ miễn quota khi thực sự ôn lại sổ câu sai.
             $isMistakeRetry = $input['retryMistakes']
-                || ($input['questionIds'] !== null && count($input['questionIds']) > 0)
-                || ($input['practiceId'] !== null && str_starts_with($input['practiceId'], 'BLT_MISTAKE_'));
+                || ($input['questionIds'] !== null && count($input['questionIds']) > 0);
 
             $allowedQuestionCount = $input['questionCount'];
             if (!$isMistakeRetry && $quotaBefore['dailyLimit'] !== null) {

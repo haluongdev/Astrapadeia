@@ -18,8 +18,15 @@ final class ProfileService
      * @param array<string, mixed> $account
      * @return array<string, mixed>
      */
-    private static function publicUser(array $account): array
+    private static function publicUser(PDO $pdo, array $account): array
     {
+        $accountId = (string)$account['id'];
+        $roles = (new \Scholyx\Modules\Auth\Repositories\AccountRepository($pdo))->systemRoles($accountId);
+        $role = in_array('qtv', $roles, true)
+            ? 'qtv'
+            : (in_array('qtnd', $roles, true) ? 'qtnd' : 'student');
+        $vip = \Scholyx\Modules\Billing\Services\VipEntitlementService::userVipSummary($pdo, $accountId, $role);
+
         return [
             'id' => $account['id'],
             'fullName' => $account['full_name'],
@@ -27,6 +34,8 @@ final class ProfileService
             'phone' => $account['phone'] ?? null,
             'grade' => isset($account['grade']) && $account['grade'] !== null ? (int)$account['grade'] : null,
             'status' => $account['status'],
+            'vipTier' => $vip['vipTier'],
+            'vipExpiresAt' => $vip['vipExpiresAt'],
         ];
     }
 
@@ -36,10 +45,11 @@ final class ProfileService
      */
     public function getProfile(array $account): array
     {
-        $repo = new ProfileRepository(DatabaseConnection::getInstance());
+        $pdo = DatabaseConnection::getInstance();
+        $repo = new ProfileRepository($pdo);
         $profile = $repo->findByAccount((string)$account['id']);
         return [
-            'user' => self::publicUser($account),
+            'user' => self::publicUser($pdo, $account),
             'profile' => $profile,
         ];
     }

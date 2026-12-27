@@ -32,8 +32,6 @@ import {
   getDisplayedOptionEntries,
   getDisplayLabelForOriginalIndex,
 } from '../utils/examShuffleUtils';
-import { assemblePractice7030FromQTND, getLessonExerciseSetFromQTND } from '../services/questionPoolService';
-import { PAST_NATIONAL_EXAMS } from '../data/curriculum/pastNationalExams';
 import { Question, CognitiveLevel, QuestionType, UserExamAnswer, ExamSubmission } from '../types';
 import {
   learningApi,
@@ -249,57 +247,10 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     }
   }, []);
 
-  // Nạp danh sách đề thi Quốc gia chương trình mới 2025-2026 tức thì (< 20ms), đồng bộ thêm từ server nếu có
+  // Nạp danh sách đề thi thật từ PostgreSQL (không dùng fallback đề mẫu cứng)
   const loadExamsCatalog = useCallback(async () => {
     setCatalogLoading(true);
     setExamError(null);
-    const localMapped: ApiExam[] = PAST_NATIONAL_EXAMS.map((ex) => {
-      const codeMap: Record<string, string> = {
-        toan: 'TOAN',
-        ly: 'VAT_LI',
-        hoa: 'HOA_HOC',
-        sinh: 'SINH_HOC',
-        anh: 'TIENG_ANH',
-        su: 'LICH_SU',
-        dia: 'DIA_LI',
-        van: 'NGU_VAN',
-      };
-      const maMon = codeMap[ex.subjectId] || ex.subjectId.toUpperCase();
-      const totalQ = ex.parts.reduce((sum, part) => sum + part.questionIds.length, 0);
-      return {
-        ma_de: ex.id,
-        ma_mon: maMon,
-        ten_mon:
-          ex.subjectId === 'toan' ? 'Toán Học'
-            : ex.subjectId === 'ly' ? 'Vật Lí'
-            : ex.subjectId === 'hoa' ? 'Hóa Học'
-            : ex.subjectId === 'sinh' ? 'Sinh Học'
-            : ex.subjectId === 'anh' ? 'Tiếng Anh'
-            : ex.subjectId === 'su' ? 'Lịch Sử'
-            : ex.subjectId === 'dia' ? 'Địa Lí'
-            : 'Ngữ Văn',
-        tieu_de: ex.title,
-        ten_de: ex.title,
-        loai_de: 'thi_thu',
-        nam: ex.year || 2025,
-        nam_hoc: ex.year || 2025,
-        thoi_gian_phut: ex.durationMinutes || 50,
-        tong_so_cau: Math.max(22, totalQ || 28),
-        diem_toi_da: ex.maxScore || 10,
-        muc_do_tong: 'chuan_thpt',
-        muc_truy_cap: 'free',
-        mo_ta: ex.description || 'Đề thi Tốt nghiệp THPT chương trình mới cấu trúc 3 phần chuẩn Bộ GD&ĐT.',
-      } as unknown as ApiExam;
-    }).filter((item) => {
-      if (selectedSubject !== 'all' && item.ma_mon !== selectedSubject) return false;
-      if (selectedYear !== 'all' && String(item.nam_hoc ?? item.nam ?? '') !== String(selectedYear)) return false;
-      if (searchQuery.trim() && !(item.ten_de ?? item.tieu_de ?? '').toLowerCase().includes(searchQuery.trim().toLowerCase())) return false;
-      return true;
-    });
-
-    setDbExams(localMapped);
-    setCatalogLoading(false);
-
     try {
       const res = await learningApi.listExams({
         subjectId: selectedSubject !== 'all' ? selectedSubject : undefined,
@@ -308,11 +259,16 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
         difficulty: selectedDifficulty !== 'all' ? selectedDifficulty : undefined,
         search: searchQuery.trim() || undefined,
       });
-      if (Array.isArray(res.items) && res.items.length > 0) {
-        setDbExams(res.items);
-      }
-    } catch {
-      // Giữ bộ đề thi Quốc gia chương trình mới 2025-2026 đã nạp sẵn tức thì
+      setDbExams(Array.isArray(res.items) ? res.items : []);
+    } catch (err) {
+      setDbExams([]);
+      setExamError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể tải danh sách đề thi thử từ máy chủ. Vui lòng thử lại.'
+      );
+    } finally {
+      setCatalogLoading(false);
     }
   }, [selectedSubject, selectedExamType, selectedYear, selectedDifficulty, searchQuery]);
 
@@ -681,25 +637,24 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     setSelectedStudentStatus(null);
     setShowPreExamModal(true);
 
-    if (String(exam.ma_de || '').startsWith('EXAM_THPT_')) {
-      setDetailLoading(false);
-      return;
-    }
-
     setDetailLoading(true);
     try {
       const detail = await learningApi.getExamDetail(exam.ma_de);
       setSelectedExamDetail(detail.exam);
       setSelectedExamSections(detail.sections ?? []);
       setSelectedStudentStatus(detail.studentStatus ?? null);
-    } catch {
-      // Vẫn cho phép vào thi ngay bằng đề chuẩn từ kho QTND
+    } catch (err) {
+      setExamError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể tải thông tin chi tiết đề thi từ máy chủ.'
+      );
     } finally {
       setDetailLoading(false);
     }
   };
 
-  // Start or resume an exam session on Backend PostgreSQL
+  // Start or resume an exam session on Backend PostgreSQL (100% server-authoritative)
   const handleStartExam = async () => {
     const examDetail = selectedExamDetail;
     if (!examDetail) return;
@@ -722,59 +677,13 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     }
 
     setStartingExam(true);
-    // Khởi tạo phiên thi NGAY lập tức (< 50ms) cho MỌI đề thi từ kho đề QTND chuẩn THPT
-    const rawCode = String(selectedExamDetail.ma_mon || 'TOAN').toUpperCase();
-    const uiSubId =
-      rawCode === 'VAT_LI' ? 'ly'
-        : rawCode === 'HOA_HOC' ? 'hoa'
-        : rawCode === 'SINH_HOC' ? 'sinh'
-        : rawCode === 'LICH_SU' ? 'su'
-        : rawCode === 'DIA_LI' ? 'dia'
-        : rawCode === 'TIENG_ANH' ? 'anh'
-        : rawCode === 'NGU_VAN' ? 'van'
-        : 'toan';
-    const targetCount = Math.max(20, Math.min(40, selectedExamDetail.tong_so_cau || 28));
-    let assembledItems = assemblePractice7030FromQTND(uiSubId, targetCount, questions).items;
-
-    // Bảo đảm 100% mọi môn đều luôn có đủ câu hỏi vào phòng thi ngay không bao giờ rỗng
-    if (assembledItems.length < 15) {
-      const dummyLesson: any = {
-        id: `EXAM_FALLBACK_${uiSubId}`,
-        subjectId: uiSubId,
-        grade: 12,
-        chapterId: `${uiSubId.toUpperCase()}_CH1`,
-        title: selectedExamDetail.ten_de || `Đề thi chuẩn THPT môn ${selectedExamDetail.ten_mon || uiSubId}`,
-      };
-      assembledItems = getLessonExerciseSetFromQTND(dummyLesson, questions, targetCount, targetCount);
-    }
-
-    const localAttemptId = `local-exam-${Date.now()}`;
-    setActiveAttemptId(localAttemptId);
-    setActiveExam(selectedExamDetail);
-    setActiveSections([]);
-    setExamQuestions(assembledItems);
-    setUserAnswers({});
-    pendingAnswersRef.current = {};
-    unsyncedQuestionIdsRef.current.clear();
-    setUnsyncedCount(0);
-    setCurrentQuestionIndex(0);
-    setActiveSectionFilter('all');
-    autoSubmitTriggeredRef.current = false;
-    setIsExamRunning(true);
-    setShowPreExamModal(false);
-    setServerResult(null);
-    setSaveStatus('saved');
-    setLastSavedAt(new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-    const mins = selectedExamDetail.thoi_gian_phut || 50;
-    calibrateServerClock(new Date(Date.now() + mins * 60000).toISOString(), new Date().toISOString(), mins * 60);
-    setExamNotice(null);
-    setStartingExam(false);
-    navigateTo('exam-room', { examId: selectedExamDetail.ma_de, attemptId: localAttemptId });
-    return;
-
     try {
-      const res = await learningApi.startOrRecoverExam(examDetail!.ma_de);
+      const res = await learningApi.startOrRecoverExam(examDetail.ma_de);
       const mappedQuestions = (res.questions ?? []).map(mapApiQuestionToUiQuestion);
+      if (mappedQuestions.length === 0) {
+        setExamError('Đề thi hiện chưa có câu hỏi hợp lệ để bắt đầu làm bài.');
+        return;
+      }
       const restoredAnswers: Record<string, UserExamAnswer> = {};
       if (res.savedAnswers) {
         for (const [qId, payload] of Object.entries(res.savedAnswers)) {
@@ -821,48 +730,23 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 
       navigateTo('exam-room', { examId: res.exam.ma_de, attemptId: res.attemptId });
     } catch (err: any) {
-      const msg = err instanceof Error ? err.message : 'Không thể bắt đầu bài thi.';
-      if (err?.code === 'VIP_REQUIRED' || msg.includes('VIP')) {
+      const code = String(err?.code || '');
+      const rawMsg = err instanceof Error ? err.message : 'Không thể bắt đầu bài thi.';
+      if (code === 'VIP_REQUIRED' || rawMsg.includes('VIP')) {
         setShowPreExamModal(false);
         onOpenVIPModal();
+      } else if (code === 'MAX_ATTEMPTS_REACHED') {
+        setShowPreExamModal(false);
+        setExamError(rawMsg || 'Bạn đã sử dụng hết số lượt làm bài tối đa của đề thi này.');
+      } else if (code === 'EXAM_NOT_OPEN') {
+        setShowPreExamModal(false);
+        setExamError(rawMsg || 'Đề thi chưa đến thời gian mở.');
+      } else if (code === 'EXAM_CLOSED') {
+        setShowPreExamModal(false);
+        setExamError(rawMsg || 'Đề thi đã kết thúc thời gian làm bài.');
       } else {
-        // Fallback tức thì (< 100ms) lắp ghép đề chuẩn từ kho đề QTND khi backend DB chưa sẵn sàng
-        const rawCode = String(examDetail!.ma_mon || 'TOAN').toUpperCase();
-        const uiSubId =
-          rawCode === 'VAT_LI' ? 'ly'
-            : rawCode === 'HOA_HOC' ? 'hoa'
-            : rawCode === 'SINH_HOC' ? 'sinh'
-            : rawCode === 'LICH_SU' ? 'su'
-            : rawCode === 'DIA_LI' ? 'dia'
-            : rawCode === 'TIENG_ANH' ? 'anh'
-            : rawCode === 'NGU_VAN' ? 'van'
-            : 'toan';
-        const assembled = assemblePractice7030FromQTND(uiSubId, Math.max(12, examDetail!.tong_so_cau || 20), questions);
-        if (assembled.items.length > 0) {
-          const localAttemptId = `local-exam-${Date.now()}`;
-          setActiveAttemptId(localAttemptId);
-          setActiveExam(examDetail);
-          setActiveSections([]);
-          setExamQuestions(assembled.items);
-          setUserAnswers({});
-          pendingAnswersRef.current = {};
-          unsyncedQuestionIdsRef.current.clear();
-          setUnsyncedCount(0);
-          setCurrentQuestionIndex(0);
-          setActiveSectionFilter('all');
-          autoSubmitTriggeredRef.current = false;
-          setIsExamRunning(true);
-          setShowPreExamModal(false);
-          setServerResult(null);
-          setSaveStatus('saved');
-          setLastSavedAt(new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-          const mins = examDetail!.thoi_gian_phut || 50;
-          calibrateServerClock(new Date(Date.now() + mins * 60000).toISOString(), new Date().toISOString(), mins * 60);
-          setExamNotice('Đã khởi tạo đề thi chuẩn từ kho đề QTND (< 1s).');
-          navigateTo('exam-room', { examId: examDetail!.ma_de, attemptId: localAttemptId });
-        } else {
-          setExamError(msg);
-        }
+        setShowPreExamModal(false);
+        setExamError(rawMsg);
       }
     } finally {
       setStartingExam(false);
@@ -888,103 +772,6 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           shortAnswerText: ans.shortAnswerText,
           isFlagged: ans.isFlagged,
         };
-      }
-
-      // Chấm điểm tức thì (< 50ms) cho phiên thi cục bộ khởi tạo từ kho đề QTND
-      if (activeAttemptId.startsWith('local-exam-')) {
-        let correctCount = 0;
-        let wrongCount = 0;
-        let unansweredCount = 0;
-        const topicBreakdownSimple: Record<string, { total: number; correct: number }> = {};
-        const resultItems: any[] = [];
-
-        for (const q of examQuestions) {
-          const ans = userAnswers[q.id];
-          const topic = q.topic || activeExam?.ten_mon || 'Chuyên đề THPT';
-          if (!topicBreakdownSimple[topic]) topicBreakdownSimple[topic] = { total: 0, correct: 0 };
-          topicBreakdownSimple[topic].total += 1;
-
-          const hasAns =
-            q.type === 'choice'
-              ? typeof ans?.selectedOptionIndex === 'number'
-              : q.type === 'short_answer'
-                ? Boolean(ans?.shortAnswerText?.trim())
-                : Boolean(ans?.selectedPropositions && Object.keys(ans.selectedPropositions).length > 0);
-
-          let isCorrect = false;
-          if (!hasAns) {
-            unansweredCount += 1;
-          } else if (q.type === 'choice') {
-            isCorrect = ans?.selectedOptionIndex === q.correctOptionIndex;
-          } else if (q.type === 'short_answer') {
-            isCorrect =
-              String(ans?.shortAnswerText || '').trim().replace(',', '.') ===
-              String(q.shortAnswerKey || '').trim().replace(',', '.');
-          } else if (q.type === 'true_false' && q.propositions) {
-            isCorrect = q.propositions.every((p) => Boolean(ans?.selectedPropositions?.[p.id]) === p.isCorrect);
-          }
-
-          if (hasAns) {
-            if (isCorrect) {
-              correctCount += 1;
-              topicBreakdownSimple[topic].correct += 1;
-            } else {
-              wrongCount += 1;
-            }
-          }
-
-          resultItems.push({
-            questionId: q.id,
-            isCorrect,
-            earnedScore: isCorrect ? Number((10 / Math.max(1, examQuestions.length)).toFixed(2)) : 0,
-            maxScore: Number((10 / Math.max(1, examQuestions.length)).toFixed(2)),
-            explanation: q.explanation,
-          });
-        }
-
-        const total = Math.max(1, examQuestions.length);
-        const totalScore = Number(((correctCount / total) * 10).toFixed(2));
-        const durationSec = Math.max(1, (activeExam?.thoi_gian_phut || 50) * 60 - secondsRemaining);
-
-        const localResult: any = {
-          attemptId: activeAttemptId,
-          examId: activeExam?.ma_de || 'EXAM_LOCAL',
-          totalScore,
-          maxScore: 10,
-          correctCount,
-          wrongCount,
-          unansweredCount,
-          durationSeconds: durationSec,
-          submittedAt: new Date().toISOString(),
-          items: resultItems,
-          topicBreakdown: Object.fromEntries(
-            Object.entries(topicBreakdownSimple).map(([k, v]) => [k, { topicName: k, total: v.total, correct: v.correct }])
-          ),
-        };
-
-        setServerResult(localResult);
-        setIsExamRunning(false);
-        setShowSubmitConfirmModal(false);
-        submitExamOrPractice({
-          id: activeAttemptId,
-          examId: activeExam?.ma_de || 'EXAM_LOCAL',
-          examTitle: activeExam?.ten_de || 'Đề thi thử THPT Quốc gia',
-          subjectId: activeExam?.ma_mon?.toLowerCase() || 'toan',
-          userId: currentUser.id,
-          startedAt: new Date(Date.now() - durationSec * 1000).toISOString(),
-          submittedAt: new Date().toISOString(),
-          durationSeconds: durationSec,
-          score: totalScore,
-          maxScore: 10,
-          correctCount,
-          wrongCount,
-          unansweredCount,
-          answers: userAnswers,
-          partScores: { p1: totalScore, p2: 0, p3: 0 },
-          topicBreakdown: topicBreakdownSimple,
-        });
-        navigateTo('exam-result', { examId: activeExam?.ma_de, attemptId: activeAttemptId });
-        return;
       }
 
       const result = await learningApi.submitExamAttempt(activeAttemptId, payload);

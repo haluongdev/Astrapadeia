@@ -49,29 +49,7 @@ final class AIRepository
 
     public function hasActiveVip(string $accountId): bool
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT (
-               EXISTS (
-                 SELECT 1 FROM dang_ky_pre
-                 WHERE ma_tai_khoan = :acc_id AND trang_thai = 'active' AND ngay_het_han > NOW()
-               )
-               OR EXISTS (
-                 SELECT 1 FROM giao_dich gd
-                 LEFT JOIN goi_pre gp ON gp.id = gd.goi_id OR gp.ma_goi = gd.ma_goi
-                 WHERE gd.ma_tai_khoan = :acc_id AND gd.trang_thai = 'paid' AND gd.paid_at IS NOT NULL
-                   AND gd.paid_at + (COALESCE(gp.so_ngay, 30) * INTERVAL '1 day') > NOW()
-               )
-               OR EXISTS (
-                 SELECT 1 FROM giao_dich gd2
-                 LEFT JOIN goi_pre gp2 ON gp2.id = gd2.goi_id OR gp2.ma_goi = gd2.ma_goi
-                 WHERE gd2.ma_tai_khoan = :acc_id AND gd2.trang_thai = 'simulated' AND gd2.completed_at IS NOT NULL
-                   AND gd2.completed_at + (COALESCE(gp2.so_ngay, 30) * INTERVAL '1 day') > NOW()
-               )
-             ) AS has_vip"
-        );
-        $stmt->execute([':acc_id' => $accountId]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return !empty($row['has_vip']);
+        return \Scholyx\Modules\Billing\Services\VipEntitlementService::hasActiveVip($this->pdo, $accountId);
     }
 
     /**
@@ -1271,10 +1249,14 @@ final class AIRepository
         $stmt = $this->pdo->prepare(
             'SELECT q.ma_cau_hoi, q.noi_dung, q.dinh_dang_cau, q.muc_do,
                     q.du_lieu_cau_hoi, q.dap_an_dung, q.loi_giai,
+                    q.trang_thai, q.muc_truy_cap,
+                    b.muc_truy_cap AS bank_muc_truy_cap,
+                    b.trang_thai AS bank_trang_thai,
                     c.ma_chu_de, c.ten_chu_de, c.ma_mon, m.ten_mon
              FROM cau_hoi q
              JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
              LEFT JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
              WHERE q.ma_cau_hoi = :qid
              LIMIT 1'
         );
@@ -1286,6 +1268,43 @@ final class AIRepository
         $row['du_lieu_cau_hoi'] = DatabaseConnection::decodeJson($row['du_lieu_cau_hoi'] ?? '{}', []);
         $row['dap_an_dung'] = DatabaseConnection::decodeJson($row['dap_an_dung'] ?? '{}', []);
         return $row;
+    }
+
+    /**
+     * Kiểm tra xem câu hỏi có đang thuộc đề thi mà tài khoản đã nộp nhưng chính sách đề đang ẩn đáp án hay không
+     * (`hien_dap_an = 'khong_hien'` hoặc `'sau_khi_dong'` khi chưa qua `dong_luc`).
+     */
+    public function hasHiddenSolutionExamForQuestion(string $accountId, string $questionId): bool
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT 1
+             FROM bai_lam bl
+             JOIN de_thi d ON d.ma_de = bl.ma_de
+             WHERE bl.ma_tai_khoan = CAST(:acc_id AS uuid)
+               AND bl.che_do = 'thi_thu'
+               AND bl.trang_thai IN ('dang_lam', 'da_nop', 'da_cham', 'cho_cham')
+               AND (
+                 d.hien_dap_an = 'khong_hien'
+                 OR (d.hien_dap_an = 'sau_khi_dong' AND d.dong_luc IS NOT NULL AND d.dong_luc > NOW())
+               )
+               AND (
+                 EXISTS (
+                   SELECT 1 FROM cau_tra_loi ct
+                   WHERE ct.ma_bai_lam = bl.ma_bai_lam AND ct.ma_cau_hoi = :qid1
+                 )
+                 OR EXISTS (
+                   SELECT 1 FROM cau_hoi_trong_de ctd
+                   WHERE ctd.ma_de = bl.ma_de AND ctd.ma_cau_hoi = :qid2
+                 )
+               )
+             LIMIT 1"
+        );
+        $stmt->execute([
+            ':acc_id' => $accountId,
+            ':qid1' => $questionId,
+            ':qid2' => $questionId,
+        ]);
+        return (bool) $stmt->fetchColumn();
     }
 
     /**

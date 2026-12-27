@@ -42,7 +42,7 @@ final class CurriculumApiController
     public function listComments(Request $req): JsonResponse
     {
         $lessonId = (string)ScholyxRequestInput::route($req, 'lessonId', '');
-        return ScholyxJsonResponse::make($this->service->listComments($lessonId));
+        return ScholyxJsonResponse::noStore($this->service->listComments($lessonId, ScholyxRequestInput::account($req)['id'] ?? null));
     }
 
     public function addComment(Request $req): JsonResponse
@@ -67,7 +67,7 @@ final class CurriculumApiController
     public function getLessonQuestions(Request $req): JsonResponse
     {
         $lessonId = (string)ScholyxRequestInput::route($req, 'lessonId', '');
-        return ScholyxJsonResponse::make($this->service->getLessonQuestions($lessonId));
+        return ScholyxJsonResponse::noStore($this->service->getLessonQuestions($lessonId, ScholyxRequestInput::account($req)['id'] ?? null));
     }
 
     public function assemblePracticeSet7030(Request $req): JsonResponse
@@ -77,7 +77,7 @@ final class CurriculumApiController
             'chapterId' => $req->query('chapterId'),
             'lessonId' => $req->query('lessonId'),
             'count' => $req->query('count', 15),
-        ]));
+        ], ScholyxRequestInput::actorId($req)));
     }
 
     public function upsertQuestion(Request $req): JsonResponse

@@ -7,7 +7,6 @@ use App\Http\Controllers\Api\AIApiController;
 use App\Http\Controllers\Api\AnalyticsApiController;
 use App\Http\Controllers\Api\AttemptApiController;
 use App\Http\Controllers\Api\AuthApiController;
-use App\Http\Controllers\Api\AuthOtpMailController;
 use App\Http\Controllers\Api\BillingApiController;
 use App\Http\Controllers\Api\CmsApiController;
 use App\Http\Controllers\Api\CmsAuditApiController;
@@ -50,7 +49,6 @@ Route::prefix('auth')->group(static function (): void {
     Route::post('/forgot-password', [AuthApiController::class, 'forgotPassword']);
     Route::post('/reset-password', [AuthApiController::class, 'resetPassword']);
     Route::post('/login', [AuthApiController::class, 'login']);
-    Route::post('/send-otp-mail', [AuthOtpMailController::class, 'sendOtpMail']);
     Route::post('/admin-password-link', [AuthApiController::class, 'adminPasswordLink']);
 
     Route::middleware('auth:scholyx')->group(static function (): void {
@@ -136,9 +134,9 @@ Route::prefix('admin')->middleware('auth:scholyx')->group(static function (): vo
     });
 });
 
-// 5. Student PRE/VIP Simulation & Demo Bridge (`/api/pre/*`)
+// 5. Student PRE/VIP Plans (public) & Demo Bridge (`/api/pre/*`, authenticated student only)
+Route::get('/pre/plans', [BillingApiController::class, 'studentPlans']);
 Route::prefix('pre')->middleware(['auth:scholyx', 'scholyx.role:student'])->group(static function (): void {
-    Route::get('/plans', [BillingApiController::class, 'studentPlans']);
     Route::get('/transactions', [BillingApiController::class, 'myTransactions']);
     Route::post('/transactions', [BillingApiController::class, 'createTransaction']);
     Route::post('/transactions/{id}/simulate', [BillingApiController::class, 'simulateTransaction']);
@@ -432,16 +430,17 @@ Route::middleware('auth:scholyx')->group(static function (): void {
 
 // 21. Curriculum Knowledge Points, Lesson Comments, Practice 70/30 & Past National Exams (`/api/curriculum/*`)
 Route::prefix('curriculum')->group(static function (): void {
-    // Học sinh & khách đọc kiến thức trọng tâm, câu hỏi bài giảng, bình luận, đề thi thật
+    // Học sinh & khách đọc kiến thức trọng tâm, câu hỏi bài giảng, bình luận, đề thi thật (kiểm soát quyền theo bài trong Service)
     Route::get('/lessons/{lessonId}/key-points', [CurriculumApiController::class, 'getLessonKeyPoints']);
     Route::get('/lessons/{lessonId}/comments', [CurriculumApiController::class, 'listComments']);
     Route::get('/lessons/{lessonId}/questions', [CurriculumApiController::class, 'getLessonQuestions']);
-    Route::get('/practice/assembled-set', [CurriculumApiController::class, 'assemblePracticeSet7030']);
     Route::get('/exams/past-national', [CurriculumApiController::class, 'listPastNationalExams']);
 
-    // Học sinh đăng nhập: gửi bình luận bài giảng
+    // Học sinh đăng nhập: gửi bình luận bài giảng & sinh bộ câu hỏi luyện tập theo quota
     Route::middleware('auth:scholyx')->group(static function (): void {
         Route::post('/lessons/{lessonId}/comments', [CurriculumApiController::class, 'addComment']);
+        Route::get('/practice/assembled-set', [CurriculumApiController::class, 'assemblePracticeSet7030'])
+            ->middleware('scholyx.permission:study.practice');
     });
 
     // QTND: quản lý kiến thức trọng tâm + ảnh minh họa, kiểm duyệt bình luận, upload câu hỏi

@@ -22,8 +22,8 @@ final class StudentBillingRepository
     public function listActivePlans(): array
     {
         $stmt = $this->pdo->query(
-            'SELECT id, ten_goi AS name, so_ngay AS duration_days, gia_vnd AS price_vnd, mo_ta AS description, quyen_loi AS benefits
-             FROM goi_pre WHERE dang_ban = true AND gia_vnd > 0 ORDER BY gia_vnd, id'
+            'SELECT id, ma_goi AS code, ten_goi AS name, so_ngay AS duration_days, gia_vnd AS price_vnd, mo_ta AS description, quyen_loi AS benefits
+             FROM goi_pre WHERE dang_ban = true AND gia_vnd > 0 ORDER BY thu_tu ASC, gia_vnd ASC, id ASC'
         );
         $items = $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
         foreach ($items as &$row) {
@@ -84,7 +84,12 @@ final class StudentBillingRepository
     public function findDemoTransactionForUpdate(string $id, string $accountId): ?array
     {
         $stmt = $this->pdo->prepare(
-            "SELECT id, trang_thai AS status FROM giao_dich WHERE id = :id AND ma_tai_khoan = :acc AND nha_cung_cap = 'scholyx_demo' FOR UPDATE"
+            "SELECT gd.id, gd.trang_thai AS status, gd.ma_giao_dich, gd.goi_id::text AS goi_id, gd.ma_goi,
+                    gp.ma_goi AS plan_code, gp.so_ngay AS duration_days
+             FROM giao_dich gd
+             LEFT JOIN goi_pre gp ON gp.id = gd.goi_id OR gp.ma_goi = gd.ma_goi
+             WHERE gd.id = :id AND gd.ma_tai_khoan = :acc AND gd.nha_cung_cap = 'scholyx_demo'
+             FOR UPDATE OF gd"
         );
         $stmt->execute([':id' => $id, ':acc' => $accountId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -94,13 +99,21 @@ final class StudentBillingRepository
     /**
      * @return array<string, mixed>
      */
-    public function markTransactionSimulated(string $id): array
+    public function markTransactionSimulated(string $id, ?string $subscriptionId = null): array
     {
         $upd = $this->pdo->prepare(
-            "UPDATE giao_dich SET trang_thai = 'simulated', la_demo=true, loai_giao_dich='demo', completed_at=NOW(),updated_at=NOW() WHERE id = :id
-             RETURNING id,trang_thai AS status,completed_at AS demo_completed_at"
+            "UPDATE giao_dich
+             SET trang_thai = 'simulated',
+                 la_demo = true,
+                 loai_giao_dich = 'demo',
+                 ma_dang_ky = COALESCE(:sub_id, ma_dang_ky),
+                 da_kich_hoat = (:sub_id IS NOT NULL),
+                 completed_at = NOW(),
+                 updated_at = NOW()
+             WHERE id = :id
+             RETURNING id, trang_thai AS status, completed_at AS demo_completed_at, ma_dang_ky"
         );
-        $upd->execute([':id' => $id]);
+        $upd->execute([':id' => $id, ':sub_id' => $subscriptionId]);
         return $upd->fetch(PDO::FETCH_ASSOC) ?: [];
     }
 
@@ -113,22 +126,32 @@ final class StudentBillingRepository
         string $planCode,
         string $planName,
         int $amountVnd,
-        string $method
+        string $method,
+        ?string $planUuid = null,
+        ?string $canonicalPlanCode = null
     ): ?array {
         $stmt = $this->pdo->prepare(
             <<<'SQL'
-            INSERT INTO giao_dich(ma_giao_dich,ma_tai_khoan,ma_tham_chieu_client,ten_goi,so_tien_vnd,phuong_thuc,
-                                  nha_cung_cap,loai_giao_dich,la_demo,du_lieu_doi_soat)
-            VALUES (gen_random_uuid()::text,:acc,:ref,:name,:amt,:method,'pre_demo','demo',true,
-                    jsonb_build_object('plan_code',CAST(:code AS text)))
-            ON CONFLICT (ma_tai_khoan,ma_tham_chieu_client) WHERE ma_tham_chieu_client IS NOT NULL DO NOTHING
-            RETURNING id,ma_tham_chieu_client AS client_reference,trang_thai AS status
+            INSERT INTO giao_dich(
+              ma_giao_dich, ma_tai_khoan, goi_id, ma_goi, ma_tham_chieu_client, ten_goi, so_tien_vnd, phuong_thuc,
+              nha_cung_cap, loai_giao_dich, la_demo, du_lieu_doi_soat
+            )
+            VALUES (
+              gen_random_uuid()::text, :acc, CAST(:goi_id AS uuid), :ma_goi, :ref, :name, :amt, :method,
+              'pre_demo', 'demo', true,
+              jsonb_build_object('plan_code', CAST(:code AS text), 'canonical_plan_code', CAST(:canon AS text))
+            )
+            ON CONFLICT (ma_tai_khoan, ma_tham_chieu_client) WHERE ma_tham_chieu_client IS NOT NULL DO NOTHING
+            RETURNING id, ma_tham_chieu_client AS client_reference, trang_thai AS status, ma_goi
             SQL
         );
         $stmt->execute([
             ':acc' => $accountId,
+            ':goi_id' => $planUuid,
+            ':ma_goi' => $canonicalPlanCode,
             ':ref' => $clientReference,
             ':code' => $planCode,
+            ':canon' => $canonicalPlanCode ?? $planCode,
             ':name' => $planName,
             ':amt' => $amountVnd,
             ':method' => $method,
@@ -140,14 +163,65 @@ final class StudentBillingRepository
     /**
      * @return array<string, mixed>|null
      */
-    public function completePreDemoTransaction(string $accountId, string $reference): ?array
+    public function findPendingPreDemoForUpdate(string $accountId, string $reference): ?array
     {
         $stmt = $this->pdo->prepare(
-            "UPDATE giao_dich SET trang_thai='simulated', completed_at=NOW(),updated_at=NOW()
-             WHERE ma_tham_chieu_client=:ref AND ma_tai_khoan=:acc AND trang_thai='pending' AND la_demo AND nha_cung_cap='pre_demo'
-             RETURNING id, ma_tham_chieu_client AS client_reference,trang_thai AS status,completed_at"
+            "SELECT
+               id::text AS id,
+               ma_giao_dich,
+               ma_tham_chieu_client AS client_reference,
+               goi_id::text AS goi_id,
+               ma_goi,
+               ten_goi,
+               so_tien_vnd,
+               du_lieu_doi_soat->>'plan_code' AS plan_code,
+               du_lieu_doi_soat->>'canonical_plan_code' AS canonical_plan_code
+             FROM giao_dich
+             WHERE ma_tham_chieu_client = :ref
+               AND ma_tai_khoan = :acc
+               AND trang_thai = 'pending'
+               AND la_demo = true
+               AND nha_cung_cap = 'pre_demo'
+             FOR UPDATE"
         );
         $stmt->execute([':ref' => $reference, ':acc' => $accountId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function completePreDemoTransaction(
+        string $accountId,
+        string $reference,
+        ?string $subscriptionId = null,
+        ?string $canonicalPlanCode = null,
+        ?string $planUuid = null
+    ): ?array {
+        $stmt = $this->pdo->prepare(
+            "UPDATE giao_dich
+             SET trang_thai = 'simulated',
+                 ma_dang_ky = COALESCE(:sub_id, ma_dang_ky),
+                 ma_goi = COALESCE(:ma_goi, ma_goi),
+                 goi_id = COALESCE(CAST(:goi_id AS uuid), goi_id),
+                 da_kich_hoat = (:sub_id IS NOT NULL),
+                 completed_at = NOW(),
+                 updated_at = NOW()
+             WHERE ma_tham_chieu_client = :ref
+               AND ma_tai_khoan = :acc
+               AND trang_thai = 'pending'
+               AND la_demo = true
+               AND nha_cung_cap = 'pre_demo'
+             RETURNING id, ma_tham_chieu_client AS client_reference, trang_thai AS status, completed_at, ma_dang_ky"
+        );
+        $stmt->execute([
+            ':ref' => $reference,
+            ':acc' => $accountId,
+            ':sub_id' => $subscriptionId,
+            ':ma_goi' => $canonicalPlanCode,
+            ':goi_id' => $planUuid,
+        ]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
     }

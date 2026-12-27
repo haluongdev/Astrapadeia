@@ -5,23 +5,38 @@ declare(strict_types=1);
 namespace Scholyx\Modules\PersonalizedLearning\Services;
 
 use PDO;
+use Scholyx\Modules\AI\Repositories\AIRepository;
 use Scholyx\Modules\AI\Services\AIService;
+use Scholyx\Modules\Billing\Services\VipEntitlementService;
 use Scholyx\Modules\PersonalizedLearning\Repositories\PersonalizedLearningRepository;
 use Scholyx\Modules\PersonalizedLearning\Validators\PersonalizedLearningValidator;
 use Scholyx\Modules\Progress\Repositories\ProgressRepository;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
 use Scholyx\Shared\Exceptions\BadRequestException;
+use Scholyx\Shared\Exceptions\ForbiddenException;
 use Scholyx\Shared\Exceptions\NotFoundException;
 
 final class PersonalizedLearningService
 {
+    private static function requireVip(PDO $pdo, string $accountId): void
+    {
+        if (!VipEntitlementService::hasActiveVip($pdo, $accountId)) {
+            throw new ForbiddenException(
+                'Tính năng Lộ trình học cá nhân hóa AI chỉ dành cho tài khoản VIP/PRE.',
+                'VIP_REQUIRED'
+            );
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */
     public function getMyRoadmap(string $accountId): array
     {
-        $repo = new PersonalizedLearningRepository(DatabaseConnection::getInstance());
+        $pdo = DatabaseConnection::getInstance();
+        self::requireVip($pdo, $accountId);
+        $repo = new PersonalizedLearningRepository($pdo);
         $profile = $repo->findProfileByAccount($accountId);
         if ($profile === null) {
             return ['profile' => null, 'roadmap' => null, 'stages' => [], 'tasks' => []];
@@ -49,6 +64,7 @@ final class PersonalizedLearningService
     public function generateOrRefreshRoadmap(string $accountId, mixed $rawBody): array
     {
         $input = PersonalizedLearningValidator::validateGenerateRoadmapInput($rawBody);
+        self::requireVip(DatabaseConnection::getInstance(), $accountId);
 
         return UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId, $input): array {
             $repo = new PersonalizedLearningRepository($pdo);
@@ -131,16 +147,26 @@ final class PersonalizedLearningService
             $timeWarning = ($daysUntilExam * $input['dailyStudyMinutes']) < (count($prioritizedTopics) * 90);
 
             $aiNote = 'Lộ trình cá nhân hóa được tạo tự động bởi hệ thống dựa trên kết quả làm bài và mục tiêu môn học.';
-            $aiSummary = AIService::analyzeRoadmapSummary([
-                'lop_dang_hoc' => (int)($profile['lop_dang_hoc'] ?? 12),
-                'so_phut_hoc_moi_ngay' => $input['dailyStudyMinutes'],
-                'days_until_exam' => $daysUntilExam,
-                'average_mastery' => $avgMastery,
-                'weak_topics' => array_slice($prioritizedTopics, 0, 6),
-            ]);
-            if ($aiSummary !== null && trim($aiSummary) !== '') {
-                $aiNote = trim($aiSummary);
-                $weakAssessment['aiSummary'] = $aiNote;
+            $aiRepo = new AIRepository($pdo);
+            if (
+                $aiRepo->isAiEnabledInSystemSettings()
+                && $aiRepo->isAiPersonalizationAllowed($accountId)
+            ) {
+                $aiQuota = $aiRepo->getQuota($accountId);
+                if ($aiQuota['remainingToday'] > 0) {
+                    $aiSummary = AIService::analyzeRoadmapSummary([
+                        'lop_dang_hoc' => (int)($profile['lop_dang_hoc'] ?? 12),
+                        'so_phut_hoc_moi_ngay' => $input['dailyStudyMinutes'],
+                        'days_until_exam' => $daysUntilExam,
+                        'average_mastery' => $avgMastery,
+                        'weak_topics' => array_slice($prioritizedTopics, 0, 6),
+                    ]);
+                    if ($aiSummary !== null && trim($aiSummary) !== '') {
+                        $aiNote = trim($aiSummary);
+                        $weakAssessment['aiSummary'] = $aiNote;
+                        $aiRepo->incrementDailyUsage($accountId);
+                    }
+                }
             }
 
             $insRoadmap = $pdo->prepare(
@@ -273,7 +299,9 @@ final class PersonalizedLearningService
             throw new BadRequestException('Trạng thái nhiệm vụ không hợp lệ');
         }
 
-        $repo = new PersonalizedLearningRepository(DatabaseConnection::getInstance());
+        $pdo = DatabaseConnection::getInstance();
+        self::requireVip($pdo, $accountId);
+        $repo = new PersonalizedLearningRepository($pdo);
         $updated = $repo->updateTaskStatus($accountId, $taskId, $rawStatus);
         if ($updated === null) {
             throw new NotFoundException('Không tìm thấy nhiệm vụ học tập thuộc lộ trình của bạn');

@@ -19,6 +19,23 @@ use Scholyx\Shared\Validation\Guards;
 
 final class LessonService
 {
+    private static function isLessonHierarchyPublished(?array $lesson): bool
+    {
+        if ($lesson === null || (string)($lesson['trang_thai'] ?? '') !== 'published') {
+            return false;
+        }
+        if (isset($lesson['topic_status']) && (string)$lesson['topic_status'] !== 'published') {
+            return false;
+        }
+        if (isset($lesson['subject_status']) && (string)$lesson['subject_status'] !== 'published') {
+            return false;
+        }
+        if (isset($lesson['course_status']) && $lesson['course_status'] !== null && (string)$lesson['course_status'] !== 'published') {
+            return false;
+        }
+        return true;
+    }
+
     /**
      * @param array<string, mixed> $query
      * @return array<string, mixed>
@@ -39,21 +56,44 @@ final class LessonService
             }
         }
 
+        // Trả đầy đủ danh mục bài giảng đã xuất bản (kèm cờ `is_locked`), lược bỏ toàn bộ nội dung/tài nguyên nhạy cảm của bài bị khóa
         $lessons = $repo->listPublished([
             'subjectId' => $subjectId,
             'topicId' => $topicId !== '' ? $topicId : null,
             'grade' => $grade,
             'search' => $search !== '' ? $search : null,
-            'allowedAccessTiers' => $allowedAccessTiers,
         ]);
-        $videoMetaByLesson = AssetRepository::primaryPublicYoutubeMetadataByLessons($lessons);
+
+        $unlockedLessons = [];
+        foreach ($lessons as $lessonRow) {
+            $tier = (string)($lessonRow['muc_truy_cap'] ?? 'free');
+            if (in_array($tier, $allowedAccessTiers, true)) {
+                $unlockedLessons[] = $lessonRow;
+            }
+        }
+        $videoMetaByLesson = AssetRepository::primaryPublicYoutubeMetadataByLessons($unlockedLessons);
+
         foreach ($lessons as &$lessonRow) {
-            $lid = (string) ($lessonRow['ma_bai_giang'] ?? '');
-            if ($lid !== '' && isset($videoMetaByLesson[$lid])) {
-                $lessonRow = array_merge($lessonRow, $videoMetaByLesson[$lid]);
+            $tier = (string)($lessonRow['muc_truy_cap'] ?? 'free');
+            $isLocked = !in_array($tier, $allowedAccessTiers, true);
+            $lessonRow['is_locked'] = $isLocked;
+
+            if ($isLocked) {
+                // Chống rò rỉ nội dung, link video, tài liệu đính kèm và KeyPoints của bài bị khóa
+                $lessonRow['noi_dung'] = '';
+                $lessonRow['video_url'] = null;
+                $lessonRow['tep_dinh_kem'] = [];
+                $lessonRow['key_formulas'] = [];
+                unset($lessonRow['cms_published_key_points'], $lessonRow['assets'], $lessonRow['published_key_points']);
+            } else {
+                $lid = (string)($lessonRow['ma_bai_giang'] ?? '');
+                if ($lid !== '' && isset($videoMetaByLesson[$lid])) {
+                    $lessonRow = array_merge($lessonRow, $videoMetaByLesson[$lid]);
+                }
             }
         }
         unset($lessonRow);
+
         $progress = ($accountId !== null && $accountId !== '') ? $repo->listProgressByAccount($accountId) : [];
 
         return [
@@ -73,7 +113,7 @@ final class LessonService
         $repo = new LessonRepository(DatabaseConnection::getInstance());
         $lesson = $repo->findById($lessonId);
 
-        if ($lesson === null || ($lesson['trang_thai'] ?? '') !== 'published') {
+        if (!self::isLessonHierarchyPublished($lesson)) {
             throw new NotFoundException('Không tìm thấy bài giảng');
         }
         if (($lesson['muc_truy_cap'] ?? '') !== 'public' && !$accountId) {
@@ -88,6 +128,7 @@ final class LessonService
             }
         }
 
+        unset($lesson['topic_status'], $lesson['subject_status'], $lesson['course_status']);
         return $lesson;
     }
 
@@ -160,14 +201,15 @@ final class LessonService
         return UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId, $lessonId, $patch): array {
             $repo = new LessonRepository($pdo);
             $lesson = $repo->findById($lessonId);
-            if ($lesson === null || ($lesson['trang_thai'] ?? '') !== 'published') {
+            if (!self::isLessonHierarchyPublished($lesson)) {
                 throw new NotFoundException('Không tìm thấy bài giảng');
             }
             if (($lesson['muc_truy_cap'] ?? '') === 'vip' && !$repo->hasActiveVipEntitlement($accountId)) {
                 throw new ForbiddenException('Bài giảng này dành riêng cho thành viên VIP/PRE');
             }
 
-            $progress = $repo->upsertProgress($accountId, $lessonId, $patch);
+            $canonicalLessonId = (string)$lesson['ma_bai_giang'];
+            $progress = $repo->upsertProgress($accountId, $canonicalLessonId, $patch);
             return [
                 'ok' => true,
                 'progress' => $progress,

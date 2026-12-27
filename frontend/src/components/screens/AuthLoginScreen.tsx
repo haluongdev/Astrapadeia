@@ -9,25 +9,20 @@ import {
 } from 'lucide-react';
 import { ScreenId } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { GoogleAuthModal, GoogleLogoSvg } from '../common/GoogleAuthModal';
-import type { GoogleAccountInput } from '../../services/localAuthStore';
+import { GoogleLogoSvg } from '../common/GoogleAuthModal';
 
 interface AuthLoginScreenProps {
   onNavigate: (screenId: ScreenId) => void;
 }
 
 export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) => {
-  const { loginWithCredentials, loginWithGoogle } = useApp();
+  const { loginWithCredentials } = useApp();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-
-  // Google Quick Login state
-  const [googleModalOpen, setGoogleModalOpen] = useState(false);
-  const [googleError, setGoogleError] = useState('');
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,18 +43,6 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const handleGoogleLoginSelect = (account: GoogleAccountInput) => {
-    setGoogleError('');
-    setErrorMessage('');
-    const res = loginWithGoogle(account);
-    if (!res.success) {
-      setGoogleError(res.message);
-      return;
-    }
-    setGoogleModalOpen(false);
-    onNavigate(res.targetScreen || 'home');
   };
 
   return (
@@ -178,17 +161,18 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
           <div className="flex-1 h-px bg-white/10" />
         </div>
 
-        {/* Google Quick Login Button */}
+        {/* Google OAuth — Sắp ra mắt (không tạo tài khoản ảo localStorage) */}
         <button
           type="button"
-          onClick={() => {
-            setGoogleError('');
-            setGoogleModalOpen(true);
-          }}
-          className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-md transition"
+          disabled
+          title="Tính năng đăng nhập qua Google OAuth đang được phát triển"
+          className="w-full py-2.5 px-4 rounded-xl bg-white/10 text-slate-300 border border-white/10 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2.5 cursor-not-allowed opacity-75"
         >
-          <GoogleLogoSvg className="w-4 h-4" />
+          <GoogleLogoSvg className="w-4 h-4 opacity-75" />
           <span>Đăng nhập nhanh với Google</span>
+          <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold">
+            Sắp ra mắt
+          </span>
         </button>
 
         {/* Links to Register & OTP */}
@@ -213,14 +197,6 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
           </div>
         </div>
       </div>
-
-      <GoogleAuthModal
-        open={googleModalOpen}
-        mode="login"
-        externalError={googleError}
-        onClose={() => setGoogleModalOpen(false)}
-        onSelectAccount={handleGoogleLoginSelect}
-      />
     </div>
   );
 };

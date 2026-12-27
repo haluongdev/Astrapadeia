@@ -125,7 +125,6 @@ final class ExamService
     public function getExamDetail(mixed $rawExamId, ?string $accountId = null): array
     {
         $examId = ExamValidator::assertExamId($rawExamId);
-        $this->finalizeExpiredExamAttempts(['examId' => $examId]);
 
         $pdo = DatabaseConnection::getInstance();
         $repo = new ExamRepository($pdo);
@@ -134,6 +133,7 @@ final class ExamService
             throw new NotFoundException('Không tìm thấy đề thi');
         }
         $canonicalExamId = (string)$exam['ma_de'];
+        $this->finalizeExpiredExamAttempts(['examId' => $canonicalExamId]);
         $sections = $repo->listSections($canonicalExamId);
 
         $studentStatus = null;
@@ -201,9 +201,15 @@ final class ExamService
     public function getActiveExamSession(string $accountId, mixed $rawExamId = null): array
     {
         $examIdFilter = ($rawExamId !== null && $rawExamId !== '') ? ExamValidator::assertExamId($rawExamId) : null;
-        $this->finalizeExpiredExamAttempts(['accountId' => $accountId, 'examId' => $examIdFilter]);
 
         $pdo = DatabaseConnection::getInstance();
+        if ($examIdFilter !== null) {
+            $resolvedExam = (new ExamRepository($pdo))->findById($examIdFilter);
+            if ($resolvedExam !== null) {
+                $examIdFilter = (string)$resolvedExam['ma_de'];
+            }
+        }
+        $this->finalizeExpiredExamAttempts(['accountId' => $accountId, 'examId' => $examIdFilter]);
         $params = [':acc_id' => $accountId];
         $clauses = [
             'bl.ma_tai_khoan = :acc_id',
@@ -243,7 +249,9 @@ final class ExamService
     public function startOrRecoverAttempt(string $accountId, mixed $rawExamId): array
     {
         $examId = ExamValidator::assertExamId($rawExamId);
-        $this->finalizeExpiredExamAttempts(['accountId' => $accountId, 'examId' => $examId]);
+        $resolvedForFinalize = (new ExamRepository(DatabaseConnection::getInstance()))->findById($examId);
+        $finalizeExamId = $resolvedForFinalize !== null ? (string)$resolvedForFinalize['ma_de'] : $examId;
+        $this->finalizeExpiredExamAttempts(['accountId' => $accountId, 'examId' => $finalizeExamId]);
 
         return UnitOfWork::withTransaction(function (PDO $pdo) use ($accountId, $examId): array {
             $examRepo = new ExamRepository($pdo);
@@ -786,15 +794,21 @@ final class ExamService
     ): array {
         $attemptId = (string)$attempt['ma_bai_lam'];
         $storedStmt = $pdo->prepare(
-            'SELECT ma_cau_hoi, dap_an_da_luu, diem_dat, diem_toi_da, dung_sai_tung_y, danh_dau_xem_lai
+            'SELECT ma_cau_hoi, dap_an_da_luu, diem_dat, diem_toi_da, dung_sai_tung_y, danh_dau_xem_lai, thu_tu_hien_thi
              FROM cau_tra_loi WHERE ma_bai_lam = :id'
         );
         $storedStmt->execute([':id' => $attemptId]);
         $storedRows = $storedStmt->fetchAll(PDO::FETCH_ASSOC);
 
         $mergedAnswers = [];
+        $storedByQuestion = [];
+        $displayOrderMap = [];
         foreach ($storedRows as $row) {
             $qId = (string)$row['ma_cau_hoi'];
+            $storedByQuestion[$qId] = $row;
+            if (isset($row['thu_tu_hien_thi']) && $row['thu_tu_hien_thi'] !== null) {
+                $displayOrderMap[$qId] = (int)$row['thu_tu_hien_thi'];
+            }
             $saved = DatabaseConnection::decodeJson($row['dap_an_da_luu'] ?? '{}', []);
             if (!is_array($saved)) {
                 $saved = [];
@@ -811,11 +825,57 @@ final class ExamService
             $questionMap[(string)$q['ma_cau_hoi']] = $q;
         }
 
+        // Tôn trọng điểm thực tế đã lưu trong `cau_tra_loi` (bao gồm kết quả chấm phúc khảo `regrade` của QTND)
+        $effectiveItems = [];
+        $effectiveTopicBreakdown = [];
+        foreach ($graded['items'] as $item) {
+            $qId = (string)$item['questionId'];
+            $stored = $storedByQuestion[$qId] ?? null;
+            if ($stored !== null && $stored['diem_dat'] !== null) {
+                $persistedEarned = round((float)$stored['diem_dat'], 2);
+                $persistedMax = ($stored['diem_toi_da'] !== null && (float)$stored['diem_toi_da'] > 0)
+                    ? round((float)$stored['diem_toi_da'], 2)
+                    : round((float)$item['maxScore'], 2);
+                $item['earnedScore'] = $persistedEarned;
+                $item['maxScore'] = $persistedMax;
+                if ($persistedEarned > 0) {
+                    $item['isUnanswered'] = false;
+                }
+                $item['isCorrect'] = $persistedMax > 0 && $persistedEarned >= ($persistedMax - 0.0001);
+
+                if (isset($stored['dung_sai_tung_y']) && $stored['dung_sai_tung_y'] !== null) {
+                    $decodedProps = DatabaseConnection::decodeJson($stored['dung_sai_tung_y'], null);
+                    if (is_array($decodedProps)) {
+                        $item['propositionBreakdown'] = $decodedProps;
+                    }
+                }
+            }
+            $effectiveItems[] = $item;
+
+            $tId = (string)($item['topicId'] ?? '');
+            if ($tId !== '') {
+                if (!isset($effectiveTopicBreakdown[$tId])) {
+                    $effectiveTopicBreakdown[$tId] = [
+                        'earned' => 0.0,
+                        'max' => 0.0,
+                        'correct' => 0,
+                        'total' => 0,
+                    ];
+                }
+                $effectiveTopicBreakdown[$tId]['earned'] = round($effectiveTopicBreakdown[$tId]['earned'] + (float)$item['earnedScore'], 2);
+                $effectiveTopicBreakdown[$tId]['max'] = round($effectiveTopicBreakdown[$tId]['max'] + (float)$item['maxScore'], 2);
+                $effectiveTopicBreakdown[$tId]['total'] += 1;
+                if (!empty($item['isCorrect'])) {
+                    $effectiveTopicBreakdown[$tId]['correct'] += 1;
+                }
+            }
+        }
+
         $serverNowTs = strtotime((string)($attempt['server_now'] ?? '')) ?: time();
         $canShowSolutions = $this->canShowExamSolutions($exam, $serverNowTs);
 
         $enrichedTopicBreakdown = [];
-        foreach ($graded['topicBreakdown'] as $topicId => $tb) {
+        foreach ($effectiveTopicBreakdown as $topicId => $tb) {
             $topicName = $topicId;
             foreach ($questions as $q) {
                 if ((string)$q['ma_chu_de'] === (string)$topicId && !empty($q['ten_chu_de'])) {
@@ -838,7 +898,7 @@ final class ExamService
                 'total' => 0,
             ];
         }
-        foreach ($graded['items'] as $item) {
+        foreach ($effectiveItems as $item) {
             $q = $questionMap[(string)$item['questionId']] ?? [];
             $secKey = (string)($q['phan_thi'] ?? 'phan_I');
             if (!isset($sectionBreakdown[$secKey])) {
@@ -860,7 +920,7 @@ final class ExamService
         }
 
         $detailedItems = [];
-        foreach ($graded['items'] as $item) {
+        foreach ($effectiveItems as $item) {
             $qId = (string)$item['questionId'];
             $q = $questionMap[$qId] ?? [];
             $userAns = $mergedAnswers[$qId] ?? [];
@@ -1023,15 +1083,16 @@ final class ExamService
     public function getExamStatistics(mixed $rawExamId, ?string $accountId = null, mixed $rawAttemptId = null): array
     {
         $examId = ExamValidator::assertExamId($rawExamId);
-        $this->finalizeExpiredExamAttempts(['examId' => $examId]);
 
         $repo = new ExamRepository(DatabaseConnection::getInstance());
         $exam = $repo->findById($examId);
         if ($exam === null || ($exam['trang_thai'] ?? '') !== 'published') {
             throw new NotFoundException('Không tìm thấy đề thi');
         }
+        $canonicalExamId = (string)$exam['ma_de'];
+        $this->finalizeExpiredExamAttempts(['examId' => $canonicalExamId]);
 
-        $validAttempts = $repo->listValidExamAttemptsForStats($examId);
+        $validAttempts = $repo->listValidExamAttemptsForStats($canonicalExamId);
         $validAttemptsCount = count($validAttempts);
         $minimumRequiredAttempts = 30;
         $unlocked = $validAttemptsCount >= $minimumRequiredAttempts;

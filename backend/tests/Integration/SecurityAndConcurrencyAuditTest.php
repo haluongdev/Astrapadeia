@@ -75,7 +75,17 @@ final class SecurityAndConcurrencyAuditTest extends TestCaseHelper
         );
         $this->assertSame(403, $submitByB['status']);
 
-        // 5. Student A generates a personalized roadmap
+        // 5. Grant active VIP (`dang_ky_pre`) to both students so VIP gating passes and IDOR ownership isolation is verified
+        $pdo = DatabaseConnection::getInstance();
+        $planCode = (string) ($pdo->query('SELECT ma_goi FROM goi_pre ORDER BY thu_tu ASC LIMIT 1')->fetchColumn() ?: 'PRE_30');
+        $insVip = $pdo->prepare(
+            "INSERT INTO dang_ky_pre (ma_dang_ky, ma_tai_khoan, ma_goi, ngay_bat_dau, ngay_het_han, trang_thai, nguon_kich_hoat)
+             VALUES (:id, CAST(:acc AS uuid), :goi, NOW() - INTERVAL '1 hour', NOW() + INTERVAL '30 days', 'active', 'cap_tay')"
+        );
+        $insVip->execute([':id' => 'SUB_IDOR_A_' . bin2hex(random_bytes(4)), ':acc' => $this->studentA['accountId'], ':goi' => $planCode]);
+        $insVip->execute([':id' => 'SUB_IDOR_B_' . bin2hex(random_bytes(4)), ':acc' => $this->studentB['accountId'], ':goi' => $planCode]);
+
+        // Student A generates a personalized roadmap
         $roadmapRes = $this->request(
             'POST',
             '/api/personalized-learning/roadmap',

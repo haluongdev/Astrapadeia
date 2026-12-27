@@ -71,7 +71,12 @@ final class LessonRepository
     public function listPublished(array $filters): array
     {
         $params = [];
-        $clauses = ["b.trang_thai = 'published'"];
+        $clauses = [
+            "b.trang_thai = 'published'",
+            "c.trang_thai = 'published'",
+            "m.trang_thai = 'published'",
+            "(k.trang_thai IS NULL OR k.trang_thai = 'published')",
+        ];
 
         if (!empty($filters['topicId'])) {
             $params[':topic_id'] = $filters['topicId'];
@@ -100,6 +105,8 @@ final class LessonRepository
                b.created_at, b.updated_at
              FROM bai_giang b
              JOIN chu_de c ON c.ma_chu_de = b.ma_chu_de
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              WHERE {$whereSql}
              ORDER BY c.ma_mon ASC, c.thu_tu ASC, b.thu_tu ASC, b.ma_bai_giang ASC"
         );
@@ -138,7 +145,7 @@ final class LessonRepository
 
     public function hasActiveVipEntitlement(string $accountId): bool
     {
-        return (new PracticeRepository($this->pdo))->hasActiveVipEntitlement($accountId);
+        return \Scholyx\Modules\Billing\Services\VipEntitlementService::hasActiveVip($this->pdo, $accountId);
     }
 
     /**
@@ -147,17 +154,22 @@ final class LessonRepository
     public function findById(string $lessonId): ?array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT
+            "SELECT
                b.ma_bai_giang, b.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
                b.tieu_de, b.noi_dung, b.trang_thai, b.muc_truy_cap,
                b.mo_ta, b.thoi_luong_phut, b.thu_tu, b.phien_ban,
                b.slug, b.meta_title, b.meta_description, b.og_image,
-               b.created_at, b.updated_at
+               b.created_at, b.updated_at,
+               c.trang_thai AS topic_status,
+               m.trang_thai AS subject_status,
+               k.trang_thai AS course_status
              FROM bai_giang b
              JOIN chu_de c ON c.ma_chu_de = b.ma_chu_de
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              WHERE b.ma_bai_giang = :id
                 OR (b.slug IS NOT NULL AND lower(b.slug) = lower(:slug))
-             LIMIT 1'
+             LIMIT 1"
         );
         $stmt->execute([':id' => $lessonId, ':slug' => $lessonId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -193,14 +205,20 @@ final class LessonRepository
                b.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
                b.tieu_de, b.noi_dung, b.trang_thai, b.muc_truy_cap,
                b.mo_ta, b.thoi_luong_phut, b.thu_tu, b.phien_ban,
+               b.slug, b.meta_title, b.meta_description, b.og_image,
                b.created_at, b.updated_at
              FROM tien_do_bai_giang td
              JOIN bai_giang b ON b.ma_bai_giang = td.ma_bai_giang
              JOIN chu_de c ON c.ma_chu_de = b.ma_chu_de
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
              WHERE td.ma_tai_khoan = :acc_id
                AND td.da_hoan_thanh = false
                AND td.tien_do_doc > 0
                AND b.trang_thai = 'published'
+               AND c.trang_thai = 'published'
+               AND m.trang_thai = 'published'
+               AND (k.trang_thai IS NULL OR k.trang_thai = 'published')
              ORDER BY td.lan_hoc_cuoi DESC
              LIMIT 1"
         );

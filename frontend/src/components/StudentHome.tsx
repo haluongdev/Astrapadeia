@@ -273,7 +273,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                Trợ lý AI Cosmos không giới hạn lượt hỏi
+                Trợ lý AI Cosmos chuyên sâu (50 lượt/ngày + RAG VIP)
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -664,32 +664,38 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  {weeklyPlan.tasks.slice(0, 3).map(task => (
-                    <div
-                      key={task.id}
-                      onClick={() => toggleTaskCompletion(task.id)}
-                      className={`p-2.5 rounded-xl cursor-pointer border transition flex items-start gap-2.5 text-xs ${
-                        task.completed
-                          ? 'bg-emerald-950/20 border-emerald-500/30 opacity-70'
-                          : 'bg-[#090d20] border-white/5 hover:border-indigo-500/30'
-                      }`}
-                    >
-                      <CheckCircle2
-                        className={`w-4 h-4 mt-0.5 shrink-0 ${
-                          task.completed ? 'text-emerald-400' : 'text-slate-500'
-                        }`}
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between text-[10px] text-slate-400">
-                          <span className="text-cyan-400 font-bold uppercase">{task.dayOfWeek}</span>
-                          <span>{task.durationMinutes}p</span>
-                        </div>
-                        <p className={`mt-0.5 line-clamp-1 ${task.completed ? 'line-through text-slate-400' : 'text-slate-200'}`}>
-                          {task.title}
-                        </p>
-                      </div>
+                  {weeklyPlan.tasks.length === 0 ? (
+                    <div className="p-3 rounded-xl bg-[#090d20] border border-white/5 text-xs text-slate-400 text-center">
+                      Chưa có nhiệm vụ tuần nào. Hãy mở Lộ trình AI để khởi tạo kế hoạch ôn thi cá nhân hóa.
                     </div>
-                  ))}
+                  ) : (
+                    weeklyPlan.tasks.slice(0, 3).map(task => (
+                      <div
+                        key={task.id}
+                        onClick={() => toggleTaskCompletion(task.id)}
+                        className={`p-2.5 rounded-xl cursor-pointer border transition flex items-start gap-2.5 text-xs ${
+                          task.completed
+                            ? 'bg-emerald-950/20 border-emerald-500/30 opacity-70'
+                            : 'bg-[#090d20] border-white/5 hover:border-indigo-500/30'
+                        }`}
+                      >
+                        <CheckCircle2
+                          className={`w-4 h-4 mt-0.5 shrink-0 ${
+                            task.completed ? 'text-emerald-400' : 'text-slate-500'
+                          }`}
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between text-[10px] text-slate-400">
+                            <span className="text-cyan-400 font-bold uppercase">{task.dayOfWeek}</span>
+                            <span>{task.durationMinutes}p</span>
+                          </div>
+                          <p className={`mt-0.5 line-clamp-1 ${task.completed ? 'line-through text-slate-400' : 'text-slate-200'}`}>
+                            {task.title}
+                          </p>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
 
                 <button
@@ -794,37 +800,43 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
             </div>
 
             <div className="space-y-3">
-              {weakTopics.slice(0, 3).map((wt, i) => (
-                <div
-                  key={i}
-                  className="p-3.5 rounded-xl bg-[#090d20] border border-white/5 flex items-center justify-between gap-3 text-xs box-lift-subtle"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-white">{wt.topic}</span>
-                      <span
-                        className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                          wt.status === 'Yếu'
-                            ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                            : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                        }`}
-                      >
-                        {wt.status} ({wt.masteryPercentage}%)
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-400">
-                      Môn: {subjects.find(s => s.id === wt.subjectId)?.name || wt.subjectId.toUpperCase()} • Đã làm {wt.sampleCount} câu
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={() => navigateTo('practice-setup', { subjectId: wt.subjectId, topic: wt.topic })}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-cyan-300 hover:text-white border border-cyan-500/30 font-bold text-xs transition shrink-0"
-                  >
-                    Luyện Ngay
-                  </button>
+              {weakTopics.length === 0 ? (
+                <div className="p-4 rounded-xl bg-[#090d20] border border-white/5 text-xs text-slate-400 text-center">
+                  Chưa phát hiện chuyên đề yếu. Hãy làm bài luyện tập hoặc thi thử để hệ thống chẩn đoán năng lực thật từ kết quả của bạn.
                 </div>
-              ))}
+              ) : (
+                weakTopics.slice(0, 3).map((wt, i) => (
+                  <div
+                    key={i}
+                    className="p-3.5 rounded-xl bg-[#090d20] border border-white/5 flex items-center justify-between gap-3 text-xs box-lift-subtle"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-white">{wt.topic}</span>
+                        <span
+                          className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
+                            wt.status === 'Yếu'
+                              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                              : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                          }`}
+                        >
+                          {wt.status} ({wt.masteryPercentage}%)
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Môn: {subjects.find(s => s.id === wt.subjectId)?.name || wt.subjectId.toUpperCase()} • Đã làm {wt.sampleCount} câu
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => navigateTo('practice-setup', { subjectId: wt.subjectId, topic: wt.topic })}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-cyan-300 hover:text-white border border-cyan-500/30 font-bold text-xs transition shrink-0"
+                    >
+                      Luyện Ngay
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
 

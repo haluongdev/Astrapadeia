@@ -80,20 +80,17 @@ test('canAccessScreen returns not_found for invalid screen IDs', () => {
 test('canAccessScreen strictly enforces Guest permissions per specification', () => {
   const guestUser: TestUser = { id: 'guest-temp', name: 'Khách', role: 'guest', vipTier: 'free' };
 
-  // Guest CAN access public screens
+  // Guest CAN access public screens & public trial lesson detail (free/vip lessons gated inside LearningModule)
   assert.equal(canAccessScreen(guestUser, 'home').allowed, true);
   assert.equal(canAccessScreen(guestUser, 'auth-login').allowed, true);
   assert.equal(canAccessScreen(guestUser, 'auth-register').allowed, true);
   assert.equal(canAccessScreen(guestUser, 'overview-free').allowed, true);
   assert.equal(canAccessScreen(guestUser, 'lessons').allowed, true); // Public library
+  assert.equal(canAccessScreen(guestUser, 'lesson-detail').allowed, true); // Public trial lessons
   assert.equal(canAccessScreen(guestUser, 'vip-pricing').allowed, true);
   assert.equal(canAccessScreen(guestUser, 'system-flow').allowed, true);
 
-  // Guest CANNOT access student learning detail / exam / practice room / mistake screens
-  const lessonDetail = canAccessScreen(guestUser, 'lesson-detail');
-  assert.equal(lessonDetail.allowed, false);
-  assert.equal(lessonDetail.reason, 'not_logged_in');
-
+  // Guest CANNOT access student exam / practice room / mistake screens
   const examCat = canAccessScreen(guestUser, 'exam-catalog');
   assert.equal(examCat.allowed, false);
   assert.equal(examCat.reason, 'not_logged_in');

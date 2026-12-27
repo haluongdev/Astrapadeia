@@ -23,7 +23,10 @@ import {
   Building2
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { INITIAL_VIP_PLANS, MOCK_PAYMENT_CONFIG } from '../data/mockData';
+import { canInitiateStudentVipCheckout } from '../context/session/useServerSession';
+import { MOCK_PAYMENT_CONFIG } from '../data/mockData';
+import { preApi } from '../services/preApi';
+import { mapApiPlanToVipCard, type VipPlanCard } from '../utils/studentPhase2Helpers';
 import { Transaction } from '../types';
 import confetti from 'canvas-confetti';
 
@@ -37,12 +40,50 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     currentUser,
     transactions,
     createPendingQRTransaction,
-    simulateScanAndPay
+    simulateScanAndPay,
+    navigateTo,
   } = useApp();
+  const isGuestOrNonStudent = !canInitiateStudentVipCheckout(currentUser);
 
-  const [selectedPlanId, setSelectedPlanId] = useState<string>('plan-galaxy');
+  const [plans, setPlans] = useState<VipPlanCard[]>([]);
+  const [plansLoading, setPlansLoading] = useState<boolean>(false);
+  const [plansError, setPlansError] = useState<string | null>(null);
+  const [selectedPlanId, setSelectedPlanId] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<'vietqr' | 'momo' | 'zalopay' | 'vnpay'>('vietqr');
   const [activeTab, setActiveTab] = useState<'plans' | 'qr_checkout' | 'history' | 'invoice'>('plans');
+
+  // Nạp bảng giá gói VIP trực tiếp từ PostgreSQL (`GET /api/pre/plans`)
+  useEffect(() => {
+    if (!isOpen) return;
+    let alive = true;
+    setPlansLoading(true);
+    setPlansError(null);
+    void preApi
+      .plans()
+      .then((res) => {
+        if (!alive) return;
+        const mapped = Array.isArray(res.items) ? res.items.map(mapApiPlanToVipCard) : [];
+        setPlans(mapped);
+        if (mapped.length > 0) {
+          setSelectedPlanId((prev) => {
+            if (prev && mapped.some((p) => p.code === prev || p.id === prev)) return prev;
+            const popular = mapped.find((p) => p.isPopular) || mapped[0];
+            return popular.code;
+          });
+        }
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setPlans([]);
+        setPlansError(err instanceof Error ? err.message : 'Không thể tải danh sách gói VIP từ máy chủ.');
+      })
+      .finally(() => {
+        if (alive) setPlansLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [isOpen]);
 
   // Pending QR payment state
   const [activeQRTransaction, setActiveQRTransaction] = useState<Transaction | null>(null);
@@ -72,12 +113,21 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
 
   if (!isOpen) return null;
 
-  const currentPlan = INITIAL_VIP_PLANS.find(p => p.id === selectedPlanId) || INITIAL_VIP_PLANS[1];
+  const currentPlan =
+    plans.find(p => p.code === selectedPlanId || p.id === selectedPlanId) || plans[0] || null;
 
   // Launch QR Code Checkout
   const handleStartQRCheckout = async () => {
+    if (isGuestOrNonStudent) {
+      setModalNotice('Vui lòng đăng nhập tài khoản học sinh trước khi đăng ký gói VIP.');
+      return;
+    }
+    if (!currentPlan) {
+      setModalNotice('Hiện chưa có gói VIP nào đang mở bán.');
+      return;
+    }
     try {
-      const txn = await createPendingQRTransaction(selectedPlanId, paymentMethod);
+      const txn = await createPendingQRTransaction(currentPlan.code, paymentMethod);
       setActiveQRTransaction(txn);
       setTimeLeftSeconds(900);
       setActiveTab('qr_checkout');
@@ -166,7 +216,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
             Nâng Tầm Điểm Số Với Gói VIP Chuyên Nghiệp
           </h2>
           <p className="text-xs sm:text-sm text-slate-300">
-            Mở khóa toàn bộ ngân hàng đề ôn luyện & thi thử THPT, Trợ lý AI Cosmos không giới hạn, và nhận ngay +1,500 Điểm Chiến Lực!
+            Mở khóa toàn bộ ngân hàng đề ôn luyện &amp; thi thử THPT, Trợ lý AI Cosmos chuyên sâu (50 lượt/ngày + RAG VIP) và Lộ trình học cá nhân hóa!
           </p>
 
           {/* Navigation Tabs in Modal */}
@@ -236,6 +286,45 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
         {/* TAB 1: PLANS SELECTION */}
         {activeTab === 'plans' && (
           <div className="space-y-6">
+            {isGuestOrNonStudent && (
+              <div className="p-4 rounded-2xl bg-indigo-500/15 border border-indigo-400/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-slate-200 space-y-1">
+                  <p className="font-bold text-cyan-300">
+                    {currentUser.role === 'guest'
+                      ? 'Bạn cần đăng nhập tài khoản học sinh để đăng ký gói VIP'
+                      : 'Chỉ tài khoản Học sinh mới có thể đăng ký gói VIP'}
+                  </p>
+                  <p className="text-slate-300">
+                    Quyền lợi VIP sẽ được kích hoạt trực tiếp vào tài khoản PostgreSQL của bạn sau khi thanh toán Demo.
+                  </p>
+                </div>
+                {currentUser.role === 'guest' && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        navigateTo('auth-login');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs transition cursor-pointer"
+                    >
+                      Đăng nhập ngay
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        navigateTo('auth-register');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition cursor-pointer"
+                    >
+                      Tạo tài khoản
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* VIP Status info if already active */}
             {currentUser.vipTier === 'vip' && (
               <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-4">
@@ -261,15 +350,28 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
               </div>
             )}
 
-            {/* Plan Cards Grid */}
+            {/* Plan Cards Grid (100% từ PostgreSQL goi_pre) */}
+            {plansLoading ? (
+              <div className="p-8 rounded-2xl bg-[#0c1024] border border-white/10 text-center text-xs text-slate-300">
+                Đang tải danh sách gói VIP từ hệ thống...
+              </div>
+            ) : plansError ? (
+              <div className="p-6 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-center text-xs text-rose-200">
+                {plansError}
+              </div>
+            ) : plans.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-[#0c1024] border border-white/10 text-center text-xs text-slate-400">
+                Hiện chưa có gói VIP nào đang mở bán trên hệ thống.
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {INITIAL_VIP_PLANS.map(plan => {
-                const isSelected = selectedPlanId === plan.id;
+              {plans.map(plan => {
+                const isSelected = currentPlan?.code === plan.code;
                 return (
                   <div
                     key={plan.id}
                     onClick={() => {
-                      setSelectedPlanId(plan.id);
+                      setSelectedPlanId(plan.code);
                     }}
                     className={`p-5 rounded-2xl border transition cursor-pointer relative flex flex-col justify-between ${
                       isSelected
@@ -293,8 +395,8 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                         <div className="text-2xl font-black text-amber-300 font-space">
                           {plan.priceVND.toLocaleString('vi-VN')} đ
                         </div>
-                        <div className="text-xs text-slate-500 line-through">
-                          {plan.originalPriceVND.toLocaleString('vi-VN')} đ
+                        <div className="text-xs text-slate-400">
+                          Thời hạn: {plan.durationDays} ngày
                         </div>
                       </div>
 
@@ -323,6 +425,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                 );
               })}
             </div>
+            )}
 
             {/* Payment Method & Checkout Bar */}
             <div className="p-6 rounded-2xl bg-[#0a0e22] border border-white/10 space-y-5">
@@ -387,7 +490,9 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
 
               <div className="flex justify-between items-center border-t border-white/5 pt-3">
                 <span className="text-sm text-slate-300">Số tiền mô phỏng (không thu tiền thật)</span>
-                <span className="text-2xl font-black text-amber-400">{currentPlan.priceVND.toLocaleString('vi-VN')} đ</span>
+                <span className="text-2xl font-black text-amber-400">
+                  {currentPlan ? `${currentPlan.priceVND.toLocaleString('vi-VN')} đ` : '—'}
+                </span>
               </div>
 
               {/* Action buttons */}
@@ -399,8 +504,9 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
 
                 <div className="flex items-center gap-3 w-full sm:w-auto">
                   <button
+                    disabled={!currentPlan || isGuestOrNonStudent}
                     onClick={handleStartQRCheckout}
-                    className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-400/20 hover:brightness-110 transition interactive-bounce"
+                    className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-400/20 hover:brightness-110 transition interactive-bounce disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <QrCode className="w-4 h-4" />
                     <span>Tạo Mã QR & Thanh Toán Ngay</span>
@@ -815,7 +921,11 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                         </div>
                       </td>
                       <td className="py-3 text-center text-slate-600">
-                        {selectedInvoiceTxn.planId === 'plan-cosmos' ? '12 Tháng' : selectedInvoiceTxn.planId === 'plan-comet' ? '1 Tháng' : '3 Tháng'}
+                        {selectedInvoiceTxn.planId === 'plan-cosmos' || selectedInvoiceTxn.planId === 'PRE_365'
+                          ? '12 Tháng'
+                          : selectedInvoiceTxn.planId === 'plan-comet' || selectedInvoiceTxn.planId === 'PRE_30'
+                          ? '1 Tháng'
+                          : '3 Tháng'}
                       </td>
                       <td className="py-3 text-right font-mono font-medium text-slate-700">
                         {selectedInvoiceTxn.amountVND.toLocaleString('vi-VN')} đ

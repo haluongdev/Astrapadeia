@@ -7,10 +7,12 @@ namespace Scholyx\Modules\Billing\Services;
 use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Modules\Billing\Repositories\StudentBillingRepository;
+use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
 use Scholyx\Shared\Exceptions\BadRequestException;
 use Scholyx\Shared\Exceptions\ConflictException;
+use Scholyx\Shared\Exceptions\ForbiddenException;
 use Scholyx\Shared\Exceptions\NotFoundException;
 
 /**
@@ -19,12 +21,22 @@ use Scholyx\Shared\Exceptions\NotFoundException;
 final class StudentBillingService
 {
     public const DEMO_PLANS = [
-        'plan-comet' => ['name' => 'Gói Sao Băng (1 Tháng)', 'amount' => 79000, 'days' => 30],
-        'plan-galaxy' => ['name' => 'Gói Nhật Thực (3 Tháng)', 'amount' => 199000, 'days' => 90],
-        'plan-cosmos' => ['name' => 'Gói Thiên Hà Trọn Năm', 'amount' => 499000, 'days' => 365],
+        'plan-comet' => ['name' => 'Gói Sao Băng (1 Tháng)', 'amount' => 79000, 'days' => 30, 'ma_goi' => 'PRE_30'],
+        'plan-galaxy' => ['name' => 'Gói Nhật Thực (3 Tháng)', 'amount' => 199000, 'days' => 90, 'ma_goi' => 'PRE_90'],
+        'plan-cosmos' => ['name' => 'Gói Thiên Hà Trọn Năm', 'amount' => 499000, 'days' => 365, 'ma_goi' => 'PRE_365'],
     ];
 
     public const DEMO_METHODS = ['vietqr', 'momo', 'zalopay', 'vnpay'];
+
+    private static function assertSimulationEnabled(): void
+    {
+        if (!VipEntitlementService::isSimulationEnabled()) {
+            throw new ForbiddenException(
+                'Chế độ thanh toán mô phỏng (Demo) đang bị tắt bởi cấu hình máy chủ.',
+                'PAYMENT_SIMULATION_DISABLED'
+            );
+        }
+    }
 
     /**
      * @return array{items: array<int, array<string, mixed>>, mode: string}
@@ -34,7 +46,7 @@ final class StudentBillingService
         $repo = new StudentBillingRepository(DatabaseConnection::getInstance());
         return [
             'items' => $repo->listActivePlans(),
-            'mode' => 'simulation',
+            'mode' => VipEntitlementService::isSimulationEnabled() ? 'simulation' : 'production',
         ];
     }
 
@@ -66,16 +78,18 @@ final class StudentBillingService
             $tx = $repo->createSimulationTransaction($accountId, $planUuid, $plan['price_vnd']);
             return [
                 'transaction' => $tx,
-                'mode' => 'simulation',
+                'mode' => VipEntitlementService::isSimulationEnabled() ? 'simulation' : 'production',
             ];
         });
     }
 
     /**
-     * @return array{transaction: array<string, mixed>, note: string}
+     * @return array{transaction: array<string, mixed>, subscription: array<string, mixed>, note: string}
      */
     public function simulateTransaction(string $accountId, string $id): array
     {
+        self::assertSimulationEnabled();
+
         if (!ScholyxFormat::matches($id, ScholyxFormat::UUID)) {
             throw new BadRequestException('Mã giao dịch không hợp lệ');
         }
@@ -89,10 +103,34 @@ final class StudentBillingService
             if ($old['status'] !== 'pending') {
                 throw new ConflictException('Giao dịch đã hoàn tất hoặc không còn chờ');
             }
-            $updated = $repo->markTransactionSimulated($id);
+
+            $planCode = (string) ($old['plan_code'] ?? $old['ma_goi'] ?? 'PRE_30');
+            $plan = VipEntitlementService::resolvePlan($pdo, $planCode, false);
+            $maGoi = $plan['ma_goi'] ?? $planCode;
+            $durationDays = $plan['so_ngay'] ?? max(1, (int) ($old['duration_days'] ?? 30));
+
+            $sub = VipEntitlementService::activateOrExtendSubscription(
+                $pdo,
+                $accountId,
+                $maGoi,
+                $durationDays,
+                'dung_thu',
+                (string) ($old['ma_giao_dich'] ?? $id)
+            );
+            $updated = $repo->markTransactionSimulated($id, $sub['ma_dang_ky']);
+
+            (new AuditLogRepository($pdo))->record($accountId, 'VIP_DEMO_SUBSCRIPTION_ACTIVATED', $id, [
+                'subscriptionId' => $sub['ma_dang_ky'],
+                'planCode' => $maGoi,
+                'durationDays' => $durationDays,
+                'expiresAt' => $sub['expiresAt'],
+                'isRenewal' => $sub['isRenewal'],
+            ]);
+
             return [
                 'transaction' => $updated,
-                'note' => 'Giao dịch mô phỏng; chưa thu tiền và chưa kích hoạt PRE.',
+                'subscription' => $sub,
+                'note' => 'Giao dịch mô phỏng đã kích hoạt quyền VIP Demo trên hệ thống (không thu tiền thật).',
             ];
         });
     }
@@ -103,6 +141,8 @@ final class StudentBillingService
      */
     public function createDemo(string $accountId, array $body): array
     {
+        self::assertSimulationEnabled();
+
         $clientReference = $body['clientReference'] ?? null;
         $planCode = $body['planCode'] ?? null;
         $method = $body['method'] ?? null;
@@ -111,22 +151,33 @@ final class StudentBillingService
             !is_string($clientReference)
             || !preg_match('/^TXN-[0-9]{6}$/', $clientReference)
             || !is_string($planCode)
-            || !isset(self::DEMO_PLANS[$planCode])
+            || trim($planCode) === ''
             || !is_string($method)
             || !in_array($method, self::DEMO_METHODS, true)
         ) {
             throw new BadRequestException('Thông tin giao dịch mô phỏng không hợp lệ');
         }
 
-        $plan = self::DEMO_PLANS[$planCode];
-        $repo = new StudentBillingRepository(DatabaseConnection::getInstance());
+        $pdo = DatabaseConnection::getInstance();
+        $resolvedPlan = VipEntitlementService::resolvePlan($pdo, $planCode, true);
+        if ($resolvedPlan === null) {
+            throw new BadRequestException('Gói PRE không tồn tại hoặc đã ngừng mở bán');
+        }
+
+        $legacyMeta = self::DEMO_PLANS[$planCode] ?? null;
+        $displayName = $legacyMeta['name'] ?? $resolvedPlan['ten_goi'];
+        $amountVnd = $resolvedPlan['gia_vnd'];
+
+        $repo = new StudentBillingRepository($pdo);
         $tx = $repo->createPreDemoTransaction(
             $accountId,
             $clientReference,
             $planCode,
-            $plan['name'],
-            $plan['amount'],
-            $method
+            $displayName,
+            $amountVnd,
+            $method,
+            $resolvedPlan['id'],
+            $resolvedPlan['ma_goi']
         );
         if ($tx === null) {
             throw new ConflictException('Mã giao dịch mô phỏng đã được sử dụng');
@@ -136,61 +187,98 @@ final class StudentBillingService
     }
 
     /**
-     * @return array{transaction: array<string, mixed>, simulation: bool, notice: string}
+     * @return array{transaction: array<string, mixed>, subscription: array<string, mixed>, simulation: bool, notice: string}
      */
     public function completeDemo(string $accountId, string $reference): array
     {
+        self::assertSimulationEnabled();
+
         if (!preg_match('/^TXN-[0-9]{6}$/', $reference)) {
             throw new BadRequestException('Mã giao dịch không hợp lệ');
         }
 
-        $repo = new StudentBillingRepository(DatabaseConnection::getInstance());
-        $tx = $repo->completePreDemoTransaction($accountId, $reference);
-        if ($tx === null) {
-            throw new ConflictException('Không có giao dịch mô phỏng đang chờ thuộc tài khoản');
-        }
+        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId, $reference): array {
+            $repo = new StudentBillingRepository($pdo);
+            $pending = $repo->findPendingPreDemoForUpdate($accountId, $reference);
+            if ($pending === null) {
+                throw new ConflictException('Không có giao dịch mô phỏng đang chờ thuộc tài khoản');
+            }
 
-        return [
-            'transaction' => $tx,
-            'simulation' => true,
-            'notice' => 'Mô phỏng, không thu tiền thật hoặc kích hoạt PRE trên máy chủ.',
-        ];
+            $lookupKey = (string) ($pending['ma_goi'] ?: ($pending['canonical_plan_code'] ?: ($pending['plan_code'] ?: 'PRE_30')));
+            $plan = VipEntitlementService::resolvePlan($pdo, $lookupKey, false);
+            if ($plan === null) {
+                throw new BadRequestException('Không xác định được gói PRE tương ứng với giao dịch');
+            }
+
+            $sub = VipEntitlementService::activateOrExtendSubscription(
+                $pdo,
+                $accountId,
+                $plan['ma_goi'],
+                $plan['so_ngay'],
+                'dung_thu',
+                $reference
+            );
+
+            $tx = $repo->completePreDemoTransaction(
+                $accountId,
+                $reference,
+                $sub['ma_dang_ky'],
+                $plan['ma_goi'],
+                $plan['id']
+            );
+            if ($tx === null) {
+                throw new ConflictException('Không có giao dịch mô phỏng đang chờ thuộc tài khoản');
+            }
+
+            (new AuditLogRepository($pdo))->record($accountId, 'VIP_DEMO_SUBSCRIPTION_ACTIVATED', (string) $tx['id'], [
+                'clientReference' => $reference,
+                'subscriptionId' => $sub['ma_dang_ky'],
+                'planCode' => $plan['ma_goi'],
+                'durationDays' => $plan['so_ngay'],
+                'expiresAt' => $sub['expiresAt'],
+                'isRenewal' => $sub['isRenewal'],
+            ]);
+
+            return [
+                'transaction' => $tx,
+                'subscription' => $sub,
+                'simulation' => true,
+                'notice' => 'Mô phỏng thanh toán thành công; đã kích hoạt kỳ hạn VIP trong dang_ky_pre (không thu tiền thật).',
+            ];
+        });
     }
 
     /**
-     * @return array{active: bool, kind: string, simulation: bool, expiresAt: string|null, clientReference: string|null, notice: string}
+     * @return array{active: bool, kind: string, simulation: bool, expiresAt: string|null, clientReference: string|null, planCode: string|null, planName: string|null, notice: string}
      */
     public function demoEntitlement(string $accountId): array
     {
-        $repo = new StudentBillingRepository(DatabaseConnection::getInstance());
-        $rows = $repo->listCompletedPreDemoTransactions($accountId);
-
-        $bestExpires = 0;
-        $reference = null;
-        foreach ($rows as $row) {
-            $plan = self::DEMO_PLANS[$row['plan_code']] ?? null;
-            if (!$plan || empty($row['completed_at'])) {
-                continue;
-            }
-            $completedTs = strtotime((string)$row['completed_at']);
-            if ($completedTs === false) {
-                continue;
-            }
-            $endTs = $completedTs + ($plan['days'] * 86400);
-            if ($endTs > $bestExpires) {
-                $bestExpires = $endTs;
-                $reference = (string)$row['client_reference'];
-            }
+        $pdo = DatabaseConnection::getInstance();
+        $ent = VipEntitlementService::getActiveEntitlement($pdo, $accountId);
+        if ($ent === null) {
+            return [
+                'active' => false,
+                'kind' => 'pre_demo',
+                'simulation' => VipEntitlementService::isSimulationEnabled(),
+                'expiresAt' => null,
+                'clientReference' => null,
+                'planCode' => null,
+                'planName' => null,
+                'notice' => 'Tài khoản hiện không có gói VIP đang hiệu lực.',
+            ];
         }
 
-        $active = $bestExpires > time();
         return [
-            'active' => $active,
-            'kind' => 'pre_demo',
-            'simulation' => true,
-            'expiresAt' => $active ? gmdate('Y-m-d\TH:i:s.000\Z', $bestExpires) : null,
-            'clientReference' => $active ? $reference : null,
-            'notice' => 'Quyền mô phỏng, không xác nhận đã thu tiền thật.',
+            'active' => true,
+            'kind' => $ent['source'] === 'dung_thu' ? 'pre_demo' : 'pre_subscription',
+            'simulation' => $ent['source'] === 'dung_thu',
+            'expiresAt' => $ent['vipExpiresAt'],
+            'clientReference' => $ent['clientReference'],
+            'planCode' => $ent['planCode'],
+            'planName' => $ent['planName'],
+            'notice' => $ent['source'] === 'dung_thu'
+                ? 'Quyền VIP Demo đang hiệu lực từ dang_ky_pre (không thu tiền thật).'
+                : 'Quyền VIP đang hiệu lực từ dang_ky_pre.',
         ];
     }
 }

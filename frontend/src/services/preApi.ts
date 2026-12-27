@@ -24,6 +24,16 @@ export const preApi = {
   createDemo: (body: { clientReference: string; planCode: string; method: DemoPaymentMethod }) =>
     pre.post<{ transaction: { id: string; client_reference: string; status: string }; simulation: true }>('/demo-transactions', body),
   completeDemo: (clientReference: string) =>
-    pre.post<{ transaction: any; simulation: true; notice: string }>(`/demo-transactions/${encodeURIComponent(clientReference)}/complete`, {}),
+    pre.post<{
+      transaction: any;
+      subscription?: {
+        ma_dang_ky: string;
+        ma_goi: string;
+        expiresAt: string;
+        isRenewal: boolean;
+      };
+      simulation: true;
+      notice: string;
+    }>(`/demo-transactions/${encodeURIComponent(clientReference)}/complete`, {}),
   demoEntitlement: () => pre.get<DemoEntitlement>('/demo-entitlement', { cache: 'no-store' }),
 };
