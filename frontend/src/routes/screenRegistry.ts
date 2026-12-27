@@ -221,16 +221,16 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
   {
     id: 'vip-roadmap',
     screenNumber: '17',
-    title: 'Lộ trình tuần VIP',
+    title: 'Lộ trình tuần PRE',
     path: '/roadmap',
     category: 'Cá nhân hóa & Lộ trình',
     description: 'Lộ trình học thích ứng từng tuần do thuật toán cá nhân hóa sinh ra, điều chỉnh theo số giờ học/ngày và ngày thi mục tiêu.',
     iconName: 'Calendar',
-    badge: 'VIP',
+    badge: 'PRE',
     isVIPOnly: true,
     allowedRoles: ['student'],
     sourceScreens: 'Trang chủ (01), Navbar Khám Phá, Ôn tập tổng hợp (16)',
-    targetScreens: 'Thư viện bài học (08), Thiết lập luyện tập (10), Gói VIP (19)',
+    targetScreens: 'Thư viện bài học (08), Thiết lập luyện tập (10), Gói PRE (19)',
     implementationStatus: 'Hoàn thành'
   },
   {
@@ -250,14 +250,14 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
   {
     id: 'vip-pricing',
     screenNumber: '19',
-    title: 'So sánh VIP & thanh toán',
+    title: 'So sánh PRE & thanh toán',
     path: '/vip',
-    category: 'Gói VIP & Thanh toán',
-    description: 'So sánh chi tiết quyền lợi Miễn phí vs VIP, thanh toán VietQR động có mô phỏng quét app ngân hàng tức thì và hóa đơn điện tử.',
+    category: 'Gói PRE & Thanh toán',
+    description: 'So sánh chi tiết quyền lợi Miễn phí vs PRE, thanh toán VietQR động có mô phỏng quét app ngân hàng tức thì và hóa đơn điện tử.',
     iconName: 'Crown',
     badge: 'HOT',
     allowedRoles: ['student', 'guest'],
-    sourceScreens: 'Trang chủ (01), Navbar, Modal nâng cấp VIP, Tổng quan (07)',
+    sourceScreens: 'Trang chủ (01), Navbar, Modal nâng cấp PRE, Tổng quan (07)',
     targetScreens: 'Tổng quan FREE (07), Trang chủ (01)',
     implementationStatus: 'Hoàn thành'
   },
@@ -421,7 +421,7 @@ export const SCREEN_CATEGORIES = [
   'Thi thử THPT',
   'Cá nhân hóa & Lộ trình',
   'Trí tuệ nhân tạo',
-  'Gói VIP & Thanh toán',
+  'Gói PRE & Thanh toán',
   'Tài khoản cá nhân',
   'Quản trị nội dung (QTND)',
   'Quản trị hệ thống (QTV)',
@@ -506,7 +506,7 @@ export function canAccessScreen(
     return {
       allowed: false,
       reason: 'vip_required',
-      message: 'Màn hình này thuộc đặc quyền gói VIP Pass (Lộ trình tuần thích ứng và tính năng chuyên sâu).',
+      message: 'Màn hình này thuộc đặc quyền gói PRE (Lộ trình tuần thích ứng và tính năng chuyên sâu).',
       requiredRoles: meta.allowedRoles
     };
   }

@@ -101,6 +101,25 @@ const MainAppContent: React.FC = () => {
   const accessResult = canAccessScreen(currentUser, activeScreenId);
   const isRoleAuthorized = accessResult.allowed;
   const isQtndRole = currentUser.role === 'qtnd';
+  const isQtvRole = currentUser.role === 'qtv';
+
+  const resolveAdminTab = (
+    fallback: 'overview' | 'accounts' | 'roles' | 'config' | 'audit' | 'revenue' | 'ai_observability'
+  ) => {
+    const requested = screenParams?.tab;
+    if (
+      requested === 'overview' ||
+      requested === 'accounts' ||
+      requested === 'roles' ||
+      requested === 'config' ||
+      requested === 'audit' ||
+      requested === 'revenue' ||
+      requested === 'ai_observability'
+    ) {
+      return requested;
+    }
+    return fallback;
+  };
 
   const viewportContent = !isRoleAuthorized ? (
     <AccessGuard
@@ -118,9 +137,11 @@ const MainAppContent: React.FC = () => {
     <>
       {/* Screen Routing Resolution (30 Screens per Figma & SRS) */}
 
-      {/* 01 · Trang chủ Astrapeidia / Dashboard QTND */}
+      {/* 01 · Trang chủ Astrapeidia / Dashboard QTND / Tổng quan QTV */}
       {activeScreenId === 'home' &&
-        (isQtndRole ? (
+        (isQtvRole ? (
+          <SystemAdminModule initialTab="overview" />
+        ) : isQtndRole ? (
           <QtndDashboardPanel />
         ) : (
           <StudentHome
@@ -268,7 +289,7 @@ const MainAppContent: React.FC = () => {
                   onClick={() => setShowVIPModal(true)}
                   className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-bold text-xs shadow-lg shadow-amber-400/25 shrink-0 interactive-bounce"
                 >
-                  Mở Khóa Toàn Bộ Lộ Trình VIP
+                  Mở Khóa Toàn Bộ Lộ Trình PRE
                 </button>
               )}
             </div>
@@ -289,15 +310,15 @@ const MainAppContent: React.FC = () => {
           />
         )}
 
-        {/* 19 · So sánh VIP & thanh toán */}
+        {/* 19 · So sánh PRE & thanh toán */}
         {activeScreenId === 'vip-pricing' && (
           <div className="space-y-6">
-            <div className="p-6 rounded-xl cosmic-card border border-amber-500/30 text-center space-y-3">
+            <div className="p-6 rounded-2xl cosmic-card border border-amber-500/30 text-center space-y-3">
               <span className="text-xs uppercase font-bold text-amber-400">
-                Bảng Giá Gói VIP & Cổng Thanh Toán
+                Bảng Giá Gói PRE & Cổng Thanh Toán
               </span>
               <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-space">
-                Gói Thuê Bao VIP Astrapeidia
+                Gói Thuê Bao PRE Astrapeidia
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto">
                 Mở toàn bộ ngân hàng câu hỏi nâng cao, đề thi thử chuẩn 2026 và 50 lượt hỏi Trợ lý AI Cosmos mỗi ngày.
@@ -354,17 +375,23 @@ const MainAppContent: React.FC = () => {
 
         {/* 27 · Tổng quan & tài khoản (QTV) */}
         {activeScreenId === 'admin-overview' && (
-          <SystemAdminModule key={screenParams?.tab === "revenue" ? "pre-transactions" : "admin-overview"} initialTab={screenParams?.tab === "revenue" ? "revenue" : "overview"} />
+          <SystemAdminModule
+            key={`admin-overview-${resolveAdminTab('overview')}`}
+            initialTab={resolveAdminTab('overview')}
+          />
         )}
 
         {/* 28 · Vai trò & phân quyền (QTV) */}
         {activeScreenId === 'admin-roles' && (
-          <SystemAdminModule initialTab="roles" />
+          <SystemAdminModule key="admin-roles" initialTab="roles" />
         )}
 
         {/* 29 · Cấu hình, nhật ký & quyền riêng tư (QTV) */}
         {activeScreenId === 'admin-config-audit' && (
-          <SystemAdminModule initialTab="config" />
+          <SystemAdminModule
+            key={`admin-config-audit-${resolveAdminTab('config')}`}
+            initialTab={resolveAdminTab('config')}
+          />
         )}
 
         {/* 30 · 00 · Tổng quan hệ thống & bản đồ luồng */}

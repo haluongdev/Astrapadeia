@@ -253,7 +253,7 @@ export const CosmicSidebar: React.FC<CosmicSidebarProps> = ({
                                   ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
                                   : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
                               }`}>
-                                {access.reason === 'vip_required' ? 'VIP' : access.reason === 'not_logged_in' ? 'LOGIN' : 'KHÓA'}
+                                {access.reason === 'vip_required' ? 'PRE' : access.reason === 'not_logged_in' ? 'LOGIN' : 'KHÓA'}
                               </span>
                             )}
                             {access.allowed && screen.badge && (

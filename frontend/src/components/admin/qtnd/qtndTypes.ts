@@ -45,13 +45,13 @@ export const TIER_RANK: Record<AccessTier, number> = {
 export const TIER_OPTIONS: Array<{ value: AccessTier; label: string; shortLabel: string }> = [
   { value: 'public', label: 'Công khai (Public — Khách & Học sinh)', shortLabel: 'Public' },
   { value: 'free', label: 'Miễn phí (Free — Tài khoản đăng nhập)', shortLabel: 'Free' },
-  { value: 'vip', label: 'Hội viên VIP (VIP / PRE)', shortLabel: 'VIP' },
+  { value: 'vip', label: 'Hội viên PRE', shortLabel: 'PRE' },
 ];
 
 export const TIER_LABELS: Record<string, string> = {
   public: 'Công khai (Public)',
   free: 'Miễn phí (Free)',
-  vip: 'Hội viên VIP',
+  vip: 'Hội viên PRE',
 };
 
 export const FORMAT_LABELS: Record<string, string> = {

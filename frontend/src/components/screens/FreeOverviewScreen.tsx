@@ -88,12 +88,12 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-amber-400/20 hover:brightness-110 transition interactive-bounce"
             >
               <Crown className="w-4 h-4 text-slate-950" />
-              <span>Nâng Cấp VIP Không Giới Hạn</span>
+              <span>Nâng Cấp PRE Không Giới Hạn</span>
             </button>
           ) : (
             <span className="px-3.5 py-1.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5">
               <Crown className="w-3.5 h-3.5" />
-              <span>VIP Đang Hoạt Động</span>
+              <span>PRE Đang Hoạt Động</span>
             </span>
           )}
         </div>
@@ -122,7 +122,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5">
               {practiceMaxDaily === null
-                ? 'Đặc quyền gói VIP/PRE không giới hạn'
+                ? 'Đặc quyền gói PRE không giới hạn'
                 : currentUser.id === 'guest'
                 ? 'Đăng nhập để sử dụng 30 câu/ngày miễn phí'
                 : `Còn lại ${Math.max(0, practiceMaxDaily - practiceUsedToday)} câu hôm nay`}
@@ -170,7 +170,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
             <div className="text-2xl font-black text-rose-400 font-space">
               {unresolvedMistakes.length} <span className="text-sm font-normal text-slate-400">/ 50 câu</span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">Tối đa 50 câu (VIP không giới hạn)</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">Tối đa 50 câu (PRE không giới hạn)</p>
           </div>
           <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
             <div
@@ -298,12 +298,12 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
           </div>
         </div>
 
-        {/* Right Column: VIP Comparison Banner (1 col) */}
+        {/* Right Column: PRE Comparison Banner (1 col) */}
         <div className="space-y-6">
-          <div className="p-6 rounded-2xl cosmic-card border border-amber-400/35 border-tracing-box space-y-4 box-lift">
+          <div className="astr-pre-promo-banner p-6 rounded-2xl cosmic-card border border-amber-400/35 border-tracing-box space-y-4 box-lift">
             <div className="flex items-center gap-2 text-amber-300 font-bold text-xs uppercase">
               <Crown className="w-4 h-4 text-amber-400 animate-pulse" />
-              <span>Đặc Quyền Astrapeidia VIP</span>
+              <span>Đặc Quyền Astrapeidia PRE</span>
             </div>
             <h4 className="font-extrabold text-base text-white leading-snug">
               Bứt Phá Điểm 9+ Không Còn Giới Hạn Hằng Ngày
@@ -329,9 +329,9 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
 
             <button
               onClick={onOpenVIPModal}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-300 text-slate-950 font-extrabold text-xs shadow-lg shadow-amber-400/20 hover:brightness-105 transition interactive-bounce"
+              className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-300 text-slate-950 font-extrabold text-xs shadow-lg shadow-amber-400/20 hover:brightness-105 transition interactive-bounce cursor-pointer"
             >
-              Xem Bảng Giá & Nâng Cấp VIP (Từ 79k)
+              Xem Bảng Giá &amp; Nâng Cấp PRE
             </button>
           </div>
 

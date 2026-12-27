@@ -179,15 +179,15 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
     ? overview.subjectBreakdown
     : [];
 
-  const handleGenerateRoadmap = async (customHours?: number) => {
-    const hrs = customHours ?? hoursInput;
-    updateStudyHours(hrs);
-    showToast(`Đã cập nhật lộ trình mới theo ${hrs} giờ học/ngày (< 1s)!`);
-    if (currentUser.id !== 'guest') {
-      void learningApi.generateRoadmap({ dailyStudyMinutes: Math.max(30, Math.round(hrs * 60)), allowAiPersonalization: true }).then((rm) => { if (rm) setServerRoadmap(rm); }).catch(() => {});
-    }
-  };
-
+  const handleGenerateRoadmap = async (customHours?: number) => {
+    const hrs = customHours ?? hoursInput;
+    updateStudyHours(hrs);
+    showToast(`Đã cập nhật lộ trình mới theo ${hrs} giờ học/ngày (< 1s)!`);
+    if (currentUser.id !== 'guest') {
+      void learningApi.generateRoadmap({ dailyStudyMinutes: Math.max(30, Math.round(hrs * 60)), allowAiPersonalization: true }).then((rm) => { if (rm) setServerRoadmap(rm); }).catch(() => {});
+    }
+  };
+
   const handleSaveHours = () => {
     void handleGenerateRoadmap(hoursInput);
   };
@@ -229,7 +229,7 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-cyan-400">
             <BarChart3 className="w-4 h-4" />
-            <span>Phân Tích Tiến Độ & Lộ Trình (PROG & PERS)</span>
+            <span>Phân Tích Tiến Độ & Lộ Trình</span>
             {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />}
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">

@@ -81,9 +81,9 @@ export const SystemFlowMapScreen: React.FC<SystemFlowMapScreenProps> = ({ onNavi
     },
     {
       id: 'student_vip',
-      title: '4. Luồng Học Sinh: VIP & Thuê Bao (Premium Services)',
+      title: '4. Luồng Học Sinh: PRE & Thuê Bao',
       color: 'border-amber-500/30 bg-amber-950/40 text-amber-300',
-      description: 'Lộ trình tuần cá nhân hóa thích ứng, nâng cấp gói VIP qua VietQR tự động, quản lý hóa đơn và quyền riêng tư.',
+      description: 'Lộ trình tuần cá nhân hóa thích ứng, nâng cấp gói PRE qua VietQR tự động, quản lý hóa đơn và quyền riêng tư.',
       screenIds: ['vip-roadmap', 'vip-pricing', 'profile-settings'] as ScreenId[]
     },
     {

@@ -172,7 +172,7 @@ export function LiveStudentLessonPreview({
             }`}
           >
             <Crown className="w-3 h-3" />
-            <span>HS VIP</span>
+            <span>HS PRE</span>
           </button>
         </div>
       </div>
@@ -189,7 +189,7 @@ export function LiveStudentLessonPreview({
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
             <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 uppercase font-semibold">
-              {accessTier === 'vip' ? 'Gói VIP' : accessTier === 'public' ? 'Công khai' : 'Miễn phí'}
+              {accessTier === 'vip' ? 'Gói PRE' : accessTier === 'public' ? 'Công khai' : 'Miễn phí'}
             </span>
             {typeof durationMinutes === 'number' && durationMinutes > 0 && (
               <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 inline-flex items-center gap-1">
@@ -214,10 +214,10 @@ export function LiveStudentLessonPreview({
               <Lock className="w-5 h-5" />
             </div>
             <div className="text-sm font-bold text-amber-200">
-              Nội dung dành riêng cho Học sinh gói VIP / PRE
+              Nội dung dành riêng cho Học sinh gói PRE
             </div>
             <p className="text-xs text-amber-100/80">
-              Ở góc nhìn <strong>Học sinh Free</strong>, video, nội dung chi tiết, Kiến thức trọng tâm và tài nguyên đính kèm của bài giảng mức VIP sẽ bị khóa và hiển thị lời mời nâng cấp gói.
+              Ở góc nhìn <strong>Học sinh Free</strong>, video, nội dung chi tiết, Kiến thức trọng tâm và tài nguyên đính kèm của bài giảng mức PRE sẽ bị khóa và hiển thị lời mời nâng cấp gói.
             </p>
           </div>
         ) : (

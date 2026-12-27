@@ -64,47 +64,7 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
   };
 
   return (
-    <div className="space-y-6 pb-16">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl cosmic-card border border-rose-500/25">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase text-rose-400">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Quản Trị Hệ Thống</span>
-          </div>
-          <h2 className="text-xl sm:text-2xl font-bold text-white font-space mt-1">
-            Trung Tâm Kiểm Soát & Bảo Mật Toàn Hệ Thống
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Dành cho QTV: Quản lý người dùng, phân quyền RBAC, nhật ký kiểm toán Audit Log và kinh doanh gói VIP
-          </p>
-        </div>
-
-        {/* Admin Navigation Pills */}
-        <div className="flex items-center gap-1 bg-[#0a0e22] p-1 rounded-xl border border-white/5 overflow-x-auto">
-          {[
-            { id: 'overview', label: 'Tổng Quan' },
-            { id: 'accounts', label: 'Tài Khoản' },
-            { id: 'roles', label: 'Vai Trò & Quyền' },
-            { id: 'config', label: 'Cấu Hình' },
-            { id: 'audit', label: 'Audit Log' },
-            { id: 'revenue', label: 'Doanh Thu' },
-            { id: 'ai_observability', label: 'AI & RAG' }
-          ].map(t => (
-            <button
-              key={t.id}
-              onClick={() => setActiveTab(t.id as any)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                activeTab === t.id
-                  ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="space-y-5 pb-16">
 
       {adminNotice && (
         <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs flex items-center justify-between animate-fadeIn">
