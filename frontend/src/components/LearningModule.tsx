@@ -128,12 +128,15 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
     void learningApi.saveLessonProgress(activeLesson.id, { progressPercent: 10 }).catch(() => {});
   }, [activeLesson?.id, currentUser.id]);
 
-  // Auto-load exact lesson if specified or direct navigation to lesson-detail
+  // Auto-load exact lesson if specified (hỗ trợ cả ma_bai_giang lẫn SEO slug; không tự trượt sang candidates[0] khi đã truyền mã/slug tường minh)
   React.useEffect(() => {
     if (activeScreenId === 'lesson-detail') {
-      const targetId = screenParams?.lessonId || activeLessonId;
-      if (targetId) {
-        const found = lessons.find(l => l.id === targetId);
+      const targetKey = String(screenParams?.lessonId || screenParams?.slug || activeLessonId || '').trim();
+      if (targetKey) {
+        const lowerKey = targetKey.toLowerCase();
+        const found = lessons.find(
+          (l) => l.id === targetKey || (l.slug && l.slug.toLowerCase() === lowerKey)
+        );
         if (found) {
           setActiveLesson(found);
           setSelectedSubjectId(found.subjectId);
@@ -141,6 +144,46 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
           setActiveTab('content');
           return;
         }
+        // Fallback gọi API theo mã hoặc slug trực tiếp thay vì trượt sang bài đầu tiên
+        let active = true;
+        void learningApi
+          .getLessonDetail(targetKey, { includeKeyPoints: true })
+          .then((res) => {
+            if (!active || !res.lesson) return;
+            const srv = res.lesson;
+            const hydrated: Lesson = {
+              id: srv.ma_bai_giang,
+              chapterId: srv.ma_chu_de,
+              subjectId: normalizeServerSubjectId(srv.ma_mon),
+              grade: (srv.khoi_lop as 10 | 11 | 12) || selectedGrade,
+              title: srv.tieu_de,
+              content: String(srv.noi_dung ?? ''),
+              accessTier: srv.muc_truy_cap === 'vip' ? 'vip' : srv.muc_truy_cap === 'public' ? 'public' : 'free',
+              status: 'published',
+              order: Number(srv.thu_tu ?? 0),
+              summary: String(srv.noi_dung ?? '').replace(/[#*`$]/g, '').replace(/\s+/g, ' ').trim().slice(0, 180),
+              keyFormulas: srv.key_formulas,
+              videoUrl: srv.video_url || undefined,
+              videoWatchUrl: srv.video_watch_url || undefined,
+              playlistUrl: srv.playlist_url || undefined,
+              videoChannel: srv.video_channel || undefined,
+              videoTitle: srv.video_title || undefined,
+              sourceDocument: srv.source_document || undefined,
+              slug: srv.slug || undefined,
+              metaTitle: srv.meta_title || undefined,
+              metaDescription: srv.meta_description || undefined,
+              ogImage: srv.og_image || undefined,
+              createdAt: String(srv.created_at ?? ''),
+            };
+            setActiveLesson(hydrated);
+            setSelectedSubjectId(hydrated.subjectId);
+            setCurrentNote(lessonNotes[hydrated.id] || '');
+            setActiveTab('content');
+          })
+          .catch(() => {});
+        return () => {
+          active = false;
+        };
       }
       if (!activeLesson && lessons.length > 0) {
         const isGuest = currentUser.id === 'guest' || currentUser.role === 'guest';
@@ -158,7 +201,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
     } else if (activeScreenId === 'lessons') {
       setActiveLesson(null);
     }
-  }, [activeScreenId, lessons, selectedSubjectId, selectedGrade, screenParams?.lessonId, activeLessonId]);
+  }, [activeScreenId, lessons, selectedSubjectId, selectedGrade, screenParams?.lessonId, screenParams?.slug, activeLessonId]);
 
   // Handle note loading when selecting lesson
   const handleSelectLesson = (lesson: Lesson) => {
@@ -205,7 +248,41 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
   }, [lessons, selectedSubjectId, selectedGrade, searchQuery]);
 
   const currentSubject = subjects.find(s => s.id === selectedSubjectId);
-  const subjectChapters = chapters.filter(c => c.subjectId === selectedSubjectId && c.grade === selectedGrade);
+  const subjectChapters = useMemo(() => {
+    const raw = chapters
+      .filter(c => c.subjectId === selectedSubjectId && c.grade === selectedGrade)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const idSet = new Set(raw.map(c => c.id));
+    const roots = raw.filter(c => !c.parentId || !idSet.has(c.parentId));
+    const childrenByParent = new Map<string, typeof raw>();
+    for (const c of raw) {
+      if (c.parentId && idSet.has(c.parentId)) {
+        const list = childrenByParent.get(c.parentId) ?? [];
+        list.push(c);
+        childrenByParent.set(c.parentId, list);
+      }
+    }
+    const ordered: Array<typeof raw[number] & { depth: number; parentTitle?: string }> = [];
+    const visited = new Set<string>();
+    const visit = (node: typeof raw[number], depth: number, parentTitle?: string) => {
+      if (visited.has(node.id)) return;
+      visited.add(node.id);
+      ordered.push({ ...node, depth, parentTitle });
+      const kids = childrenByParent.get(node.id) ?? [];
+      for (const kid of kids) {
+        visit(kid, depth + 1, node.title);
+      }
+    };
+    for (const root of roots) {
+      visit(root, 0);
+    }
+    for (const node of raw) {
+      if (!visited.has(node.id)) {
+        visit(node, 0);
+      }
+    }
+    return ordered;
+  }, [chapters, selectedSubjectId, selectedGrade]);
   const lessonsInSelectedSubject = lessons.filter(l => l.subjectId === selectedSubjectId && l.grade === selectedGrade);
 
   // Chế độ học chi tiết bài giảng: kiểm tra phân tầng Guest (chỉ bài public) / Free / VIP trước khi hiển thị
@@ -414,11 +491,25 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
               const chapterChannel = chap.videoChannel || chapLessons.find(l => l.videoChannel)?.videoChannel;
 
               return (
-                <div key={chap.id} className="space-y-3.5">
+                <div
+                  key={chap.id}
+                  className={`space-y-3.5 ${chap.depth > 0 ? 'pl-4 sm:pl-6 border-l-2 border-cyan-500/30' : ''}`}
+                >
                   <div className="px-4 py-3 rounded-2xl cosmic-card border border-indigo-400/30 shadow-md flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2.5 min-w-0">
                       <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)] shrink-0" />
+                      {chap.parentTitle && (
+                        <span className="text-[11px] font-semibold text-slate-400 shrink-0">
+                          {chap.parentTitle} ›
+                        </span>
+                      )}
                       <h3 className="font-bold text-white text-base sm:text-lg leading-snug">{chap.title}</h3>
+                      {chap.isKeyTopic && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-[11px] font-bold text-amber-300 shrink-0">
+                          <Star className="w-3 h-3 fill-amber-300 text-amber-300" />
+                          <span>Trọng tâm</span>
+                        </span>
+                      )}
                       <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-[11px] font-bold text-cyan-300 shrink-0">
                         {chapLessons.length} bài
                       </span>

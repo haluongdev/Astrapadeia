@@ -518,6 +518,7 @@ def _handle_media_chat(
     audio_mime: Optional[str],
     effective_allow_external: bool,
     student_profile: Optional[Dict[str, Any]],
+    hint_level: Optional[int] = None,
 ) -> Dict[str, Any]:
     # Bước 1: Trích xuất có cấu trúc (temperature=0.0, step="media_extract")
     extraction, extract_ms, extract_model = _extract_media_problem(
@@ -554,6 +555,9 @@ def _handle_media_chat(
         matched_subject=matched_subject,
         is_exam_mode=is_exam_mode,
     )
+    socratic_instr = build_socratic_hint_instruction(hint_level, is_exam_mode=is_exam_mode)
+    if socratic_instr:
+        adaptive_instr = f"{adaptive_instr}{socratic_instr}"
 
     has_internal_ctx = len(context.strip()) >= 20
     keep_media = (bool(image_base64) and bool(extraction.get("needs_visual_reasoning"))) or (
@@ -705,6 +709,7 @@ def _handle_media_chat_stream(
     audio_mime: Optional[str],
     effective_allow_external: bool,
     student_profile: Optional[Dict[str, Any]],
+    hint_level: Optional[int] = None,
 ) -> Iterator[Tuple[str, Dict[str, Any]]]:
     """Phiên bản SSE streaming của quy trình đa phương thức 2 bước có chặn trên."""
     with track_llm_usage(acc):
@@ -740,6 +745,9 @@ def _handle_media_chat_stream(
         matched_subject=matched_subject,
         is_exam_mode=is_exam_mode,
     )
+    socratic_instr = build_socratic_hint_instruction(hint_level, is_exam_mode=is_exam_mode)
+    if socratic_instr:
+        adaptive_instr = f"{adaptive_instr}{socratic_instr}"
 
     has_internal_ctx = len(context.strip()) >= 20
     keep_media = (bool(image_base64) and bool(extraction.get("needs_visual_reasoning"))) or (
@@ -1202,6 +1210,7 @@ def handle_chat(
                 audio_mime=audio_mime,
                 effective_allow_external=effective_allow_external,
                 student_profile=student_profile,
+                hint_level=hint_level,
             )
 
         recent_history = [
@@ -1357,6 +1366,7 @@ def handle_chat_stream(
             audio_mime=audio_mime,
             effective_allow_external=effective_allow_external,
             student_profile=student_profile,
+            hint_level=hint_level,
         )
         return
 

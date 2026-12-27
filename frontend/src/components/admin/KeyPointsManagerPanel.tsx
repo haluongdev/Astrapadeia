@@ -107,7 +107,6 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
         title: `Đầu mục kiến thức ${nextOrder}`,
         category: "khai_niem",
         content: "",
-        videoTimestampSec: 0,
       },
     ]);
   };
@@ -329,12 +328,19 @@ export const KeyPointsManagerPanel: React.FC<KeyPointsManagerPanelProps> = ({
                     type="number"
                     min={0}
                     step={1}
-                    value={kp.videoTimestampSec ?? 0}
-                    onChange={(e) =>
+                    value={kp.videoTimestampSec ?? ""}
+                    placeholder="—"
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      if (raw === "") {
+                        handleUpdate(idx, { videoTimestampSec: undefined });
+                        return;
+                      }
+                      const parsed = Number.parseInt(raw, 10);
                       handleUpdate(idx, {
-                        videoTimestampSec: Math.max(0, Number.parseInt(e.target.value || "0", 10) || 0),
-                      })
-                    }
+                        videoTimestampSec: Number.isNaN(parsed) ? undefined : Math.max(0, parsed),
+                      });
+                    }}
                     className="w-16 bg-transparent text-white font-mono text-xs focus:outline-none"
                     aria-label="Mốc thời gian video tính bằng giây"
                   />

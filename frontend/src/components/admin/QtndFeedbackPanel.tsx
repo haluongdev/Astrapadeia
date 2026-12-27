@@ -14,6 +14,7 @@ import { useApp } from '../../context/AppContext';
 import { feedbackApi, type FeedbackRow } from '../../services/adminApi';
 import { aiApi } from '../../services/aiApi';
 import { formatApiError } from '../../services/http/apiClient';
+import { isExamRelatedId } from '../../utils/studentPhase3Helpers';
 import { AiFeedbackLoopPanel } from './AiFeedbackLoopPanel';
 import { LessonCommentModerationPanel } from './LessonCommentModerationPanel';
 
@@ -447,13 +448,13 @@ export const QtndFeedbackPanel: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        const rel = String(selectedItem.relatedId || '');
+                        const rel = String(selectedItem.relatedId || '').trim();
                         if (selectedItem.type === 'lesson_error' || rel.startsWith('BG_')) {
                           navigateTo('cms-lessons', {
                             view: 'lessons',
                             openLessonId: rel,
                           });
-                        } else if (rel.startsWith('DE_')) {
+                        } else if (isExamRelatedId(rel)) {
                           navigateTo('cms-matrix', {
                             focusExamId: rel,
                           });

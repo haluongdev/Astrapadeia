@@ -404,14 +404,18 @@ final class CurriculumService
             $access = $this->assertLessonReadAccess($lessonId, $accountId);
             $canonicalId = $access['canonicalLessonId'];
             $rows = DB::connection('pgsql')
-                ->table('bai_giang_binh_luan')
-                ->where('ma_bai_giang', $canonicalId)
-                ->whereNull('deleted_at')
-                ->orderByDesc('created_at')
+                ->table('bai_giang_binh_luan as c')
+                ->leftJoin('bai_giang_binh_luan as p', 'p.id', '=', 'c.parent_id')
+                ->where('c.ma_bai_giang', $canonicalId)
+                ->whereNull('c.deleted_at')
+                ->where(static function ($q): void {
+                    $q->whereNull('c.parent_id')->orWhereNull('p.deleted_at');
+                })
+                ->orderByDesc('c.created_at')
                 ->limit(200)
                 ->get([
-                    'id', 'ma_bai_giang', 'ma_tai_khoan', 'ten_nguoi_dung',
-                    'vai_tro', 'noi_dung', 'parent_id', 'luot_thich', 'created_at',
+                    'c.id', 'c.ma_bai_giang', 'c.ma_tai_khoan', 'c.ten_nguoi_dung',
+                    'c.vai_tro', 'c.noi_dung', 'c.parent_id', 'c.luot_thich', 'c.created_at',
                 ]);
 
             $items = [];
@@ -527,33 +531,49 @@ final class CurriculumService
     public function deleteComment(string $lessonId, string $commentId, ?string $actorId = null): array
     {
         if ($this->usesCommentsTable()) {
-            UnitOfWork::withTransaction(static function (PDO $pdo) use ($lessonId, $commentId, $actorId): void {
+            $deletedCount = 0;
+            UnitOfWork::withTransaction(static function (PDO $pdo) use ($lessonId, $commentId, $actorId, &$deletedCount): void {
                 $validActorUuid = ($actorId !== null && Str::isUuid($actorId)) ? $actorId : null;
+                // Xóa mềm đệ quy bình luận gốc cùng toàn bộ các reply con (`parent_id`) để không bao giờ còn reply mồ côi
                 $upd = $pdo->prepare(
-                    'UPDATE bai_giang_binh_luan
+                    'WITH RECURSIVE target_tree AS (
+                       SELECT id
+                       FROM bai_giang_binh_luan
+                       WHERE id = :cid
+                         AND ma_bai_giang = :lid
+                         AND deleted_at IS NULL
+                       UNION ALL
+                       SELECT c.id
+                       FROM bai_giang_binh_luan c
+                       JOIN target_tree t ON c.parent_id = t.id
+                       WHERE c.ma_bai_giang = :lid_child
+                         AND c.deleted_at IS NULL
+                     )
+                     UPDATE bai_giang_binh_luan
                      SET deleted_at = NOW(),
                          deleted_by = CAST(:actor AS uuid)
-                     WHERE id = :cid
-                       AND ma_bai_giang = :lid
-                       AND deleted_at IS NULL'
+                     WHERE id IN (SELECT id FROM target_tree)'
                 );
                 $upd->execute([
                     ':actor' => $validActorUuid,
                     ':cid' => $commentId,
                     ':lid' => $lessonId,
+                    ':lid_child' => $lessonId,
                 ]);
-                if ($upd->rowCount() === 0) {
+                $deletedCount = $upd->rowCount();
+                if ($deletedCount === 0) {
                     throw new NotFoundException('Không tìm thấy bình luận cần xóa.');
                 }
                 if ($actorId !== null && trim($actorId) !== '') {
                     (new AuditLogRepository($pdo))->record($actorId, 'CMS_LESSON_COMMENT_DELETED', "{$lessonId}:{$commentId}", [
                         'lessonId' => $lessonId,
                         'commentId' => $commentId,
+                        'deletedCount' => $deletedCount,
                     ]);
                 }
             });
 
-            return ['ok' => true, 'deletedId' => $commentId];
+            return ['ok' => true, 'deletedId' => $commentId, 'deletedCount' => $deletedCount];
         }
 
         $all = $this->readJson('lesson_comments.json', []);
@@ -561,15 +581,28 @@ final class CurriculumService
             throw new NotFoundException('Không tìm thấy bình luận.');
         }
         $before = count($all[$lessonId]);
+        $toDelete = [$commentId => true];
+        do {
+            $added = false;
+            foreach ($all[$lessonId] as $c) {
+                $cid = (string) ($c['id'] ?? '');
+                $pid = (string) ($c['parentId'] ?? '');
+                if ($cid !== '' && $pid !== '' && isset($toDelete[$pid]) && !isset($toDelete[$cid])) {
+                    $toDelete[$cid] = true;
+                    $added = true;
+                }
+            }
+        } while ($added);
         $all[$lessonId] = array_values(array_filter(
             $all[$lessonId],
-            static fn (array $c): bool => ($c['id'] ?? '') !== $commentId
+            static fn (array $c): bool => !isset($toDelete[(string) ($c['id'] ?? '')])
         ));
-        if (count($all[$lessonId]) === $before) {
+        $deletedCount = $before - count($all[$lessonId]);
+        if ($deletedCount === 0) {
             throw new NotFoundException('Không tìm thấy bình luận cần xóa.');
         }
         $this->writeJson('lesson_comments.json', $all);
-        return ['ok' => true, 'deletedId' => $commentId];
+        return ['ok' => true, 'deletedId' => $commentId, 'deletedCount' => $deletedCount];
     }
 
     /**

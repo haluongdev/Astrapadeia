@@ -340,6 +340,7 @@ export interface RegradeHistoryRow {
 export interface GradingAttemptAnswerItem {
   ma_cau_hoi: string;
   thu_tu: number;
+  thu_tu_hien_thi?: number | null;
   phan_thi: string | null;
   dinh_dang_cau: string;
   muc_do: string;
@@ -364,6 +365,8 @@ export interface GradingAttemptAnswersResponse {
     ma_de: string | null;
     ten_de: string | null;
     thang_diem: number;
+    xao_tron_cau?: boolean;
+    xao_tron_phuong_an?: boolean;
     ma_bai_luyen_tap: string | null;
     tong_diem: number | null;
     trang_thai: string;
@@ -583,6 +586,7 @@ export const qtndApi = {
     body: {
       newScore?: number;
       questionId?: string;
+      propositionBreakdown?: Record<string, boolean>;
       answers?: Record<string, Record<string, unknown>>;
       reason: string;
     },

@@ -116,13 +116,13 @@ final class SystemRepository
              vip AS (
                SELECT count(DISTINCT a.id)::int AS n FROM accounts a
                JOIN account_roles ar ON ar.account_id = a.id AND ar.role_id = 'student'
-               WHERE a.status = 'active' AND (
-                 EXISTS (SELECT 1 FROM dang_ky_pre dk WHERE dk.ma_tai_khoan = a.id AND dk.trang_thai = 'active' AND dk.ngay_het_han > now())
-                 OR EXISTS (SELECT 1 FROM giao_dich t LEFT JOIN goi_pre p ON p.id = t.goi_id
-                            WHERE t.ma_tai_khoan = a.id AND NOT t.la_demo AND t.trang_thai IN ('paid','thanh_cong') AND t.paid_at IS NOT NULL
-                              AND p.so_ngay IS NOT NULL
-                              AND t.paid_at + (p.so_ngay * interval '1 day') > now())
-               )
+               WHERE a.status = 'active'
+                 AND EXISTS (
+                   SELECT 1 FROM dang_ky_pre dk
+                   WHERE dk.ma_tai_khoan = a.id
+                     AND dk.trang_thai = 'active'
+                     AND dk.ngay_het_han > now()
+                 )
              )
              SELECT registered.n AS total_students, vip.n AS active_pre,
                     CASE WHEN registered.n = 0 THEN 0 ELSE round(100.0 * vip.n / registered.n, 2) END AS conversion_pct

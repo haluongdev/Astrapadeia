@@ -62,6 +62,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     switchRole,
     mistakeItems,
     subjects,
+    openFeedbackModal,
     setSearchPaletteOpen,
   } = useApp();
 
@@ -424,6 +425,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ? new Date(n.createdAt).toLocaleDateString("vi-VN")
                 : "Mới",
               unread: Boolean(n.unread),
+              rawActionLink: String(n.actionScreen || ""),
               actionScreen: (() => {
                 const normalized = normalizeNotificationScreenId(n.actionScreen);
                 return getScreenMetadata(normalized) ? normalized : ("home" as ScreenId);
@@ -865,7 +867,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                         if (currentUser.id !== "guest" && /^\d+$/.test(n.id)) {
                           notificationsApi.markRead(n.id).catch(() => {});
                         }
-                        navigateTo(n.actionScreen);
+                        const rawLink = (n as { rawActionLink?: string }).rawActionLink || "";
+                        if (rawLink.startsWith("feedback-inbox")) {
+                          const focusId = rawLink.includes(":") ? rawLink.split(":")[1] : undefined;
+                          openFeedbackModal({ initialTab: "history", focusFeedbackId: focusId });
+                        } else {
+                          navigateTo(n.actionScreen);
+                        }
                         setShowNotifications(false);
                       }}
                       className={`p-2.5 rounded-xl cursor-pointer transition border ${

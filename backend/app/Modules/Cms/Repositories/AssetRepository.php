@@ -52,6 +52,12 @@ final class AssetRepository
                     ->whereRaw("cms_published_key_points::text LIKE ('%/api/media/cms-images/' || a.id::text || '%')")
                     ->selectRaw('count(*)'),
                 'key_point_count'
+            )
+            ->selectRaw(
+                "(
+                    (SELECT count(*) FROM bai_giang bg_og WHERE bg_og.og_image = ('/api/media/cms-images/' || a.id::text))
+                    + (SELECT count(*) FROM de_thi dt_og WHERE dt_og.og_image = ('/api/media/cms-images/' || a.id::text))
+                ) AS og_image_count"
             );
     }
 

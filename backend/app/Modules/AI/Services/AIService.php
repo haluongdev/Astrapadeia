@@ -1687,6 +1687,9 @@ final class AIService
                 $llmMs = 0;
                 if ($llmConfigured) {
                     $adaptivePhp = self::buildPhpAdaptiveInstruction($studentProfile, $resolvedSubject, $resolvedTopic, $isExamMode);
+                    $hintLevel = isset($prep['hintLevel']) && is_numeric($prep['hintLevel']) ? (int)$prep['hintLevel'] : null;
+                    $socraticHintInstr = self::buildPhpSocraticHintInstruction($hintLevel, $isExamMode);
+                    $combinedAdaptive = trim($adaptivePhp['instruction'] . $socraticHintInstr);
                     $tLlm0 = microtime(true);
                     $llmRes = $this->streamDirectLlmWithRagContext(
                         $cfg,
@@ -1701,7 +1704,7 @@ final class AIService
                                 $emit('delta', ['text' => $deltaText]);
                             }
                         },
-                        $adaptivePhp['instruction']
+                        $combinedAdaptive
                     );
                     $llmMs = (int)round((microtime(true) - $tLlm0) * 1000);
                     if (!empty($llmRes['aborted'])) {
@@ -2417,7 +2420,9 @@ final class AIService
         $topicIdRaw = $body['topicId'] ?? $body['ma_chu_de'] ?? null;
         $topicId = is_string($topicIdRaw) && trim($topicIdRaw) !== '' ? trim($topicIdRaw) : null;
 
-        $doc = UnitOfWork::withTransaction(function (PDO $pdo) use ($docId, $title, $subjectId, $topicId, $status, $rawTier, $safeFileType, $actorId, $body): array {
+        $hadExistingReadyChunks = false;
+        $previousRagVersion = -1;
+        $doc = UnitOfWork::withTransaction(function (PDO $pdo) use ($docId, $title, $subjectId, $topicId, $status, $rawTier, $safeFileType, $actorId, $body, &$hadExistingReadyChunks, &$previousRagVersion): array {
             $repo = new AIRepository($pdo);
             $existing = $repo->findRagDocument($docId);
             if ($existing !== null && ($existing['nguon_loai'] ?? 'manual') === LessonRagSyncService::SOURCE_KIND_LESSON) {
@@ -2426,6 +2431,11 @@ final class AIService
                     409,
                     'RAG_LESSON_SYNC_READONLY'
                 );
+            }
+            if ($existing !== null) {
+                $previousRagVersion = (int)($existing['rag_version'] ?? 0);
+                $hadExistingReadyChunks = (int)($existing['so_doan'] ?? 0) > 0
+                    && in_array((string)($existing['rag_job_state'] ?? ''), ['ready', 'indexed'], true);
             }
             if ($topicId !== null) {
                 $topic = $repo->findTopicById($topicId);
@@ -2458,8 +2468,15 @@ final class AIService
             return $savedDoc;
         });
 
+        $newRagVersion = (int)($doc['rag_version'] ?? 0);
+        $currentJobState = (string)($doc['rag_job_state'] ?? '');
+        $needsReindex = !$hadExistingReadyChunks
+            || $newRagVersion !== $previousRagVersion
+            || $currentJobState === 'stale'
+            || (int)($doc['so_doan'] ?? 0) <= 0;
+
         $indexResult = null;
-        if (!empty($doc['noi_dung']) || !empty($doc['duong_dan_tep'])) {
+        if ($needsReindex && (!empty($doc['noi_dung']) || !empty($doc['duong_dan_tep']))) {
             $indexResult = $this->enqueueRagIndexing($docId);
             if (isset($indexResult['so_doan'])) {
                 $doc['so_doan'] = (int)$indexResult['so_doan'];
@@ -2467,6 +2484,15 @@ final class AIService
             if (isset($indexResult['rag_job_state'])) {
                 $doc['rag_job_state'] = (string)$indexResult['rag_job_state'];
             }
+        } elseif (!$needsReindex) {
+            // Đổi phân quyền gói (`muc_truy_cap`) hoặc trạng thái không làm thay đổi nội dung chunk:
+            // trigger đã đẩy `updated_at` để làm mới chữ ký cache, không cần chạy lại embedding tốn kém.
+            $indexResult = [
+                'skippedReindex' => true,
+                'reason' => 'metadata_only_change',
+                'so_doan' => (int)($doc['so_doan'] ?? 0),
+                'rag_job_state' => $currentJobState,
+            ];
         }
         (new AIRepository(DatabaseConnection::getInstance()))->invalidateSemanticCacheForDoc($docId);
 

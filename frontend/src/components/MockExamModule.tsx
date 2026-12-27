@@ -51,6 +51,7 @@ import {
   normalizeServerSubjectId,
   toServerSubjectCode,
 } from '../utils/loadLearningResource';
+import { applySeoHeadMetadata } from '../utils/seoHead';
 import confetti from 'canvas-confetti';
 
 interface MockExamModuleProps {
@@ -544,10 +545,27 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     [currentUser.id, getOfflineQueueKey, getUiIndexKey, calibrateServerClock, flushSaveToServer]
   );
 
-  // Sync route navigation (`exam-catalog`, `exam-room`, `exam-result`)
+  // Sync route navigation (`exam-catalog`, `exam-room`, `exam-result`), hỗ trợ mở đề bằng cả `examId` lẫn SEO `slug`
   useEffect(() => {
+    const examKey = String(screenParams?.examId || screenParams?.slug || '').trim();
+    if (activeScreenId === 'exam-catalog' && examKey && !showPreExamModal) {
+      let active = true;
+      void learningApi
+        .getExamDetail(examKey)
+        .then((detail) => {
+          if (!active || !detail?.exam) return;
+          setSelectedExamDetail(detail.exam);
+          setSelectedExamSections(detail.sections ?? []);
+          setSelectedStudentStatus(detail.studentStatus ?? null);
+          setShowPreExamModal(true);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
     if (activeScreenId === 'exam-room' && !isExamRunning) {
-      void restoreActiveSessionFromServer(screenParams?.examId);
+      void restoreActiveSessionFromServer(examKey || undefined);
     } else if (activeScreenId === 'exam-result') {
       setIsExamRunning(false);
       const targetSubId = screenParams?.submissionId || screenParams?.attemptId;
@@ -579,7 +597,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
   }, [
     activeScreenId,
     isExamRunning,
+    showPreExamModal,
     screenParams?.examId,
+    screenParams?.slug,
     screenParams?.submissionId,
     screenParams?.attemptId,
     currentUser.id,
@@ -588,6 +608,19 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     restoreActiveSessionFromServer,
     loadExamStatisticsAndLeaderboard,
   ]);
+
+  // Đồng bộ thẻ SEO (document.title, description, og:*) khi mở chi tiết đề hoặc đang làm bài thi
+  useEffect(() => {
+    const targetExam = activeExam || (showPreExamModal ? selectedExamDetail : null);
+    if (!targetExam) return;
+    return applySeoHeadMetadata({
+      title: targetExam.meta_title || targetExam.tieu_de,
+      description:
+        targetExam.meta_description ||
+        `Đề thi thử ${targetExam.ten_mon || targetExam.ma_mon} — ${targetExam.thoi_gian_phut} phút chuẩn QĐ 764`,
+      ogImage: targetExam.og_image,
+    });
+  }, [activeExam, selectedExamDetail, showPreExamModal]);
 
   // Persist current question index for quick reload restoration
   useEffect(() => {

@@ -146,7 +146,7 @@ final class Phase3CurriculumTreeAndCommentModerationTest extends TestCaseHelper
 
     public function testCommentModerationQueueAndSoftDeleteWithRbac(): void
     {
-        $lessonId = (string) $this->pdo->query("SELECT ma_bai_giang FROM bai_giang WHERE trang_thai = 'published' LIMIT 1")->fetchColumn();
+        $lessonId = (string) $this->pdo->query("SELECT ma_bai_giang FROM bai_giang WHERE trang_thai = 'published' AND muc_truy_cap IN ('public', 'free') ORDER BY ma_bai_giang ASC LIMIT 1")->fetchColumn();
         self::assertNotEmpty($lessonId, 'Cần ít nhất 1 bài giảng published trong DB để test bình luận');
 
         $marker = 'BinhLuanViPham_' . bin2hex(random_bytes(4));

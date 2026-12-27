@@ -4,7 +4,8 @@ DECLARE
   v_tbl text;
 BEGIN
   FOREACH v_tbl IN ARRAY ARRAY[
-    'cms_assets', 'bai_giang_tai_nguyen', 'chu_de_tai_nguyen', 'cms_video_versions', 'cms_lesson_revisions'
+    'cms_assets', 'bai_giang_tai_nguyen', 'chu_de_tai_nguyen', 'cms_video_versions', 'cms_lesson_revisions',
+    'bai_giang_binh_luan', 'bai_giang_cau_hoi'
   ] LOOP
     IF to_regclass('public.' || v_tbl) IS NULL THEN
       RAISE EXCEPTION 'Missing additive CMS table public.%', v_tbl;
@@ -12,6 +13,13 @@ BEGIN
   END LOOP;
   FOR r IN SELECT * FROM (VALUES
     ('bai_giang','cms_published_key_points','jsonb',false), ('cms_lesson_revisions','snapshot','jsonb',true),
+    ('bai_giang','scheduled_publish_at','timestamp with time zone',false), ('bai_giang','slug','text',false),
+    ('bai_giang','og_image','text',false),
+    ('de_thi','scheduled_publish_at','timestamp with time zone',false), ('de_thi','slug','text',false),
+    ('de_thi','og_image','text',false),
+    ('mon_hoc','trang_thai','text',true),
+    ('cau_hoi','content_hash','text',false),
+    ('so_cau_sai','streak_khac_phuc','integer',true), ('so_cau_sai','lan_on_tiep_theo','timestamp with time zone',false),
     ('ngan_hang_cau_hoi','phien_ban','integer',true), ('khuon_mau_de','phien_ban','integer',true),
     ('cau_hoi','dap_an_dung','jsonb',true), ('cau_hoi','sinh_boi_ai','boolean',true), ('cau_hoi','nguon_chunk','text',false),
     ('tai_lieu_tri_thuc','rag_version','bigint',true), ('tai_lieu_tri_thuc','rag_job_id','uuid',false),

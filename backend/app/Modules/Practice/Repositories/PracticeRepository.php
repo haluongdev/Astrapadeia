@@ -1171,7 +1171,11 @@ final class PracticeRepository
              VALUES (:acc_id, :q_id, :attempt_id, 1, false, 0, NOW(), NOW())
              ON CONFLICT (ma_tai_khoan, ma_cau_hoi) DO UPDATE SET
                ma_bai_lam = EXCLUDED.ma_bai_lam,
-               so_lan_sai = so_cau_sai.so_lan_sai + 1,
+               so_lan_sai = CASE
+                 WHEN so_cau_sai.ma_bai_lam = EXCLUDED.ma_bai_lam AND so_cau_sai.da_khac_phuc = false
+                   THEN so_cau_sai.so_lan_sai
+                 ELSE so_cau_sai.so_lan_sai + 1
+               END,
                da_khac_phuc = false,
                streak_khac_phuc = 0,
                lan_on_tiep_theo = NOW(),
@@ -1230,6 +1234,51 @@ final class PracticeRepository
             ':q_id' => $questionId,
         ]);
         return $stmt->rowCount();
+    }
+
+    /**
+     * Đồng bộ `so_cau_sai` an toàn khi QTND phúc khảo nâng điểm 1 câu lên đúng trọn vẹn:
+     * - Chỉ đánh dấu đã khắc phục (`da_khac_phuc = true`, `streak_khac_phuc >= 2`) nếu câu đó bị ghi sai duy nhất bởi CHÍNH bài thi đang phúc khảo (`ma_bai_lam = :attempt_id` và `so_lan_sai <= 1`).
+     * - Nếu học sinh từng làm sai ở lần khác (`so_lan_sai > 1` với `ma_bai_lam = :attempt_id`), chỉ trừ 1 lượt sai mà KHÔNG phá tiến trình Spaced Repetition (`da_khac_phuc` giữ nguyên `false`).
+     * - Nếu bản ghi hiện tại thuộc bài làm khác (`ma_bai_lam <> :attempt_id`), giữ nguyên tuyệt đối.
+     */
+    public function reconcileMistakeOnAttemptRegradeToCorrect(string $accountId, string $questionId, string $attemptId): int
+    {
+        $resolveStmt = $this->pdo->prepare(
+            'UPDATE so_cau_sai
+             SET da_khac_phuc = true,
+                 streak_khac_phuc = GREATEST(streak_khac_phuc, 2),
+                 lan_on_tiep_theo = NULL
+             WHERE ma_tai_khoan = :acc_id
+               AND ma_cau_hoi = :q_id
+               AND ma_bai_lam = :attempt_id
+               AND so_lan_sai <= 1
+               AND da_khac_phuc = false'
+        );
+        $resolveStmt->execute([
+            ':acc_id' => $accountId,
+            ':q_id' => $questionId,
+            ':attempt_id' => $attemptId,
+        ]);
+        if ($resolveStmt->rowCount() > 0) {
+            return $resolveStmt->rowCount();
+        }
+
+        $decStmt = $this->pdo->prepare(
+            'UPDATE so_cau_sai
+             SET so_lan_sai = GREATEST(1, so_lan_sai - 1)
+             WHERE ma_tai_khoan = :acc_id
+               AND ma_cau_hoi = :q_id
+               AND ma_bai_lam = :attempt_id
+               AND so_lan_sai > 1
+               AND da_khac_phuc = false'
+        );
+        $decStmt->execute([
+            ':acc_id' => $accountId,
+            ':q_id' => $questionId,
+            ':attempt_id' => $attemptId,
+        ]);
+        return $decStmt->rowCount();
     }
 
     /**

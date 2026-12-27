@@ -121,8 +121,31 @@ final class GradingRepository
         return $row ?: null;
     }
 
-    public function updateQuestionScore(string $attemptId, string $questionId, float $score): void
-    {
+    /**
+     * @param array<string, bool>|null $propositionBreakdown
+     */
+    public function updateQuestionScore(
+        string $attemptId,
+        string $questionId,
+        float $score,
+        ?array $propositionBreakdown = null
+    ): void {
+        if ($propositionBreakdown !== null) {
+            $stmt = $this->pdo->prepare(
+                'UPDATE cau_tra_loi
+                 SET diem_dat = :score,
+                     dung_sai_tung_y = CAST(:props AS jsonb)
+                 WHERE ma_bai_lam = :attempt_id AND ma_cau_hoi = :question_id'
+            );
+            $stmt->execute([
+                ':score' => $score,
+                ':props' => json_encode($propositionBreakdown, JSON_UNESCAPED_UNICODE) ?: '{}',
+                ':attempt_id' => $attemptId,
+                ':question_id' => $questionId,
+            ]);
+            return;
+        }
+
         $stmt = $this->pdo->prepare(
             'UPDATE cau_tra_loi SET diem_dat = :score WHERE ma_bai_lam = :attempt_id AND ma_cau_hoi = :question_id'
         );
@@ -280,6 +303,8 @@ final class GradingRepository
         $attStmt = $this->pdo->prepare(
             'SELECT bl.ma_bai_lam, bl.ma_tai_khoan, a.full_name, a.email,
                     bl.ma_de, d.tieu_de AS ten_de, COALESCE(d.thang_diem, 10.00) AS thang_diem,
+                    COALESCE(d.xao_tron_cau, false) AS xao_tron_cau,
+                    COALESCE(d.xao_tron_phuong_an, false) AS xao_tron_phuong_an,
                     bl.ma_bai_luyen_tap, bl.tong_diem, bl.trang_thai,
                     bl.so_cau_dung, bl.so_cau_sai, bl.so_cau_bo_trong,
                     bl.thoi_gian_bat_dau, bl.thoi_gian_nop
@@ -297,6 +322,7 @@ final class GradingRepository
 
         $qStmt = $this->pdo->prepare(
             'SELECT ctl.ma_cau_hoi, ctl.dap_an_da_luu, ctl.diem_dat, ctl.diem_toi_da, ctl.dung_sai_tung_y,
+                    ctl.thu_tu_hien_thi,
                     ch.noi_dung, ch.dinh_dang_cau, ch.muc_do, ch.du_lieu_cau_hoi, ch.dap_an_dung,
                     ch.ma_chu_de, COALESCE(cd.ten_chu_de, ch.ma_chu_de) AS ten_chu_de,
                     COALESCE(ctd.thu_tu, blt.thu_tu, 0) AS thu_tu,
@@ -307,7 +333,7 @@ final class GradingRepository
              LEFT JOIN cau_hoi_trong_de ctd ON ctd.ma_de = :exam_id AND ctd.ma_cau_hoi = ctl.ma_cau_hoi
              LEFT JOIN bai_luyen_tap_cau_hoi blt ON blt.ma_bai_lam = ctl.ma_bai_lam AND blt.ma_cau_hoi = ctl.ma_cau_hoi
              WHERE ctl.ma_bai_lam = :attempt_id
-             ORDER BY COALESCE(ctd.thu_tu, blt.thu_tu, 999999) ASC, ctl.ma_cau_tra_loi ASC'
+             ORDER BY COALESCE(ctl.thu_tu_hien_thi, ctd.thu_tu, blt.thu_tu, 999999) ASC, ctl.ma_cau_tra_loi ASC'
         );
         $qStmt->execute([
             ':attempt_id' => $attemptId,
@@ -325,6 +351,7 @@ final class GradingRepository
             $items[] = [
                 'ma_cau_hoi' => (string) $row['ma_cau_hoi'],
                 'thu_tu' => (int) ($row['thu_tu'] ?? 0),
+                'thu_tu_hien_thi' => $row['thu_tu_hien_thi'] !== null ? (int) $row['thu_tu_hien_thi'] : null,
                 'phan_thi' => $row['phan_thi'] !== null ? (string) $row['phan_thi'] : null,
                 'dinh_dang_cau' => $format,
                 'muc_do' => (string) ($row['muc_do'] ?? 'biet'),
@@ -343,6 +370,8 @@ final class GradingRepository
 
         $attempt['tong_diem'] = $attempt['tong_diem'] !== null ? (float) $attempt['tong_diem'] : null;
         $attempt['thang_diem'] = (float) ($attempt['thang_diem'] ?? 10.0);
+        $attempt['xao_tron_cau'] = (bool) ($attempt['xao_tron_cau'] ?? false);
+        $attempt['xao_tron_phuong_an'] = (bool) ($attempt['xao_tron_phuong_an'] ?? false);
         $attempt['so_cau_dung'] = (int) ($attempt['so_cau_dung'] ?? 0);
         $attempt['so_cau_sai'] = (int) ($attempt['so_cau_sai'] ?? 0);
         $attempt['so_cau_bo_trong'] = (int) ($attempt['so_cau_bo_trong'] ?? 0);

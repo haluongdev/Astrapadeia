@@ -64,6 +64,9 @@ export interface CmsAsset {
   updated_at?: string;
   lesson_count?: number | string;
   topic_count?: number | string;
+  question_count?: number | string;
+  key_point_count?: number | string;
+  og_image_count?: number | string;
   vai_tro?: AssetRole;
   thu_tu?: number;
   ghi_chu?: string | null;

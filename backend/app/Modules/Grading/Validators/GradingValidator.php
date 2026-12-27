@@ -23,7 +23,8 @@ final class GradingValidator
      *   newScore: float|null,
      *   reason: string,
      *   questionId: string|null,
-     *   answers: array<string, array<string, mixed>>|null
+     *   answers: array<string, array<string, mixed>>|null,
+     *   propositionBreakdown: array<string, bool>|null
      * }
      */
     public static function validateRegradeInput(mixed $body): array
@@ -44,11 +45,33 @@ final class GradingValidator
             ? $body['answers']
             : null;
 
+        $rawProps = $body['propositionBreakdown'] ?? $body['dung_sai_tung_y'] ?? null;
+        $propositionBreakdown = null;
+        if ($rawProps !== null) {
+            if (!is_array($rawProps) || array_is_list($rawProps)) {
+                throw new BadRequestException('Chi tiết đúng/sai từng mệnh đề không hợp lệ');
+            }
+            $parsedProps = [];
+            foreach ($rawProps as $pk => $pv) {
+                $key = strtolower(trim((string)$pk));
+                if ($key === '' || !is_bool($pv)) {
+                    throw new BadRequestException('Chi tiết đúng/sai từng mệnh đề phải là giá trị Đúng/Sai hợp lệ');
+                }
+                $parsedProps[$key] = $pv;
+            }
+            if (count($parsedProps) > 0) {
+                $propositionBreakdown = $parsedProps;
+            }
+        }
+
         if ($hasScore && ($newScore === null || !is_finite($newScore) || $newScore < 0 || $newScore > 10)) {
             throw new BadRequestException('Điểm số phải từ 0 đến 10');
         }
-        if (!$hasScore && $answers === null) {
-            throw new BadRequestException('Cần cung cấp điểm hoặc đáp án mới để chấm lại');
+        if (!$hasScore && $answers === null && $propositionBreakdown === null) {
+            throw new BadRequestException('Cần cung cấp điểm, chi tiết mệnh đề hoặc đáp án mới để chấm lại');
+        }
+        if ($propositionBreakdown !== null && $questionId === null) {
+            throw new BadRequestException('Cần chọn mã câu hỏi khi cập nhật đúng/sai từng mệnh đề');
         }
         if ($answers !== null) {
             foreach ($answers as $answerId => $answer) {
@@ -67,6 +90,7 @@ final class GradingValidator
             'reason' => $reason,
             'questionId' => $questionId,
             'answers' => $answers,
+            'propositionBreakdown' => $propositionBreakdown,
         ];
     }
 }

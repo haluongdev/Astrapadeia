@@ -17,6 +17,17 @@ import {
 } from '../../services/qtndApi';
 import { formatApiError } from '../../services/http/apiClient';
 import { RichLessonContent } from '../common/RichLessonContent';
+import { getDisplayLabelForOriginalIndex } from '../../utils/examShuffleUtils';
+
+const TRUE_FALSE_MOET_RATIO: Record<number, number> = {
+  0: 0,
+  1: 0.1,
+  2: 0.25,
+  3: 0.5,
+  4: 1.0,
+};
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
 const ATTEMPT_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
   cho_cham: {
@@ -47,8 +58,9 @@ export const QtndGradingPanel: React.FC = () => {
   const [attemptDetail, setAttemptDetail] = useState<GradingAttemptAnswersResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
-  const [regradeMode, setRegradeMode] = useState<'total' | 'question'>('total');
+  const [regradeMode, setRegradeMode] = useState<'total' | 'question'>('question');
   const [questionId, setQuestionId] = useState('');
+  const [propositionDraft, setPropositionDraft] = useState<Record<string, boolean>>({});
   const [newScore, setNewScore] = useState<string>('');
   const [reason, setReason] = useState('');
 
@@ -120,7 +132,23 @@ export const QtndGradingPanel: React.FC = () => {
     qtndApi
       .getGradingAttemptAnswers(cleanId)
       .then((res) => {
-        if (active) setAttemptDetail(res);
+        if (!active) return;
+        setAttemptDetail(res);
+        if (regradeMode === 'question' && Array.isArray(res.items) && res.items.length > 0) {
+          const currentFound = res.items.find((x) => x.ma_cau_hoi === questionId.trim()) ?? res.items[0];
+          setQuestionId(currentFound.ma_cau_hoi);
+          setNewScore(String(currentFound.diem_dat));
+          setPropositionDraft(
+            currentFound.dinh_dang_cau === 'dung_sai'
+              ? {
+                  a: Boolean(currentFound.dung_sai_tung_y?.a),
+                  b: Boolean(currentFound.dung_sai_tung_y?.b),
+                  c: Boolean(currentFound.dung_sai_tung_y?.c),
+                  d: Boolean(currentFound.dung_sai_tung_y?.d),
+                }
+              : {},
+          );
+        }
       })
       .catch((err) => {
         if (active) {
@@ -195,9 +223,14 @@ export const QtndGradingPanel: React.FC = () => {
 
     setSubmitting(true);
     try {
+      const isTfQuestion =
+        regradeMode === 'question' && selectedQuestionAnswer?.dinh_dang_cau === 'dung_sai';
       const res = await qtndApi.regradeAttempt(cleanAttemptId, {
         newScore: parsedScore,
         ...(regradeMode === 'question' ? { questionId: questionId.trim() } : {}),
+        ...(isTfQuestion && Object.keys(propositionDraft).length > 0
+          ? { propositionBreakdown: propositionDraft }
+          : {}),
         reason: cleanReason,
       });
       regradeExam(cleanAttemptId, res.newScore, cleanReason);
@@ -390,6 +423,16 @@ export const QtndGradingPanel: React.FC = () => {
                 </h3>
                 {attemptDetail && (
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                    {attemptDetail.attempt.xao_tron_cau && (
+                      <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                        Đảo câu
+                      </span>
+                    )}
+                    {attemptDetail.attempt.xao_tron_phuong_an && (
+                      <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                        Đảo phương án
+                      </span>
+                    )}
                     <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                       Đúng: {attemptDetail.attempt.so_cau_dung}
                     </span>
@@ -416,6 +459,41 @@ export const QtndGradingPanel: React.FC = () => {
                   {attemptDetail.items.map((ans, idx) => {
                     const isPicked = regradeMode === 'question' && questionId === ans.ma_cau_hoi;
                     const isFull = ans.diem_toi_da > 0 && ans.diem_dat + 1e-6 >= ans.diem_toi_da;
+                    const shuffleQ = Boolean(attemptDetail.attempt.xao_tron_cau);
+                    const shuffleOpt = Boolean(attemptDetail.attempt.xao_tron_phuong_an);
+                    const displayOrder = ans.thu_tu_hien_thi ?? ans.thu_tu ?? idx + 1;
+                    const optionsArr = Array.isArray(ans.du_lieu_cau_hoi?.phuong_an)
+                      ? (ans.du_lieu_cau_hoi.phuong_an as unknown[])
+                      : [];
+                    const selectedOrigIdx =
+                      typeof ans.dap_an_da_luu?.selectedOptionIndex === 'number'
+                        ? ans.dap_an_da_luu.selectedOptionIndex
+                        : null;
+                    const correctOrigIdx =
+                      typeof ans.dap_an_dung?.index === 'number'
+                        ? ans.dap_an_dung.index
+                        : null;
+                    const studentDisplayedLabel =
+                      shuffleOpt && ans.dinh_dang_cau === 'nhieu_lua_chon' && selectedOrigIdx !== null
+                        ? getDisplayLabelForOriginalIndex(
+                            optionsArr.length || 4,
+                            selectedOrigIdx,
+                            attemptDetail.attempt.ma_bai_lam,
+                            ans.ma_cau_hoi,
+                            true,
+                          )
+                        : null;
+                    const correctDisplayedLabel =
+                      shuffleOpt && ans.dinh_dang_cau === 'nhieu_lua_chon' && correctOrigIdx !== null
+                        ? getDisplayLabelForOriginalIndex(
+                            optionsArr.length || 4,
+                            correctOrigIdx,
+                            attemptDetail.attempt.ma_bai_lam,
+                            ans.ma_cau_hoi,
+                            true,
+                          )
+                        : null;
+
                     return (
                       <div
                         key={ans.ma_cau_hoi}
@@ -427,7 +505,12 @@ export const QtndGradingPanel: React.FC = () => {
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-bold text-white">Câu {ans.thu_tu || idx + 1}</span>
+                            <span className="font-bold text-white">
+                              Câu {displayOrder}
+                              {shuffleQ && ans.thu_tu > 0 && ans.thu_tu !== displayOrder
+                                ? ` (gốc: Câu ${ans.thu_tu})`
+                                : ''}
+                            </span>
                             <span className="text-slate-400">· {ans.ten_chu_de}</span>
                             <span className="font-mono text-[11px] text-slate-500">{ans.ma_cau_hoi}</span>
                           </div>
@@ -449,6 +532,16 @@ export const QtndGradingPanel: React.FC = () => {
                                 setRegradeMode('question');
                                 setQuestionId(ans.ma_cau_hoi);
                                 setNewScore(String(ans.diem_dat));
+                                setPropositionDraft(
+                                  ans.dinh_dang_cau === 'dung_sai'
+                                    ? {
+                                        a: Boolean(ans.dung_sai_tung_y?.a),
+                                        b: Boolean(ans.dung_sai_tung_y?.b),
+                                        c: Boolean(ans.dung_sai_tung_y?.c),
+                                        d: Boolean(ans.dung_sai_tung_y?.d),
+                                      }
+                                    : {},
+                                );
                                 setError('');
                                 setNotice('');
                               }}
@@ -461,9 +554,21 @@ export const QtndGradingPanel: React.FC = () => {
                         <div className="text-slate-200 line-clamp-2">
                           <RichLessonContent content={ans.noi_dung} />
                         </div>
-                        <div className="text-slate-400">
-                          Bài làm học sinh:{' '}
-                          <strong className="text-slate-200">{ans.user_answer_summary}</strong>
+                        <div className="text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span>
+                            Bài làm học sinh:{' '}
+                            <strong className="text-slate-200">{ans.user_answer_summary}</strong>
+                          </span>
+                          {studentDisplayedLabel && (
+                            <span className="text-cyan-300 font-mono text-[11px]">
+                              (HS thấy: {studentDisplayedLabel} · gốc: {OPTION_LETTERS[selectedOrigIdx ?? 0] ?? '?'})
+                            </span>
+                          )}
+                          {correctDisplayedLabel && correctOrigIdx !== null && (
+                            <span className="text-emerald-300 font-mono text-[11px]">
+                              [Đáp án đúng: gốc {OPTION_LETTERS[correctOrigIdx] ?? '?'} / hiển thị {correctDisplayedLabel}]
+                            </span>
+                          )}
                         </div>
                       </div>
                     );
@@ -510,17 +615,6 @@ export const QtndGradingPanel: React.FC = () => {
             <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-[#0b1120] border border-slate-800 text-xs">
               <button
                 type="button"
-                onClick={() => setRegradeMode('total')}
-                className={`py-2 px-3 rounded-md font-semibold transition cursor-pointer ${
-                  regradeMode === 'total'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Chấm lại tổng điểm
-              </button>
-              <button
-                type="button"
                 onClick={() => setRegradeMode('question')}
                 className={`py-2 px-3 rounded-md font-semibold transition cursor-pointer ${
                   regradeMode === 'question'
@@ -528,9 +622,31 @@ export const QtndGradingPanel: React.FC = () => {
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                Theo từng câu hỏi
+                Theo từng câu hỏi (Khuyến nghị)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRegradeMode('total');
+                  if (selectedRow?.tong_diem !== null && selectedRow?.tong_diem !== undefined) {
+                    setNewScore(String(selectedRow.tong_diem));
+                  }
+                }}
+                className={`py-2 px-3 rounded-md font-semibold transition cursor-pointer ${
+                  regradeMode === 'total'
+                    ? 'bg-amber-600 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Ghi đè tổng điểm
               </button>
             </div>
+
+            {regradeMode === 'total' && (
+              <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-200">
+                Lưu ý: Chỉnh sửa trực tiếp tổng điểm chỉ cập nhật điểm tổng bài làm, không thay đổi điểm từng câu, phân tích theo chủ đề hay Sổ câu sai. Nên dùng chế độ <strong>Theo từng câu hỏi</strong> để đồng bộ đầy đủ 100% sang Học sinh.
+              </div>
+            )}
 
             {regradeMode === 'question' && (
               <div className="space-y-2">
@@ -545,7 +661,19 @@ export const QtndGradingPanel: React.FC = () => {
                         const qid = e.target.value;
                         setQuestionId(qid);
                         const found = attemptDetail.items.find((x) => x.ma_cau_hoi === qid);
-                        if (found) setNewScore(String(found.diem_dat));
+                        if (found) {
+                          setNewScore(String(found.diem_dat));
+                          setPropositionDraft(
+                            found.dinh_dang_cau === 'dung_sai'
+                              ? {
+                                  a: Boolean(found.dung_sai_tung_y?.a),
+                                  b: Boolean(found.dung_sai_tung_y?.b),
+                                  c: Boolean(found.dung_sai_tung_y?.c),
+                                  d: Boolean(found.dung_sai_tung_y?.d),
+                                }
+                              : {},
+                          );
+                        }
                       }}
                       className="qtnd-input w-full text-xs"
                       required
@@ -553,7 +681,7 @@ export const QtndGradingPanel: React.FC = () => {
                       <option value="">— Chọn câu hỏi trong bài làm —</option>
                       {attemptDetail.items.map((item, idx) => (
                         <option key={item.ma_cau_hoi} value={item.ma_cau_hoi}>
-                          Câu {item.thu_tu || idx + 1} · {item.ten_chu_de} ({item.diem_dat}/{item.diem_toi_da}đ) — {item.ma_cau_hoi}
+                          Câu {item.thu_tu_hien_thi ?? item.thu_tu ?? idx + 1} · {item.ten_chu_de} ({item.diem_dat}/{item.diem_toi_da}đ) — {item.ma_cau_hoi}
                         </option>
                       ))}
                     </select>
@@ -569,7 +697,7 @@ export const QtndGradingPanel: React.FC = () => {
                   )}
                 </label>
                 {selectedQuestionAnswer && (
-                  <div className="qtnd-subsurface p-2.5 text-xs space-y-1">
+                  <div className="qtnd-subsurface p-2.5 text-xs space-y-2">
                     <div className="flex items-center justify-between text-slate-300">
                       <span className="font-semibold">Đáp án học sinh:</span>
                       <span className="font-mono text-emerald-300">
@@ -577,6 +705,38 @@ export const QtndGradingPanel: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-slate-200">{selectedQuestionAnswer.user_answer_summary}</p>
+                    {selectedQuestionAnswer.dinh_dang_cau === 'dung_sai' && (
+                      <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                        <div className="text-[11px] font-semibold text-cyan-300">
+                          Chấm lại chi tiết 4 mệnh đề Đúng/Sai (tự tính điểm QĐ 764):
+                        </div>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {(['a', 'b', 'c', 'd'] as const).map((key) => {
+                            const checked = Boolean(propositionDraft[key]);
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() => {
+                                  const next = { ...propositionDraft, [key]: !checked };
+                                  setPropositionDraft(next);
+                                  const rightCount = (['a', 'b', 'c', 'd'] as const).filter((k) => Boolean(next[k])).length;
+                                  const ratio = TRUE_FALSE_MOET_RATIO[rightCount] ?? 0;
+                                  setNewScore((ratio * selectedQuestionAnswer.diem_toi_da).toFixed(2));
+                                }}
+                                className={`py-1.5 px-2 rounded border text-xs font-bold transition cursor-pointer ${
+                                  checked
+                                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                                    : 'bg-rose-500/10 border-rose-500/35 text-rose-300'
+                                }`}
+                              >
+                                Ý {key.toUpperCase()}: {checked ? 'Đúng' : 'Sai'}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

@@ -97,6 +97,8 @@ export interface Chapter {
   title: string;
   order: number;
   description: string;
+  parentId?: string | null;
+  isKeyTopic?: boolean;
   playlistUrl?: string;
   videoChannel?: string;
 }
@@ -151,6 +153,10 @@ export interface Lesson {
   videoChannel?: string;
   videoTitle?: string;
   sourceDocument?: string;
+  slug?: string;
+  metaTitle?: string;
+  metaDescription?: string;
+  ogImage?: string;
   createdAt: string;
 }
 

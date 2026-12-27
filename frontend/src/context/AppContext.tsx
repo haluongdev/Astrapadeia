@@ -667,6 +667,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   videoChannel: lesson.video_channel || undefined,
                   videoTitle: lesson.video_title || undefined,
                   sourceDocument: lesson.source_document || undefined,
+                  slug: lesson.slug || undefined,
+                  metaTitle: lesson.meta_title || undefined,
+                  metaDescription: lesson.meta_description || undefined,
+                  ogImage: lesson.og_image || undefined,
                   createdAt: String(lesson.created_at ?? ''),
                 };
               })
@@ -732,6 +736,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   title: topic.ten_chu_de,
                   order: Number(topic.thu_tu ?? 0),
                   description: fallback?.description || topic.ten_chu_de,
+                  parentId: topic.ma_chu_de_cha ?? null,
+                  isKeyTopic: Boolean(topic.la_trong_tam),
                   playlistUrl: firstWithVideo?.playlistUrl || fallback?.playlistUrl,
                   videoChannel: firstWithVideo?.videoChannel || fallback?.videoChannel,
                 };

@@ -460,10 +460,15 @@ final class SystemService
             }
         }
 
+        $storedContent = $content;
+        if ($questionId !== '' && $examId !== '' && !str_contains($storedContent, $examId)) {
+            $storedContent = "[Đề: {$examId}] {$storedContent}";
+        }
+
         $inserted = [];
-        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $loai, $relatedId, $questionId, $lessonId, $examId, $content, &$inserted): void {
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $loai, $relatedId, $questionId, $lessonId, $examId, $storedContent, &$inserted): void {
             $repo = new SystemRepository($pdo);
-            $inserted = $repo->insertFeedback($actorId, $loai, $relatedId !== '' ? $relatedId : null, $content);
+            $inserted = $repo->insertFeedback($actorId, $loai, $relatedId !== '' ? $relatedId : null, $storedContent);
             (new AuditLogRepository($pdo))->record($actorId, 'FEEDBACK_SUBMIT', (string)($inserted['ma_phan_hoi'] ?? ''), array_filter([
                 'loai' => $loai,
                 'doi_tuong' => $relatedId !== '' ? $relatedId : null,
@@ -519,7 +524,7 @@ final class SystemService
                     'he_thong',
                     'Ban quản trị đã phản hồi góp ý #' . $idInt,
                     mb_substr($response, 0, 240),
-                    'home'
+                    'feedback-inbox:' . $idInt
                 );
             }
             (new AuditLogRepository($pdo))->record($actorId, 'FEEDBACK_REPLY', (string)$idInt, [

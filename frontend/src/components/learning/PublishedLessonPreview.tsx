@@ -5,6 +5,7 @@ import { assetUrl, type CmsAsset, type LessonAccessTier } from '../../services/l
 import { formatApiError } from '../../services/http/apiClient';
 import type { LessonKeyPoint } from '../../types';
 import { resolveQuestionImageUrl } from '../../utils/questionMedia';
+import type { VideoSeekRequest } from '../../utils/studentPhase3Helpers';
 import { LessonAssetMedia } from '../common/LessonAssetMedia';
 import { RichLessonContent } from '../common/RichLessonContent';
 import { firstCmsLessonVideo, LessonVideoFrame, lessonEmbedUrl } from './LessonVideoFrame';
@@ -34,7 +35,8 @@ export function PublishedLessonContent({ lesson, assets }: { lesson: ApiLesson; 
       <RichLessonContent content={lesson.noi_dung} resolveAssetImage={id =>
         assets.some(asset => asset.id === id && asset.loai_tai_nguyen === 'image') ? assetUrl(id, lesson.ma_bai_giang) : undefined} />
       {lesson.published_key_points?.length ? <section aria-label="Kiến thức trọng tâm">
-        {lesson.published_key_points.map(point => <section key={point.id}><h5>{point.title}</h5><RichLessonContent content={point.content} /></section>)}
+        {lesson.published_key_points.map(point => <section key={point.id}><h5>{point.title}</h5><RichLessonContent content={point.content} resolveAssetImage={id =>
+          assets.some(asset => asset.id === id && asset.loai_tai_nguyen === 'image') ? assetUrl(id, lesson.ma_bai_giang) : undefined} /></section>)}
       </section> : null}
       <h5 className="font-semibold text-white">Tài nguyên bài và chủ đề</h5>
       {assets.length === 0 && <p className="text-xs text-slate-300">Chưa có tài nguyên liên kết.</p>}
@@ -109,11 +111,17 @@ export function LiveStudentLessonPreview({
   const [viewport, setViewport] = useState<PreviewViewportMode>(initialViewport);
   const [persona, setPersona] = useState<PreviewStudentPersona>(initialPersona);
   const [activeTimestampSec, setActiveTimestampSec] = useState<number | null>(null);
+  const [seekRequest, setSeekRequest] = useState<VideoSeekRequest | null>(null);
 
   const isLockedForPersona = accessTier === 'vip' && persona === 'free';
   const primaryVideo = firstCmsLessonVideo(assets);
-  const defaultResolveImage = (id: string) =>
-    assets.some((a) => a.id === id && a.loai_tai_nguyen === 'image') ? assetUrl(id) : undefined;
+  const effectiveResolveImage = resolveAssetImage ?? ((id: string) =>
+    assets.some((a) => a.id === id && a.loai_tai_nguyen === 'image') ? assetUrl(id) : undefined);
+
+  const handleSeekPreviewVideo = (seconds: number) => {
+    setActiveTimestampSec(seconds);
+    setSeekRequest({ seconds, nonce: Date.now() });
+  };
 
   return (
     <div className="space-y-3" aria-label="Xem trước góc nhìn học sinh đa chế độ">
@@ -222,6 +230,7 @@ export function LiveStudentLessonPreview({
                     fallbackCmsVideo={primaryVideo}
                     lessonId={lessonId}
                     title={primaryVideo.ten_tai_nguyen || title}
+                    seekRequest={seekRequest}
                   />
                 </div>
                 {activeTimestampSec !== null && (
@@ -236,7 +245,7 @@ export function LiveStudentLessonPreview({
               {content.trim() ? (
                 <RichLessonContent
                   content={content}
-                  resolveAssetImage={resolveAssetImage ?? defaultResolveImage}
+                  resolveAssetImage={effectiveResolveImage}
                 />
               ) : (
                 <p className="text-xs italic text-slate-500">
@@ -262,10 +271,10 @@ export function LiveStudentLessonPreview({
                           <span className="font-bold text-white">
                             {i + 1}. {kp.title || 'Chưa đặt tiêu đề'}
                           </span>
-                          {(kp.videoTimestampSec ?? 0) > 0 && (
+                          {typeof kp.videoTimestampSec === 'number' && kp.videoTimestampSec >= 0 && (
                             <button
                               type="button"
-                              onClick={() => setActiveTimestampSec(kp.videoTimestampSec ?? 0)}
+                              onClick={() => handleSeekPreviewVideo(kp.videoTimestampSec ?? 0)}
                               className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-mono text-[10px] cursor-pointer"
                             >
                               ⏱ {formatVideoTimestamp(kp.videoTimestampSec)}
@@ -273,7 +282,10 @@ export function LiveStudentLessonPreview({
                           )}
                         </div>
                         <div className="text-slate-200">
-                          <RichLessonContent content={kp.content} />
+                          <RichLessonContent
+                            content={kp.content}
+                            resolveAssetImage={effectiveResolveImage}
+                          />
                         </div>
                         {kp.formulas && kp.formulas.length > 0 && (
                           <div className="flex flex-wrap gap-1.5 pt-1">

@@ -357,7 +357,11 @@ function AssetEdit({
   }
 
   const usedCount =
-    Number(asset.lesson_count ?? 0) + Number(asset.topic_count ?? 0);
+    Number(asset.lesson_count ?? 0) +
+    Number(asset.topic_count ?? 0) +
+    Number(asset.question_count ?? 0) +
+    Number(asset.key_point_count ?? 0) +
+    Number(asset.og_image_count ?? 0);
   const isArchived = asset.trang_thai === "archived";
 
   return (
@@ -794,7 +798,10 @@ function AssetBrowser({
                 const isArchived = asset.trang_thai === "archived";
                 const usageTotal =
                   Number(asset.lesson_count ?? 0) +
-                  Number(asset.topic_count ?? 0);
+                  Number(asset.topic_count ?? 0) +
+                  Number(asset.question_count ?? 0) +
+                  Number(asset.key_point_count ?? 0) +
+                  Number(asset.og_image_count ?? 0);
                 return (
                   <li
                     key={asset.id}

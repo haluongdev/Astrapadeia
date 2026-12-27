@@ -72,6 +72,10 @@ export interface ApiLesson {
   thoi_luong_phut: number | null;
   thu_tu: number;
   phien_ban: number;
+  slug?: string | null;
+  meta_title?: string | null;
+  meta_description?: string | null;
+  og_image?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -161,6 +165,10 @@ export interface ApiExam {
   so_cau_van_dung?: number;
   muc_do_de?: "biet" | "hieu" | "van_dung" | "hon_hop";
   so_luot_thi?: number;
+  slug?: string | null;
+  meta_title?: string | null;
+  meta_description?: string | null;
+  og_image?: string | null;
 }
 
 export interface ApiExamStudentStatus {

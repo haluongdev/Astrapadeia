@@ -412,3 +412,100 @@ def test_adaptive_pedagogy_prompt_levels_exam_guard_and_cache_isolation(monkeypa
     )
     assert r1["cache_hit"] is False
     assert r2["cache_hit"] is True
+
+
+def test_media_chat_and_stream_propagate_socratic_hint_ladder(monkeypatch):
+    """[F-13] Nhánh media chat (non-stream và stream) phải gắn đúng chỉ thị Socratic 3 bậc và chốt chặn phòng thi."""
+    rag_service._RAG_CACHE.clear()
+    monkeypatch.setenv("LLM_API_KEY", "test-key-1234567890")
+    monkeypatch.setenv("LLM_MODEL", "gemini-2.5-flash")
+
+    sample_chunk = {
+        "id": 701,
+        "ma_tai_lieu": "TL_RAG_SOCRATIC_IMG",
+        "ten_tai_lieu": "SGK Toán 12 — Đạo hàm",
+        "ma_mon": "TOAN",
+        "ma_chu_de": "CD_TOAN_12_KSHS",
+        "thu_tu_doan": 0,
+        "score": 0.91,
+        "text": "Quy tắc tính đạo hàm hàm đa thức: $(x^n)' = n x^{n-1}$.",
+        "muc_truy_cap": "free",
+    }
+    monkeypatch.setattr(rag_service, "retrieve", lambda *a, **kw: [sample_chunk])
+    monkeypatch.setattr(rag_service, "_verify_live_chunks", lambda chunks, tiers: list(chunks))
+
+    captured_payloads: List[Dict[str, Any]] = []
+
+    def fake_post(url, headers=None, json=None, timeout=None, stream=False):
+        if ":generateContent" in url:
+            return _FakeHttpResponse(
+                200,
+                {
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {
+                                        "text": '{"extracted_text":"Tính đạo hàm $y = x^3 - 3x$.","visual_context":"","detected_subject":"TOAN","topic_keywords":["đạo hàm"],"needs_visual_reasoning":false,"is_english_speaking":false}'
+                                    }
+                                ]
+                            }
+                        }
+                    ],
+                    "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 20, "totalTokenCount": 70},
+                },
+            )
+        captured_payloads.append(json)
+        if stream:
+            return _FakeHttpResponse(
+                200,
+                lines=[
+                    'data: {"choices":[{"delta":{"content":"Gợi ý bước đầu [1]."}}]}',
+                    "data: [DONE]",
+                ],
+            )
+        return _FakeHttpResponse(
+            200,
+            {
+                "model": "gemini-2.5-flash",
+                "choices": [{"message": {"content": "Nhắc lại công thức đạo hàm [1]."}}],
+                "usage": {"prompt_tokens": 80, "completion_tokens": 20, "total_tokens": 100},
+            },
+        )
+
+    monkeypatch.setattr(llm._HTTP_SESSION, "post", fake_post)
+
+    # 1. Non-stream media chat với hint_level=1
+    res = chat_service.handle_chat(
+        question="Gợi ý bài trong ảnh giúp em",
+        history=[],
+        top_k=3,
+        filters={"access_tier": "free"},
+        is_exam_mode=False,
+        image_base64="data:image/jpeg;base64,/9j/4AAQ",
+        image_mime="image/jpeg",
+        hint_level=1,
+    )
+    assert res["answer"]
+    sys_msg_1 = captured_payloads[-1]["messages"][0]["content"]
+    assert "BƯỚC 1 (NHẮC CÔNG THỨC & ĐỊNH LÝ)" in sys_msg_1
+    assert "TUYỆT ĐỐI KHÔNG" in sys_msg_1
+
+    # 2. Stream media chat với hint_level=3 trong is_exam_mode=True -> phải ép trần về BƯỚC 2!
+    events = list(
+        chat_service.handle_chat_stream(
+            question="Giải bài trong ảnh giúp em",
+            history=[],
+            top_k=3,
+            filters={"access_tier": "free"},
+            is_exam_mode=True,
+            image_base64="data:image/jpeg;base64,/9j/4AAQ",
+            image_mime="image/jpeg",
+            hint_level=3,
+        )
+    )
+    assert any(ev[0] == "done" for ev in events)
+    sys_msg_2 = captured_payloads[-1]["messages"][0]["content"]
+    assert "BƯỚC 2 (GỢI Ý BƯỚC GIẢI ĐẦU TIÊN)" in sys_msg_2
+    assert "BƯỚC 3" not in sys_msg_2
+

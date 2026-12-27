@@ -9,6 +9,17 @@ export interface FeedbackContext {
   lessonId?: string;
   examId?: string;
   label?: string;
+  initialTab?: 'compose' | 'history';
+  focusFeedbackId?: string;
+}
+
+/**
+ * Nhận diện mã đề thi (bao gồm cả mã đề thường `DE_*` lẫn đề sinh chặt từ Ma trận `STRICT-*` / `STRICT_*`)
+ * để deep-link từ Hộp thư phản hồi `#26` mở đúng tab Quản lý đề thi (`cms-matrix`).
+ */
+export function isExamRelatedId(rawId?: string | null): boolean {
+  const cleaned = String(rawId || '').trim().toUpperCase();
+  return cleaned.startsWith('DE_') || cleaned.startsWith('STRICT-') || cleaned.startsWith('STRICT_');
 }
 
 export interface VideoSeekRequest {

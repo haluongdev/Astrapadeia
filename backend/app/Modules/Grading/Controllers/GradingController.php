@@ -120,7 +120,11 @@ final class GradingController
                                 $quota['mistakeBookLimit'] ?? null
                             );
                         } elseif ($item['isCorrect']) {
-                            $practiceRepo->markMistakeResolved($studentAccountId, (string)$item['questionId']);
+                            $practiceRepo->reconcileMistakeOnAttemptRegradeToCorrect(
+                                $studentAccountId,
+                                (string)$item['questionId'],
+                                $attemptId
+                            );
                         }
                     }
                     if (!empty($item['topicId'])) {
@@ -149,21 +153,41 @@ final class GradingController
                     $graded['wrongCount'],
                     $graded['unansweredCount']
                 );
-            } elseif ($input['questionId'] !== null && $recalculatedScore !== null) {
+            } elseif ($input['questionId'] !== null && ($recalculatedScore !== null || $input['propositionBreakdown'] !== null)) {
                 $targetRow = $repo->getQuestionAnswerDetail($attemptId, $input['questionId']);
                 if ($targetRow === null) {
                     throw new NotFoundException('Không tìm thấy câu hỏi trong bài làm');
                 }
+                $questionFormat = (string)($targetRow['dinh_dang_cau'] ?? 'nhieu_lua_chon');
                 $questionMax = $targetRow['diem_toi_da'] !== null
                     ? round((float)$targetRow['diem_toi_da'], 2)
-                    : ((string)($targetRow['dinh_dang_cau'] ?? '') === 'dung_sai' ? 1.0 : 0.25);
-                if ($recalculatedScore < 0.0 || $recalculatedScore > $questionMax + 1e-6) {
+                    : ($questionFormat === 'dung_sai' ? 1.0 : 0.25);
+
+                $propositionBreakdown = $input['propositionBreakdown'];
+                if ($propositionBreakdown !== null && $recalculatedScore === null) {
+                    // Tự động tính điểm lũy tiến QĐ 764 (0.10 / 0.25 / 0.50 / 1.00 * diem_toi_da) từ 4 mệnh đề đúng/sai
+                    $correctProps = 0;
+                    foreach ($propositionBreakdown as $isRight) {
+                        if ($isRight === true) {
+                            $correctProps++;
+                        }
+                    }
+                    $ruleRatio = (float)(GradingService::DEFAULT_TRUE_FALSE_RULE[(string)$correctProps] ?? 0.0);
+                    $recalculatedScore = round($ruleRatio * $questionMax, 2);
+                }
+
+                if ($recalculatedScore === null || $recalculatedScore < 0.0 || $recalculatedScore > $questionMax + 1e-6) {
                     throw new BadRequestException(
                         sprintf('Điểm của câu hỏi %s phải nằm trong khoảng 0 đến %.2f', $input['questionId'], $questionMax)
                     );
                 }
 
-                $repo->updateQuestionScore($attemptId, $input['questionId'], round($recalculatedScore, 2));
+                $repo->updateQuestionScore(
+                    $attemptId,
+                    $input['questionId'],
+                    round($recalculatedScore, 2),
+                    $questionFormat === 'dung_sai' ? $propositionBreakdown : null
+                );
 
                 // Tính lại toàn bộ tổng điểm, số câu đúng/sai/bỏ trống và phân tích theo chủ đề từ bảng cau_tra_loi
                 $allRows = $repo->loadAttemptQuestionRows($attemptId);
@@ -222,7 +246,7 @@ final class GradingController
 
                     if ($qId === $input['questionId'] && $studentAccountId !== '') {
                         if ($isFullCorrect) {
-                            $practiceRepo->markMistakeResolved($studentAccountId, $qId);
+                            $practiceRepo->reconcileMistakeOnAttemptRegradeToCorrect($studentAccountId, $qId, $attemptId);
                         } elseif (!$isUnanswered) {
                             $practiceRepo->recordMistake(
                                 $studentAccountId,

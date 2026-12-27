@@ -63,6 +63,7 @@ import {
   type VideoSeekRequest,
 } from "../../utils/studentPhase3Helpers";
 import { LESSON_KEY_POINTS } from "../../data/curriculum/lessonKeyPoints";
+import { applySeoHeadMetadata } from "../../utils/seoHead";
 
 interface LessonStudyWorkspaceProps {
   lesson: Lesson;
@@ -158,8 +159,20 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
         videoChannel: sessionLesson.video_channel ?? undefined,
         sourceDocument: sessionLesson.source_document ?? undefined,
         keyFormulas: sessionLesson.key_formulas,
+        slug: sessionLesson.slug ?? sourceLesson.slug,
+        metaTitle: sessionLesson.meta_title ?? sourceLesson.metaTitle,
+        metaDescription: sessionLesson.meta_description ?? sourceLesson.metaDescription,
+        ogImage: sessionLesson.og_image ?? sourceLesson.ogImage,
       }
     : sourceLesson;
+
+  useEffect(() => {
+    return applySeoHeadMetadata({
+      title: lesson.metaTitle || lesson.title,
+      description: lesson.metaDescription || lesson.summary,
+      ogImage: lesson.ogImage,
+    });
+  }, [lesson.metaTitle, lesson.title, lesson.metaDescription, lesson.summary, lesson.ogImage]);
   const cmsAssets = sessionLesson?.assets ?? [];
   const [detailRefresh, setDetailRefresh] = useState(0);
   useEffect(() => {
@@ -195,6 +208,7 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
   const [comments, setComments] = useState<LessonComment[]>([]);
   const [commentInput, setCommentInput] = useState<string>("");
   const [commentBusy, setCommentBusy] = useState<boolean>(false);
+  const [commentError, setCommentError] = useState<string>("");
 
   // Hiệu ứng Ambient Mode (Hào quang tỏa sáng quanh khung xem video như YouTube Ambient Light)
   const [ambientEnabled, setAmbientEnabled] = useState<boolean>(() => {
@@ -374,36 +388,32 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
     if (!content || commentBusy) return;
     if (currentUser.id === "guest") return;
     setCommentBusy(true);
+    setCommentError("");
     try {
       const res = await curriculumApi.addComment(lesson.id, content);
       setComments((prev) => [res.comment, ...prev]);
       setCommentInput("");
-    } catch {
-      // Fallback cục bộ nếu backend đang tắt
-      const localCmt: LessonComment = {
-        id: `CMT_LOCAL_${Date.now()}`,
-        lessonId: lesson.id,
-        userId: currentUser.id,
-        userName: currentUser.name,
-        userRole: currentUser.role,
-        content,
-        createdAt: new Date().toLocaleString("vi-VN"),
-        likes: 0,
-      };
-      setComments((prev) => [localCmt, ...prev]);
-      setCommentInput("");
+    } catch (err) {
+      setCommentError(
+        formatApiError(err, "Không thể gửi bình luận lên máy chủ. Vui lòng thử lại."),
+      );
     } finally {
       setCommentBusy(false);
     }
   };
 
   const handleDeleteComment = async (commentId: string) => {
+    setCommentError("");
     try {
       await curriculumApi.deleteComment(lesson.id, commentId);
-    } catch {
-      // Bỏ qua lỗi mạng khi ở chế độ cục bộ
+      setComments((prev) =>
+        prev.filter((c) => c.id !== commentId && c.parentId !== commentId),
+      );
+    } catch (err) {
+      setCommentError(
+        formatApiError(err, "Không thể xóa bình luận. Vui lòng thử lại."),
+      );
     }
-    setComments((prev) => prev.filter((c) => c.id !== commentId));
   };
 
   // Phân trang bài tập nhỏ phía dưới video (5 câu / trang để không phải cuộn dài)
@@ -1507,6 +1517,15 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
                 ))
               )}
             </div>
+
+            {commentError && (
+              <div
+                role="alert"
+                className="mx-3.5 mb-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200"
+              >
+                {commentError}
+              </div>
+            )}
 
             <div className="p-2.5 border-t border-white/10 bg-[#090d20] flex items-center gap-2 shrink-0">
               <input
