@@ -158,7 +158,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
       icon: Calendar,
       color: 'from-amber-600/20 to-yellow-600/30 border-amber-500/30 hover:border-amber-400',
       iconColor: 'text-amber-400 bg-amber-500/10',
-      badge: 'VIP'
+      badge: 'PRE'
     }
   ];
 
@@ -246,55 +246,56 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
       </section>
 
       {/* ========================================================= */}
-      {/* 1B. NHẬN DIỆN TRẢI NGHIỆM HỌC SINH FREE vs VIP             */}
+      {/* 1B. NHẬN DIỆN TRẢI NGHIỆM HỌC SINH FREE vs PRE             */}
       {/* ========================================================= */}
       {currentUser.role === 'student' && currentUser.vipTier !== 'vip' && (
         <section
-          aria-label="Thông tin tài khoản Free và nâng cấp VIP"
-          className="rounded-2xl cosmic-card border border-amber-500/35 bg-gradient-to-r from-indigo-950/60 via-slate-900/80 to-amber-950/30 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+          aria-label="Thông tin tài khoản Free và nâng cấp PRE"
+          className="astr-pre-promo-banner relative overflow-hidden rounded-3xl border border-amber-400/50 bg-gradient-to-br from-indigo-700/90 via-purple-700/85 to-amber-600/80 p-6 sm:p-7 shadow-2xl shadow-purple-950/35 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
         >
-          <div className="space-y-2.5 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-700/80 text-slate-100 border border-slate-500/50">
-                Tài khoản FREE
+          <div className="astr-pre-promo-glow absolute -right-12 -top-12 w-56 h-56 rounded-full bg-amber-300/20 blur-3xl pointer-events-none" />
+          <div className="relative z-10 space-y-3 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-amber-400 text-slate-950 shadow-sm">
+                <Crown className="w-3.5 h-3.5" />
+                GÓI PRE
               </span>
-              <span className="text-xs text-slate-300 font-medium">
-                Hạn mức ngày: <strong className="text-white">30 câu luyện tập</strong> · AI Cosmos:{' '}
-                <strong className="text-cyan-300">{aiDailyUsage}/{maxAIDailyUsage} lượt</strong>
+              <span className="astr-pre-promo-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-white/15 text-white border border-white/25">
+                Tài khoản Free · AI Cosmos {aiDailyUsage}/{maxAIDailyUsage} lượt hôm nay
               </span>
             </div>
-            <h2 className="text-lg sm:text-xl font-bold text-white font-space">
-              Mở khóa toàn bộ đặc quyền Học tập & Ôn thi THPT cùng VIP
+            <h2 className="astr-pre-promo-title text-xl sm:text-2xl font-extrabold text-white font-space leading-snug">
+              Mở khóa toàn bộ đặc quyền học tập &amp; ôn thi THPT
             </h2>
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-200">
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                Luyện tập &amp; thi thử không giới hạn
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                Trợ lý AI Cosmos chuyên sâu (50 lượt/ngày + RAG VIP)
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                Lộ trình tuần thích ứng cá nhân hóa
-              </span>
-            </div>
+            <ul className="astr-pre-promo-list space-y-2 text-xs sm:text-sm text-white/95">
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="astr-pre-promo-icon w-4 h-4 text-amber-300 shrink-0" />
+                <span>Luyện tập và thi thử theo quyền lợi gói PRE.</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <Bot className="astr-pre-promo-icon w-4 h-4 text-cyan-200 shrink-0" />
+                <span>Trợ lý AI Cosmos chuyên sâu theo quyền lợi hiện có.</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <Calendar className="astr-pre-promo-icon w-4 h-4 text-amber-200 shrink-0" />
+                <span>Lộ trình học tập và theo dõi tiến độ cá nhân hóa.</span>
+              </li>
+            </ul>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="relative z-10 flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={onOpenVIPModal}
-              className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-amber-500/20 transition cursor-pointer"
+              className="min-h-[44px] px-6 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-xl shadow-amber-950/30 transition cursor-pointer"
             >
               <Crown className="w-4 h-4 text-slate-950" />
-              <span>Nâng cấp VIP</span>
+              <span>Nâng cấp PRE</span>
             </button>
             <button
               type="button"
               onClick={() => navigateTo('vip-pricing')}
-              className="px-4 py-2.5 rounded-xl border border-amber-400/40 text-amber-200 hover:bg-amber-500/15 font-bold text-xs sm:text-sm transition cursor-pointer"
+              className="astr-pre-promo-secondary min-h-[44px] px-5 py-3 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/35 text-white font-bold text-xs sm:text-sm transition cursor-pointer text-center"
             >
               Xem quyền lợi &amp; Bảng giá
             </button>
@@ -304,14 +305,14 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
 
       {currentUser.role === 'student' && currentUser.vipTier === 'vip' && (
         <section
-          aria-label="Trạng thái Học viên VIP"
-          className="rounded-2xl cosmic-card border border-amber-400/50 bg-gradient-to-r from-amber-950/45 via-slate-900/85 to-emerald-950/35 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+          aria-label="Trạng thái Học sinh PRE"
+          className="rounded-3xl cosmic-card border border-amber-400/50 bg-gradient-to-r from-amber-950/45 via-slate-900/85 to-emerald-950/35 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
         >
           <div className="space-y-2.5 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-amber-400 text-slate-950 shadow-sm">
                 <Crown className="w-3.5 h-3.5" />
-                HỌC VIÊN VIP ĐANG HOẠT ĐỘNG
+                HỌC SINH PRE ĐANG HOẠT ĐỘNG
               </span>
               {currentUser.vipExpiresAt && (
                 <span className="text-xs text-amber-200 font-medium">
@@ -320,20 +321,20 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
               )}
             </div>
             <h2 className="text-lg sm:text-xl font-bold text-white font-space">
-              Đặc quyền VIP của bạn đã được kích hoạt đầy đủ
+              Đặc quyền PRE của bạn đã được kích hoạt đầy đủ
             </h2>
             <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-emerald-200">
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                Luyện tập &amp; Thi thử không giới hạn
+                Luyện tập &amp; Thi thử theo quyền lợi gói PRE
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                AI Cosmos không giới hạn
+                Trợ lý AI Cosmos chuyên sâu
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                Lộ trình tuần thích ứng VIP
+                Lộ trình tuần thích ứng PRE
               </span>
             </div>
           </div>
@@ -342,10 +343,10 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
             <button
               type="button"
               onClick={() => navigateTo('vip-roadmap')}
-              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition cursor-pointer"
             >
               <Calendar className="w-4 h-4" />
-              <span>Mở Lộ Trình Tuần VIP</span>
+              <span>Mở Lộ Trình Tuần PRE</span>
             </button>
           </div>
         </section>

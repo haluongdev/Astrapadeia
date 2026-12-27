@@ -321,7 +321,7 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
           setAssetsError(
             formatApiError(
               err,
-              "Bạn cần gói VIP/PRE hoặc quyền phù hợp để xem tài nguyên bài giảng này.",
+              "Bạn cần gói PRE hoặc quyền phù hợp để xem tài nguyên bài giảng này.",
             ),
           );
         }

@@ -73,7 +73,7 @@ export const QtndBankForm: React.FC<QtndBankFormProps> = ({
           <div className="space-y-1">
             <p>
               <strong>Kế thừa động quyền truy cập &amp; trạng thái:</strong> Đổi ngân hàng sang{' '}
-              <strong>VIP</strong> hoặc <strong>Lưu trữ</strong> sẽ áp dụng hiệu lực tức thì cho học sinh
+              <strong>PRE</strong> hoặc <strong>Lưu trữ</strong> sẽ áp dụng hiệu lực tức thì cho học sinh
               mà không ghi đè dữ liệu gốc của {questionCount} câu hỏi bên trong (dễ dàng hoàn tác).
             </p>
             <p className="text-cyan-300/85">

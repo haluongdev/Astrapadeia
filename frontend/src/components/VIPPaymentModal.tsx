@@ -78,7 +78,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
       .catch((err) => {
         if (!alive) return;
         setPlans([]);
-        setPlansError(err instanceof Error ? err.message : 'Không thể tải danh sách gói VIP từ máy chủ.');
+        setPlansError(err instanceof Error ? err.message : 'Không thể tải danh sách gói PRE từ máy chủ.');
       })
       .finally(() => {
         if (alive) setPlansLoading(false);
@@ -122,11 +122,11 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
   // Launch QR Code Checkout
   const handleStartQRCheckout = async () => {
     if (isGuestOrNonStudent) {
-      setModalNotice('Vui lòng đăng nhập tài khoản học sinh trước khi đăng ký gói VIP.');
+      setModalNotice('Vui lòng đăng nhập tài khoản học sinh trước khi đăng ký gói PRE.');
       return;
     }
     if (!currentPlan) {
-      setModalNotice('Hiện chưa có gói VIP nào đang mở bán.');
+      setModalNotice('Hiện chưa có gói PRE nào đang mở bán.');
       return;
     }
     try {
@@ -213,13 +213,13 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
         <div className="text-center max-w-xl mx-auto space-y-2 mb-6">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold uppercase">
             <Crown className="w-4 h-4 text-amber-400" />
-            <span>Đặc Quyền Vũ Trụ ASTRAPEIDIA VIP</span>
+            <span>Đặc Quyền Vũ Trụ ASTRAPEIDIA PRE</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-space">
-            Nâng Tầm Điểm Số Với Gói VIP Chuyên Nghiệp
+            Nâng Tầm Điểm Số Với Gói PRE Chuyên Nghiệp
           </h2>
           <p className="text-xs sm:text-sm text-slate-300">
-            Mở khóa toàn bộ ngân hàng đề ôn luyện &amp; thi thử THPT, Trợ lý AI Cosmos chuyên sâu (50 lượt/ngày + RAG VIP) và Lộ trình học cá nhân hóa!
+            Mở khóa toàn bộ ngân hàng đề ôn luyện &amp; thi thử THPT, Trợ lý AI Cosmos chuyên sâu và Lộ trình học cá nhân hóa!
           </p>
 
           {/* Navigation Tabs in Modal */}
@@ -232,7 +232,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                   : 'bg-white/5 text-slate-400 hover:text-white'
               }`}
             >
-              Chọn Gói VIP
+              Chọn Gói PRE
             </button>
             {activeQRTransaction && (
               <button
@@ -294,11 +294,11 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                 <div className="text-xs text-slate-200 space-y-1">
                   <p className="font-bold text-cyan-300">
                     {currentUser.role === 'guest'
-                      ? 'Bạn cần đăng nhập tài khoản học sinh để đăng ký gói VIP'
-                      : 'Chỉ tài khoản Học sinh mới có thể đăng ký gói VIP'}
+                      ? 'Bạn cần đăng nhập tài khoản học sinh để đăng ký gói PRE'
+                      : 'Chỉ tài khoản Học sinh mới có thể đăng ký gói PRE'}
                   </p>
                   <p className="text-slate-300">
-                    Quyền lợi VIP sẽ được kích hoạt trực tiếp vào tài khoản PostgreSQL của bạn sau khi thanh toán Demo.
+                    Quyền lợi PRE sẽ được kích hoạt trực tiếp vào tài khoản PostgreSQL của bạn sau khi thanh toán Demo.
                   </p>
                 </div>
                 {currentUser.role === 'guest' && (
@@ -346,7 +346,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                     <Crown className="w-5 h-5" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-amber-300">Tài khoản của bạn đang có VIP hiệu lực</h4>
+                    <h4 className="text-sm font-bold text-amber-300">Tài khoản của bạn đang có PRE hiệu lực</h4>
                     <p className="text-xs text-slate-300">
                       Hạn dùng đến:{' '}
                       <span className="font-semibold text-white">
@@ -366,7 +366,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
             {/* Plan Cards Grid (100% từ PostgreSQL goi_pre) */}
             {plansLoading ? (
               <div className="p-8 rounded-2xl bg-[#0c1024] border border-white/10 text-center text-xs text-slate-300">
-                Đang tải danh sách gói VIP từ hệ thống...
+                Đang tải danh sách gói PRE từ hệ thống...
               </div>
             ) : plansError ? (
               <div className="p-6 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-center text-xs text-rose-200">
@@ -374,7 +374,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
               </div>
             ) : plans.length === 0 ? (
               <div className="p-8 rounded-2xl bg-[#0c1024] border border-white/10 text-center text-xs text-slate-400">
-                Hiện chưa có gói VIP nào đang mở bán trên hệ thống.
+                Hiện chưa có gói PRE nào đang mở bán trên hệ thống.
               </div>
             ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -741,7 +741,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
 
                     <button
                       onClick={() => {
-                        setModalNotice(`Giao dịch ${activeQRTransaction.id} đã được lưu ở trạng thái CHỜ DUYỆT (pending). Bạn có thể chuyển sang vai trò "Quản Trị Viên (QTV)" để phê duyệt thủ công trong tab Giao Dịch VIP!`);
+                        setModalNotice(`Giao dịch ${activeQRTransaction.id} đã được lưu ở trạng thái CHỜ DUYỆT (pending). Bạn có thể chuyển sang vai trò "Quản Trị Viên (QTV)" để phê duyệt thủ công trong tab Giao Dịch PRE!`);
                         setActiveTab('history');
                       }}
                       className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-slate-300 transition cursor-pointer"
@@ -760,7 +760,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-200 uppercase tracking-wider">
-                Lịch sử nạp và mua gói VIP của bạn
+                Lịch sử nạp và mua gói PRE của bạn
               </h3>
               <span className="text-xs text-slate-400">{transactions.length} giao dịch</span>
             </div>
@@ -770,7 +770,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                 <thead className="bg-[#0b0e24] text-slate-400 uppercase tracking-wider border-b border-white/10">
                   <tr>
                     <th className="p-3">Mã GD</th>
-                    <th className="p-3">Gói VIP</th>
+                    <th className="p-3">Gói PRE</th>
                     <th className="p-3">Số tiền</th>
                     <th className="p-3">Phương thức</th>
                     <th className="p-3">Trạng thái</th>

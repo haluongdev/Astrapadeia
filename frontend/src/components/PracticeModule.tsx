@@ -880,7 +880,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                 onClick={onOpenVIPModal}
                 className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold text-xs whitespace-nowrap"
               >
-                Nâng Cấp VIP Ngay
+                Nâng Cấp PRE Ngay
               </button>
             )}
             <button
@@ -1343,7 +1343,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               <div className="space-y-2 text-xs text-slate-300">
                 <div className="flex justify-between py-1 border-b border-white/5">
                   <span className="text-slate-400">Cấp tài khoản:</span>
-                  <span className="font-bold text-white">{!isFree ? 'VIP / PRE' : 'Miễn Phí (Free)'}</span>
+                  <span className="font-bold text-white">{!isFree ? 'PRE' : 'Miễn Phí (Free)'}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-white/5">
                   <span className="text-slate-400">Hạn mức câu/ngày:</span>
@@ -1384,7 +1384,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                   onClick={onOpenVIPModal}
                   className="w-full mt-2 py-2.5 rounded-xl bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-bold transition"
                 >
-                  Nâng Cấp VIP • Mở Khóa Không Giới Hạn →
+                  Nâng Cấp PRE • Mở Khóa Không Giới Hạn →
                 </button>
               )}
             </div>

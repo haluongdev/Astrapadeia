@@ -664,6 +664,44 @@ html[data-theme="day"] header .cosmic-card .astr-subject-dropdown-item:hover * {
 /* Khối nhấn mạnh trong nội dung ở Ban ngày: đậm hơn mặt nền để nổi bật rõ ràng + chữ đen */
 html[data-theme="day"] .cosmic-card > div:first-child[class*="border-b"] {
   background-color: rgba(215, 227, 245, 0.72);
+  border-radius: 0.75rem;
+}
+
+html[data-theme="day"] header .cosmic-card > div:first-child {
+  border-radius: 0.75rem;
+  background-color: rgba(226, 236, 250, 0.85);
+}
+
+/* Banner quảng cáo PRE trên Trang chủ Học sinh ở chế độ Ban ngày: nền vàng dịu chuyển sắc nổi bật, tương phản cao */
+html[data-theme="day"] .astr-pre-promo-banner {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 48%, #fde68a 100%) !important;
+  border-color: rgba(217, 119, 6, 0.38) !important;
+  box-shadow: 0 18px 40px -12px rgba(217, 119, 6, 0.28) !important;
+}
+html[data-theme="day"] .astr-pre-promo-glow {
+  background-color: rgba(245, 158, 11, 0.28) !important;
+}
+html[data-theme="day"] .astr-pre-promo-pill {
+  background-color: rgba(255, 255, 255, 0.85) !important;
+  border-color: rgba(217, 119, 6, 0.28) !important;
+  color: #78350f !important;
+}
+html[data-theme="day"] .astr-pre-promo-title {
+  color: #0f172a !important;
+}
+html[data-theme="day"] .astr-pre-promo-list {
+  color: #1e293b !important;
+}
+html[data-theme="day"] .astr-pre-promo-icon {
+  color: #b45309 !important;
+}
+html[data-theme="day"] .astr-pre-promo-secondary {
+  background-color: rgba(255, 255, 255, 0.9) !important;
+  border-color: rgba(217, 119, 6, 0.38) !important;
+  color: #78350f !important;
+}
+html[data-theme="day"] .astr-pre-promo-secondary:hover {
+  background-color: #ffffff !important;
 }
 
 /* ==========================================================================

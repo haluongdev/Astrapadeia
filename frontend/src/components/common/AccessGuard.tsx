@@ -81,17 +81,17 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
         </>
       )}
 
-      {/* Case B: VIP Required */}
+      {/* Case B: PRE Required */}
       {accessResult.reason === 'vip_required' && (
         <>
           <div className="text-xs uppercase font-bold text-amber-400 tracking-wider">
-            Đặc Quyền Hội Viên • Yêu Cầu Gói VIP Pass
+            Đặc Quyền Hội Viên • Yêu Cầu Gói PRE
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-white font-space">
-            Nâng Cấp Gói VIP Để Mở Khóa Màn Hình Này
+            Nâng Cấp Gói PRE Để Mở Khóa Màn Hình Này
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-lg mx-auto">
-            Màn hình <span className="font-bold text-white">[{screenMeta?.title || activeScreenId}]</span> bao gồm các tính năng nâng cao: lộ trình thích ứng tuần, ngân hàng câu hỏi mở rộng và 50 lượt hỏi Trợ lý AI Cosmos/ngày.
+            Màn hình <span className="font-bold text-white">[{screenMeta?.title || activeScreenId}]</span> bao gồm các tính năng nâng cao: lộ trình thích ứng tuần, ngân hàng câu hỏi mở rộng và Trợ lý AI Cosmos chuyên sâu.
           </p>
           <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -99,7 +99,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
               className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 transition interactive-bounce shadow-xl shadow-amber-400/25"
             >
               <Crown className="w-4 h-4 text-slate-950" />
-              <span>Nâng Cấp VIP Ngay (Chỉ từ 79k)</span>
+              <span>Nâng Cấp PRE Ngay</span>
             </button>
             <button
               onClick={() => navigateTo('vip-pricing')}
@@ -121,7 +121,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
       {accessResult.reason === 'role_restricted' && (
         <>
           <div className="text-xs uppercase font-bold text-rose-400 tracking-wider">
-            Phân Quyền RBAC • Giới Hạn Quyền Truy Cập (HTTP 403)
+            Phân Quyền RBAC • Giới Hạn Quyền Truy Cập
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-white font-space">
             Không Có Quyền Truy Cập Màn Hình Này

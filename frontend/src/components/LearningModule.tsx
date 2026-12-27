@@ -476,7 +476,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
                                   ? 'Công khai'
                                   : lesson.accessTier === 'free'
                                   ? 'Miễn phí'
-                                  : 'Gói VIP'}
+                                  : 'Gói PRE'}
                               </span>
 
                               {isCompleted && (
@@ -542,7 +542,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
 
             <div className="flex items-center gap-2 text-xs uppercase font-bold text-cyan-400">
               <Sparkles className="w-4 h-4" />
-              <span>Phóng To Công Thức Cốt Lõi (Lightbox)</span>
+              <span>Phóng To Công Thức Cốt Lõi</span>
             </div>
 
             <div className="p-6 rounded-2xl bg-black/70 border border-cyan-500/30 text-cyan-200 font-mono text-base sm:text-lg text-center leading-relaxed shadow-inner">

@@ -226,7 +226,7 @@ export const ScreenNavigatorModal: React.FC<ScreenNavigatorModalProps> = ({
                               : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
                           }`}>
                             {access.reason === 'vip_required'
-                              ? 'Yêu cầu VIP'
+                              ? 'Yêu cầu PRE'
                               : access.reason === 'not_logged_in'
                               ? 'Cần đăng nhập'
                               : 'Giới hạn vai trò'}

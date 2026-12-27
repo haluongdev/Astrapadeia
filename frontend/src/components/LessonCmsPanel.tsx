@@ -1612,7 +1612,7 @@ function LessonEditor({
               >
                 <option value="public">Công khai (Public)</option>
                 <option value="free">Cần đăng nhập (Free)</option>
-                <option value="vip">Thành viên VIP/PRE</option>
+                <option value="vip">Thành viên PRE</option>
               </select>
             </label>
           </div>

@@ -33,6 +33,7 @@ import {
   Clock,
   LayoutDashboard,
   Users,
+  FileText,
   Sliders,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
@@ -58,6 +59,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const {
     currentUser,
     activeScreenId,
+    screenParams,
     navigateTo,
     switchRole,
     mistakeItems,
@@ -178,9 +180,26 @@ export const Navbar: React.FC<NavbarProps> = ({
       params: { tab: "review" },
     },
     {
-      label: "Lộ Trình Tuần VIP",
+      label: "Lộ Trình Tuần PRE",
       desc: "Kế hoạch học tập thích ứng theo mục tiêu điểm số",
       screen: "vip-roadmap" as ScreenId,
+    },
+  ];
+
+  const qtvConfigAuditSubmenu = [
+    {
+      label: "Cấu Hình",
+      desc: "Tham số hệ thống và cấu hình mô hình AI",
+      screen: "admin-config-audit" as ScreenId,
+      params: { tab: "config" },
+      icon: Sliders,
+    },
+    {
+      label: "Audit Log",
+      desc: "Nhật ký kiểm toán bảo mật và thao tác quản trị",
+      screen: "admin-config-audit" as ScreenId,
+      params: { tab: "audit" },
+      icon: FileText,
     },
   ];
 
@@ -210,13 +229,25 @@ export const Navbar: React.FC<NavbarProps> = ({
     if (currentUser.role === "qtv") {
       return {
         primary: [
-          { id: "home", label: "Trang Chủ", icon: Compass },
-          { id: "admin-overview", label: "Tài Khoản", icon: Users },
+          { id: "home", label: "Tổng Quan", icon: LayoutDashboard },
+          {
+            id: "admin-overview",
+            label: "Tài Khoản",
+            icon: Users,
+            params: { tab: "accounts" },
+          },
           { id: "admin-roles", label: "Phân Quyền RBAC", icon: ShieldCheck },
           {
             id: "admin-config-audit",
             label: "Audit Log & Cấu Hình",
             icon: Sliders,
+            params: { tab: "config" },
+          },
+          {
+            id: "admin-overview",
+            label: "AI & RAG",
+            icon: Bot,
+            params: { tab: "ai_observability" },
           },
           {
             id: "admin-overview",
@@ -271,7 +302,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           { id: "lessons", label: "Khóa Ôn Luyện", icon: BookOpen },
           { id: "practice-setup", label: "Luyện Tập", icon: PenTool },
           { id: "exam-catalog", label: "Thi Thử", icon: Award },
-          { id: "vip-pricing", label: "Bảng Giá VIP", icon: Crown },
+          { id: "vip-pricing", label: "Bảng Giá PRE", icon: Crown },
           { id: "auth-login", label: "Đăng Nhập", icon: User },
           { id: "auth-register", label: "Đăng Ký", icon: Sparkles },
         ],
@@ -316,7 +347,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         },
         {
           id: "vip-pricing",
-          label: "Gói VIP & Thanh Toán",
+          label: "Gói PRE & Thanh Toán",
           icon: Crown,
           desc: "Bảng giá và thanh toán VietQR tự động",
         },
@@ -451,17 +482,93 @@ export const Navbar: React.FC<NavbarProps> = ({
         <nav className="hidden lg:flex items-center gap-1">
           {primaryNavItems.map((item) => {
             const Icon = item.icon;
-            const isActive =
-              activeScreenId === item.id ||
-              (item.id === "lessons" && activeScreenId === "lesson-detail") ||
-              (item.id === "practice-setup" &&
-                activeScreenId === "practice-room") ||
-              (item.id === "exam-catalog" &&
-                (activeScreenId === "exam-room" ||
-                  activeScreenId === "exam-result"));
+            const itemTab = item.params?.tab;
+            const currentTab = screenParams?.tab;
+            const isActive = itemTab
+              ? activeScreenId === item.id &&
+                (currentTab
+                  ? currentTab === itemTab
+                  : item.id === "admin-config-audit" && itemTab === "config")
+              : activeScreenId === item.id ||
+                (item.id === "lessons" && activeScreenId === "lesson-detail") ||
+                (item.id === "practice-setup" &&
+                  activeScreenId === "practice-room") ||
+                (item.id === "exam-catalog" &&
+                  (activeScreenId === "exam-room" ||
+                    activeScreenId === "exam-result"));
 
             const isStudentOrGuest =
               currentUser.role === "student" || currentUser.role === "guest";
+
+            // Menu thả cho QTV: Audit Log & Cấu Hình (Cấu Hình + Audit Log)
+            if (item.id === "admin-config-audit" && currentUser.role === "qtv") {
+              const isConfigAuditOpen = openDropdownId === "qtv-config-audit";
+              return (
+                <div
+                  key={item.id}
+                  className="relative"
+                  onMouseEnter={() => setOpenDropdownId("qtv-config-audit")}
+                  onMouseLeave={() => setOpenDropdownId(null)}
+                >
+                  <button
+                    type="button"
+                    data-active={activeScreenId === "admin-config-audit" ? "true" : "false"}
+                    onClick={() =>
+                      setOpenDropdownId(isConfigAuditOpen ? null : "qtv-config-audit")
+                    }
+                    className="astr-header-btn relative px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{item.label}</span>
+                    <ChevronDown
+                      className={`w-3 h-3 opacity-80 transition-transform ${isConfigAuditOpen ? "rotate-180" : ""}`}
+                    />
+                  </button>
+
+                  {isConfigAuditOpen && (
+                    <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
+                      <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
+                        <div className="px-3 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider text-cyan-400 border border-white/10 bg-white/[0.04] mb-1">
+                          Audit Log &amp; Cấu Hình
+                        </div>
+                        {qtvConfigAuditSubmenu.map((sub) => {
+                          const SubIcon = sub.icon;
+                          const isSubActive =
+                            activeScreenId === sub.screen &&
+                            (screenParams?.tab || "config") === sub.params.tab;
+                          return (
+                            <button
+                              key={sub.params.tab}
+                              type="button"
+                              data-active={isSubActive ? "true" : "false"}
+                              onClick={() => {
+                                navigateTo(sub.screen, sub.params);
+                                setOpenDropdownId(null);
+                              }}
+                              className={`astr-subject-dropdown-item w-full text-left px-3 py-2.5 rounded-xl border transition flex items-start gap-2.5 ${
+                                isSubActive
+                                  ? "border-indigo-400/50 bg-indigo-500/20"
+                                  : "border-transparent"
+                              }`}
+                            >
+                              <SubIcon className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                              <div className="min-w-0 flex flex-col">
+                                <span className="text-xs font-bold text-white">
+                                  {sub.label}
+                                </span>
+                                <span className="text-[11px] text-slate-400 truncate">
+                                  {sub.desc}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            }
 
             // Menu thả chọn môn học cho mục Khóa Ôn Luyện
             if (item.id === "lessons" && isStudentOrGuest) {
@@ -488,7 +595,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {openDropdownId === "lessons" && (
                     <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
                       <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
-                        <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
+                        <div className="px-3 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider text-cyan-400 border border-white/10 bg-white/[0.04] mb-1">
                           Chọn Môn Học THPT
                         </div>
                         {vietjackSubjects.map((sub) => (
@@ -541,8 +648,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {openDropdownId === "practice" && (
                     <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
                       <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
-                        <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
-                          Luyện Tập & Củng Cố
+                        <div className="px-3 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider text-cyan-400 border border-white/10 bg-white/[0.04] mb-1">
+                          Luyện Tập &amp; Củng Cố
                         </div>
                         {visiblePracticeItems.map((entry) => (
                           <button
@@ -597,7 +704,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {openDropdownId === "exam" && (
                     <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
                       <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
-                        <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
+                        <div className="px-3 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider text-cyan-400 border border-white/10 bg-white/[0.04] mb-1">
                           Phòng Thi Thử THPT
                         </div>
                         {visibleExamItems.map((entry) => (
@@ -659,8 +766,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {openDropdownId === "progress" && (
                     <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
                       <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
-                        <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400 border-b border-white/10">
-                          Tiến Độ & Ôn Tập Tổng Hợp
+                        <div className="px-3 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider text-cyan-400 border border-white/10 bg-white/[0.04] mb-1">
+                          Tiến Độ &amp; Ôn Tập Tổng Hợp
                         </div>
                         {visibleProgressItems.map((entry) => (
                           <button
@@ -911,7 +1018,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <div className="mt-1 flex items-center gap-1 text-[10px] text-cyan-300">
                     <span className="capitalize">{currentUser.role}</span>
                     <span>•</span>
-                    <span className="capitalize">{currentUser.vipTier}</span>
+                    <span>{currentUser.vipTier === "vip" ? "PRE" : "Free"}</span>
                   </div>
                 </div>
 
@@ -1001,7 +1108,50 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="lg:hidden px-4 pt-2 pb-4 space-y-1 bg-[#090d1f] border-b border-indigo-900/40 animate-fadeIn">
           {primaryNavItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activeScreenId === item.id;
+            const itemTab = item.params?.tab;
+            const isActive = itemTab
+              ? activeScreenId === item.id &&
+                (screenParams?.tab
+                  ? screenParams.tab === itemTab
+                  : item.id === "admin-config-audit" && itemTab === "config")
+              : activeScreenId === item.id;
+
+            if (item.id === "admin-config-audit" && currentUser.role === "qtv") {
+              return (
+                <div key={item.id} className="space-y-1">
+                  <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400">
+                    {item.label}
+                  </div>
+                  <div className="pl-3 space-y-1">
+                    {qtvConfigAuditSubmenu.map((sub) => {
+                      const SubIcon = sub.icon;
+                      const isSubActive =
+                        activeScreenId === sub.screen &&
+                        (screenParams?.tab || "config") === sub.params.tab;
+                      return (
+                        <button
+                          key={sub.params.tab}
+                          data-active={isSubActive ? "true" : "false"}
+                          onClick={() => {
+                            navigateTo(sub.screen, sub.params);
+                            setShowMobileMenu(false);
+                          }}
+                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium ${
+                            isSubActive
+                              ? "bg-indigo-600/30 text-cyan-300 font-bold"
+                              : "text-slate-300 hover:bg-white/5"
+                          }`}
+                        >
+                          <SubIcon className="w-4 h-4 text-cyan-400" />
+                          <span>{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            }
+
             return (
               <button
                 key={item.id + (item.params?.tab || "")}
