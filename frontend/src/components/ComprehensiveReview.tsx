@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Layers,
   Calendar,
@@ -33,6 +33,9 @@ export const ComprehensiveReview: React.FC = () => {
   const [serverQuestions, setServerQuestions] = useState<ApiQuestion[]>([]);
   const [serverExams, setServerExams] = useState<ApiExam[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const subjectCacheRef = useRef<
+    Record<string, { topics: ApiTopic[]; questions: ApiQuestion[]; exams: ApiExam[] }>
+  >({});
 
   useEffect(() => {
     if (!targetSubjects.some((subject) => subject.id === selectedSubjectId)) {
@@ -40,34 +43,52 @@ export const ComprehensiveReview: React.FC = () => {
     }
   }, [targetSubjects, selectedSubjectId, subjects]);
 
+  // Chỉ tải 3 request cho môn đang chọn `selectedSubjectId` kèm cache theo `(grade, subjectId)`
+  // Thay thế fan-out 9–12 request song song cho toàn bộ tổ hợp môn lúc mount.
   useEffect(() => {
     let active = true;
-    const dbIds = targetSubjects.map((subject) => dbSubjectId(subject.id));
+    const targetDbId = dbSubjectId(selectedSubjectId);
+    if (!targetDbId) return () => { active = false; };
+
+    const cacheKey = `${currentUser.grade}:${targetDbId}`;
+    const cached = subjectCacheRef.current[cacheKey];
+    if (cached) {
+      setServerTopics(cached.topics);
+      setServerQuestions(cached.questions);
+      setServerExams(cached.exams);
+      setIsLoading(false);
+      return () => { active = false; };
+    }
+
     setIsLoading(true);
-    Promise.all(
-      dbIds.map(async (subjectId) => {
-        const [catalog, questionRes, examRes] = await Promise.all([
-          learningApi.getCatalog({ grade: currentUser.grade, subjectId }),
-          learningApi.listQuestions({ subjectId, limit: 8, includeAnswers: false }),
-          learningApi.listExams({ subjectId, page: 1, pageSize: 8 }),
-        ]);
-        return { topics: catalog.topics, questions: questionRes.items, exams: examRes.items };
+    Promise.all([
+      learningApi.getCatalog({ grade: currentUser.grade, subjectId: targetDbId }),
+      learningApi.listQuestions({ subjectId: targetDbId, limit: 8, includeAnswers: false }),
+      learningApi.listExams({ subjectId: targetDbId, page: 1, pageSize: 8 }),
+    ])
+      .then(([catalog, questionRes, examRes]) => {
+        if (!active) return;
+        const entry = {
+          topics: catalog.topics,
+          questions: questionRes.items,
+          exams: examRes.items,
+        };
+        subjectCacheRef.current[cacheKey] = entry;
+        setServerTopics(entry.topics);
+        setServerQuestions(entry.questions);
+        setServerExams(entry.exams);
       })
-    ).then((results) => {
-      if (!active) return;
-      setServerTopics(results.flatMap((result) => result.topics));
-      setServerQuestions(results.flatMap((result) => result.questions));
-      setServerExams(results.flatMap((result) => result.exams));
-    }).catch(() => {
-      if (!active) return;
-      setServerTopics([]);
-      setServerQuestions([]);
-      setServerExams([]);
-    }).finally(() => {
-      if (active) setIsLoading(false);
-    });
+      .catch(() => {
+        if (!active) return;
+        setServerTopics([]);
+        setServerQuestions([]);
+        setServerExams([]);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
     return () => { active = false; };
-  }, [targetSubjects, currentUser.grade]);
+  }, [selectedSubjectId, currentUser.grade]);
 
   const targetSubjectIds = targetSubjects.map((subject) => subject.id);
   const milestones = buildPersonalMilestones(

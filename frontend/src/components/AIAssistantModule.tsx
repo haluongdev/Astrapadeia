@@ -32,6 +32,7 @@ import { ApiError, formatApiError } from '../services/http/apiClient';
 import { RichLessonContent } from './common/RichLessonContent';
 import { InfoTooltip } from './common/InfoTooltip';
 import { AIChatMessage, AIChatTaskSession, Question } from '../types';
+import { SOCRATIC_HINT_LADDER, type SocraticHintLevel } from '../utils/studentPhase4Helpers';
 
 interface AIAssistantModuleProps {
   onOpenVIPModal: () => void;
@@ -583,9 +584,9 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     streamAbortRef.current?.abort();
   };
 
-  // Gửi tin nhắn (văn bản / hình ảnh / âm thanh) qua True SSE Streaming (`POST /api/ai/chat/stream`),
+  // Gửi tin nhắn (văn bản / hình ảnh / âm thanh / gợi ý Socratic 3 bước) qua True SSE Streaming (`POST /api/ai/chat/stream`),
   // tự động fallback sang `POST /api/ai/chat` nếu lỗi kết nối/5xx trước khi server lưu tin.
-  const handleSend = async (overrideText?: string) => {
+  const handleSend = async (overrideText?: string, hintLevel?: SocraticHintLevel) => {
     const text = (overrideText ?? inputPrompt).trim();
     const hasMedia = Boolean(attachedImage || attachedAudio);
     if ((!text && !hasMedia) || isGenerating) return;
@@ -610,7 +611,8 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
       timestamp: now,
       attachmentType: attachedImage ? 'image' : attachedAudio ? 'audio' : null,
       attachmentPreviewUrl: attachedImage?.base64 || attachedAudio?.previewUrl || null,
-      attachmentName: attachedImage?.name || (attachedAudio ? `Ghi âm (${attachedAudio.durationSec}s)` : null)
+      attachmentName: attachedImage?.name || (attachedAudio ? `Ghi âm (${attachedAudio.durationSec}s)` : null),
+      hintLevel,
     };
     const streamMsgId = `ai-stream-${Date.now()}`;
     const placeholderMsg: AIChatMessage = {
@@ -621,6 +623,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
       isStreaming: true,
       sources: [],
       citations: [],
+      hintLevel,
     };
 
     const currentImg = attachedImage;
@@ -661,6 +664,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
       sessionId: existingServerSessionId,
       questionId: injectedQuestion?.id,
       subjectId: injectedQuestion?.subjectId,
+      hintLevel,
       imageBase64: currentImg?.base64,
       imageMime: currentImg?.mime,
       audioBase64: currentAud?.base64,
@@ -729,6 +733,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
         recommendations: res.recommendations ?? null,
         mediaExtraction: res.mediaExtraction ?? null,
         personalizationSummary: res.personalizationSummary ?? null,
+        hintLevel: hintLevel ?? undefined,
       };
 
       setThinkingProgress(100);
@@ -754,7 +759,9 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
             : s
         )
       );
-      if (onClearInjectedQuestion) onClearInjectedQuestion();
+      if (onClearInjectedQuestion && (!hintLevel || hintLevel === 3)) {
+        onClearInjectedQuestion();
+      }
     };
 
     const scheduleDeltaFlush = () => {
@@ -1077,18 +1084,57 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                 </div>
               )}
               {injectedQuestion && (
-                <div className="p-2.5 rounded-lg bg-indigo-950/50 border border-cyan-400/30 flex items-center justify-between text-xs gap-2">
-                  <div className="min-w-0">
-                    <span className="font-bold text-cyan-300">Đang ghim câu hỏi: </span>
-                    <span className="text-slate-200 truncate">{injectedQuestion.content}</span>
+                <div className="p-3 rounded-xl bg-indigo-950/55 border border-cyan-400/35 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-bold text-cyan-300">Đang ghim câu hỏi: </span>
+                      <span className="text-slate-200 line-clamp-2">{injectedQuestion.content}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onClearInjectedQuestion}
+                      className="px-2 py-1 rounded-md bg-white/10 text-slate-200 hover:text-white shrink-0 cursor-pointer"
+                    >
+                      Bỏ ghim
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onClearInjectedQuestion}
-                    className="px-2 py-1 rounded-md bg-white/10 text-slate-200 hover:text-white shrink-0"
-                  >
-                    Bỏ ghim
-                  </button>
+
+                  {/* Thang gợi ý sư phạm Socratic 3 bước (Phase 4) */}
+                  <div className="pt-2 border-t border-white/10 space-y-1.5">
+                    <div className="text-[11px] font-semibold text-cyan-200 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      <span>Thang gợi ý từng bước (Socratic Hint Ladder):</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {SOCRATIC_HINT_LADDER.map(step => (
+                        <button
+                          key={step.level}
+                          type="button"
+                          disabled={isGenerating}
+                          onClick={() =>
+                            void handleSend(
+                              step.buildPrompt(injectedQuestion.content, injectedQuestion.topic),
+                              step.level
+                            )
+                          }
+                          title={step.description}
+                          className={`text-left px-2.5 py-2 rounded-lg border transition disabled:opacity-45 cursor-pointer ${
+                            step.level === 1
+                              ? 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/35 text-cyan-100'
+                              : step.level === 2
+                              ? 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-400/35 text-indigo-100'
+                              : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/35 text-emerald-100'
+                          }`}
+                        >
+                          <div className="font-bold text-[11px] flex items-center justify-between gap-1">
+                            <span>{step.shortLabel}</span>
+                            <span className="font-mono text-[10px] opacity-80">L{step.level}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-300 mt-0.5 line-clamp-1">{step.badge}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -1158,6 +1204,22 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                       <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-violet-500/15 border border-violet-400/35 text-violet-200 text-[11px] font-semibold">
                         <ShieldAlert className="w-3.5 h-3.5 text-violet-300 shrink-0" />
                         <span>Chế độ Phòng thi · Gợi ý Socratic (khóa nguồn ngoài)</span>
+                      </div>
+                    )}
+
+                    {/* Badge Thang gợi ý Socratic 3 bước */}
+                    {!isUser && msg.hintLevel && (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 text-[11px] font-semibold">
+                        <Sparkles className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                        <span>
+                          {msg.hintLevel === 1
+                            ? 'Socratic Bước 1 · Nhắc công thức & định lý'
+                            : msg.hintLevel === 2
+                            ? 'Socratic Bước 2 · Gợi ý bước giải đầu tiên'
+                            : msg.isExamMode
+                            ? 'Socratic Bước 2 · Đang trong ca thi (khóa đáp án cuối)'
+                            : 'Socratic Bước 3 · Giải thích lỗi sai chi tiết'}
+                        </span>
                       </div>
                     )}
 

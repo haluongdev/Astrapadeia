@@ -7,6 +7,8 @@ export interface AccessGuardProps {
   activeScreenId: ScreenId;
   screenMeta: ScreenMetadata | undefined;
   accessResult: ScreenAccessResult;
+  screenParams?: Record<string, any>;
+  onSaveAuthRedirect?: (target: { screenId: ScreenId; params?: Record<string, any> }) => void;
   navigateTo: (screenId: ScreenId, params?: Record<string, any>) => void;
   onOpenVIPModal: () => void;
   onOpenGuestTrial: () => void;
@@ -22,11 +24,17 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
   activeScreenId,
   screenMeta,
   accessResult,
+  screenParams,
+  onSaveAuthRedirect,
   navigateTo,
   onOpenVIPModal,
   onOpenGuestTrial,
   onOpenNavigator,
 }) => {
+  const handleGuestAuthNav = (targetAuthScreen: 'auth-login' | 'auth-register') => {
+    onSaveAuthRedirect?.({ screenId: activeScreenId, params: screenParams });
+    navigateTo(targetAuthScreen);
+  };
   return (
     <div className="p-8 sm:p-12 rounded-xl cosmic-card border text-center space-y-4 max-w-2xl mx-auto my-12 animate-fadeIn shadow-2xl">
       {/* Case A: Guest needs to Login or Register */}
@@ -43,14 +51,14 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
           </p>
           <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
             <button
-              onClick={() => navigateTo('auth-login')}
+              onClick={() => handleGuestAuthNav('auth-login')}
               className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs flex items-center gap-1.5 transition interactive-bounce shadow-lg shadow-indigo-500/25"
             >
               <LogIn className="w-4 h-4" />
               <span>Đăng Nhập Tài Khoản</span>
             </button>
             <button
-              onClick={() => navigateTo('auth-register')}
+              onClick={() => handleGuestAuthNav('auth-register')}
               className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center gap-1.5 transition interactive-bounce"
             >
               <UserPlus className="w-4 h-4 text-cyan-300" />
@@ -61,7 +69,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
               className="px-4 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-bold text-xs flex items-center gap-1.5 transition interactive-bounce"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Làm Thử 10 Câu (Khách)</span>
+              <span>Làm Thử Miễn Phí (Khách)</span>
             </button>
             <button
               onClick={() => navigateTo('home')}
@@ -121,7 +129,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-lg mx-auto">
             Màn hình <span className="font-bold text-white">[{screenMeta?.title || activeScreenId}]</span> yêu cầu vai trò <span className="font-bold text-cyan-300">[{screenMeta?.allowedRoles.join(', ')}]</span> theo quy định phân quyền.
           </p>
-          <div className="p-3 bg-white/5 rounded-xl text-xs text-slate-400 max-w-md mx-auto">Please sign in with an authorized account to access this screen.</div>
+          <div className="p-3 bg-white/5 rounded-xl text-xs text-slate-400 max-w-md mx-auto">Vui lòng đăng nhập bằng tài khoản có vai trò được cấp quyền để truy cập màn hình này.</div>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
 
 

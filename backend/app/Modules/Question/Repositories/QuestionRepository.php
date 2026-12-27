@@ -159,4 +159,84 @@ final class QuestionRepository
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         return array_map([self::class, 'normalizeRow'], $rows);
     }
+
+    /**
+     * Chỉ truy vấn câu hỏi trắc nghiệm `public` đã xuất bản (thuộc môn/chủ đề `published` và ngân hàng `public` + `active`)
+     * cho modal làm thử của Khách tham quan.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function listPublicTrial(int $limit = 5, ?string $subjectId = null): array
+    {
+        $safeLimit = max(1, min(10, $limit));
+        $params = [];
+        $subjectClause = '';
+        if ($subjectId !== null && $subjectId !== '') {
+            $params[':subj_id'] = $subjectId;
+            $subjectClause = 'AND c.ma_mon = :subj_id';
+        }
+
+        $stmt = $this->pdo->prepare(
+            "SELECT
+               q.ma_cau_hoi, q.ma_ngan_hang, q.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
+               q.noi_dung, q.dinh_dang_cau, q.muc_do, q.du_lieu_cau_hoi, q.dap_an_dung,
+               q.loi_giai, q.sai_so_cho_phep, q.huong_dan_cham, q.the,
+               'public' AS muc_truy_cap, q.trang_thai, q.phien_ban
+             FROM cau_hoi q
+             JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
+             WHERE q.trang_thai = 'published'
+               AND q.da_duyet = true
+               AND q.dinh_dang_cau = 'nhieu_lua_chon'
+               AND q.muc_truy_cap = 'public'
+               AND c.trang_thai = 'published'
+               AND m.trang_thai = 'published'
+               AND (q.ma_ngan_hang IS NULL OR (b.trang_thai = 'active' AND b.muc_truy_cap = 'public'))
+               {$subjectClause}
+             ORDER BY q.ma_chu_de ASC, q.ma_cau_hoi ASC
+             LIMIT :lim"
+        );
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue(':lim', $safeLimit, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return array_map([self::class, 'normalizeRow'], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /**
+     * Chỉ lấy các câu hỏi thỏa đồng thời `public` + `published` theo danh sách ID để chấm làm thử an toàn.
+     *
+     * @param string[] $questionIds
+     * @return array<int, array<string, mixed>>
+     */
+    public function findPublicTrialByIds(array $questionIds): array
+    {
+        if (count($questionIds) === 0) {
+            return [];
+        }
+        $pgArr = DatabaseConnection::toPgTextArray(array_slice(array_values(array_unique($questionIds)), 0, 10));
+        $stmt = $this->pdo->prepare(
+            "SELECT
+               q.ma_cau_hoi, q.ma_chu_de, c.ten_chu_de, c.ma_mon,
+               q.noi_dung, q.dinh_dang_cau, q.du_lieu_cau_hoi, q.dap_an_dung, q.loi_giai,
+               'public' AS muc_truy_cap, q.trang_thai, q.phien_ban
+             FROM cau_hoi q
+             JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
+             WHERE q.ma_cau_hoi = ANY(CAST(:ids AS text[]))
+               AND q.trang_thai = 'published'
+               AND q.da_duyet = true
+               AND q.dinh_dang_cau = 'nhieu_lua_chon'
+               AND q.muc_truy_cap = 'public'
+               AND c.trang_thai = 'published'
+               AND m.trang_thai = 'published'
+               AND (q.ma_ngan_hang IS NULL OR (b.trang_thai = 'active' AND b.muc_truy_cap = 'public'))"
+        );
+        $stmt->execute([':ids' => $pgArr]);
+        return array_map([self::class, 'normalizeRow'], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
 }

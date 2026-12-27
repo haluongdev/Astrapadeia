@@ -598,7 +598,7 @@ final class ExamService
             if (!$item['isCorrect'] && !$item['isUnanswered'] && !$item['requiresManualGrading']) {
                 $practiceRepo->recordMistake($accountId, (string)$item['questionId'], $attemptId, $quota['mistakeBookLimit']);
             } elseif ($item['isCorrect']) {
-                $practiceRepo->markMistakeResolved($accountId, (string)$item['questionId']);
+                $practiceRepo->recordMistakeCorrectReview($accountId, (string)$item['questionId']);
             }
         }
 

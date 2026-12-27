@@ -42,6 +42,9 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     createPendingQRTransaction,
     simulateScanAndPay,
     navigateTo,
+    activeScreenId,
+    screenParams,
+    setAuthRedirectTarget,
   } = useApp();
   const isGuestOrNonStudent = !canInitiateStudentVipCheckout(currentUser);
 
@@ -303,6 +306,11 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                     <button
                       type="button"
                       onClick={() => {
+                        setAuthRedirectTarget({
+                          screenId: activeScreenId,
+                          params: screenParams,
+                          openVipAfterLogin: true,
+                        });
                         onClose();
                         navigateTo('auth-login');
                       }}
@@ -313,6 +321,11 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                     <button
                       type="button"
                       onClick={() => {
+                        setAuthRedirectTarget({
+                          screenId: activeScreenId,
+                          params: screenParams,
+                          openVipAfterLogin: true,
+                        });
                         onClose();
                         navigateTo('auth-register');
                       }}

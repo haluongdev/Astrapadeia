@@ -1,5 +1,6 @@
 import { authApi } from "../services/authApi";
 import { notificationsApi } from "../services/adminApi";
+import { normalizeNotificationScreenId } from "../utils/studentPhase4Helpers";
 import React, { useEffect, useState } from "react";
 import {
   Sparkles,
@@ -370,7 +371,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       desc: "Kiểm tra tiến độ và các nhiệm vụ trọng tâm hôm nay để duy trì chuỗi học tập!",
       time: "2 giờ trước",
       unread: true,
-      actionScreen: "progress" as ScreenId,
+      actionScreen: "review-progress" as ScreenId,
     },
     {
       id: "notif-3",
@@ -402,9 +403,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ? new Date(n.createdAt).toLocaleDateString("vi-VN")
                 : "Mới",
               unread: Boolean(n.unread),
-              actionScreen: (getScreenMetadata(n.actionScreen as ScreenId)
-                ? n.actionScreen
-                : "home") as ScreenId,
+              actionScreen: (() => {
+                const normalized = normalizeNotificationScreenId(n.actionScreen);
+                return getScreenMetadata(normalized) ? normalized : ("home" as ScreenId);
+              })(),
             })),
           );
         } else {

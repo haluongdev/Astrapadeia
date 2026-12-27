@@ -9,15 +9,16 @@ import {
   Sparkles,
   Mail,
 } from 'lucide-react';
-import { ScreenId } from '../../types';
+import { ScreenId, UserProfile } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { canShowDevOtpPreview } from '../../context/session/useServerSession';
 
 interface AuthOtpScreenProps {
   onNavigate: (screenId: ScreenId) => void;
+  onAuthSuccess?: (user: UserProfile | undefined, fallbackScreen: ScreenId) => void;
 }
 
-export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
+export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate, onAuthSuccess }) => {
   const { pendingRegistration, verifyRegistrationOtp, resendRegistrationOtp } = useApp();
   const [manualEmail, setManualEmail] = useState(pendingRegistration?.email || '');
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
@@ -122,7 +123,15 @@ export const AuthOtpScreen: React.FC<AuthOtpScreenProps> = ({ onNavigate }) => {
       }
       setIsSuccess(true);
       setSuccessNeedsLogin(Boolean(res.needsLogin));
-      setTimeout(() => onNavigate(res.needsLogin ? 'auth-login' : 'onboarding'), 500);
+      setTimeout(() => {
+        if (res.needsLogin) {
+          onNavigate('auth-login');
+        } else if (onAuthSuccess) {
+          onAuthSuccess(res.user, 'onboarding');
+        } else {
+          onNavigate('onboarding');
+        }
+      }, 500);
     } finally {
       setIsVerifying(false);
     }

@@ -7,15 +7,16 @@ import {
   Eye,
   EyeOff
 } from 'lucide-react';
-import { ScreenId } from '../../types';
+import { ScreenId, UserProfile } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { GoogleLogoSvg } from '../common/GoogleAuthModal';
 
 interface AuthLoginScreenProps {
   onNavigate: (screenId: ScreenId) => void;
+  onAuthSuccess?: (user: UserProfile | undefined, fallbackScreen: ScreenId) => void;
 }
 
-export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) => {
+export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate, onAuthSuccess }) => {
   const { loginWithCredentials } = useApp();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -39,7 +40,12 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate }) 
         return;
       }
       setPassword('');
-      onNavigate(res.targetScreen || 'home');
+      const fallbackScreen = res.targetScreen || 'home';
+      if (onAuthSuccess) {
+        onAuthSuccess(res.user, fallbackScreen);
+      } else {
+        onNavigate(fallbackScreen);
+      }
     } finally {
       setIsLoading(false);
     }

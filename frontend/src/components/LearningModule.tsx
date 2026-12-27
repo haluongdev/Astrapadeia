@@ -54,6 +54,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
     activeScreenId,
     navigateTo,
     screenParams,
+    setAuthRedirectTarget,
     activeLessonId,
     setActiveLessonId
   } = useApp();
@@ -161,10 +162,10 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
   // Handle note loading when selecting lesson
   const handleSelectLesson = (lesson: Lesson) => {
     if (currentUser.id === 'guest' && lesson.accessTier !== 'public') {
-      navigateTo('auth-login');
-      return;
-    }
-    if (lesson.accessTier === 'free' && currentUser.id === 'guest') {
+      setAuthRedirectTarget({
+        screenId: 'lesson-detail',
+        params: { lessonId: lesson.id },
+      });
       navigateTo('auth-login');
       return;
     }
@@ -226,6 +227,8 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
               ? 'Bài giảng chuyên sâu này chỉ dành cho tài khoản VIP.'
               : 'Vui lòng đăng nhập tài khoản học sinh để mở bài giảng này.',
           }}
+          screenParams={{ lessonId: activeLesson.id }}
+          onSaveAuthRedirect={setAuthRedirectTarget}
           navigateTo={navigateTo}
           onOpenVIPModal={onOpenVIPModal}
           onOpenGuestTrial={() => {

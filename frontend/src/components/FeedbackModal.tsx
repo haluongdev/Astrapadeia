@@ -14,7 +14,15 @@ interface FeedbackModalProps {
 }
 
 export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, context }) => {
-  const { submitFeedback, feedbackModalContext, currentUser, navigateTo } = useApp();
+  const {
+    submitFeedback,
+    feedbackModalContext,
+    currentUser,
+    navigateTo,
+    activeScreenId,
+    screenParams,
+    setAuthRedirectTarget,
+  } = useApp();
   const effectiveContext = context ?? feedbackModalContext;
   const isGuest = currentUser.id === 'guest' || currentUser.role === 'guest';
 
@@ -115,6 +123,10 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, c
               <button
                 type="button"
                 onClick={() => {
+                  setAuthRedirectTarget({
+                    screenId: activeScreenId,
+                    params: screenParams,
+                  });
                   onClose();
                   navigateTo('auth-login');
                 }}

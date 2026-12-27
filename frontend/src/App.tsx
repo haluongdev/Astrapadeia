@@ -36,7 +36,7 @@ import { UserProfileModal } from './components/UserProfileModal';
 import { GuestTrialModal } from './components/GuestTrialModal';
 import { FeedbackModal } from './components/FeedbackModal';
 
-import { Question } from './types';
+import { Question, ScreenId, UserProfile } from './types';
 import { Sparkles, Crown, MessageSquare, BarChart3, Layers } from 'lucide-react';
 import { getScreenMetadata, canAccessScreen } from './routes/screenRegistry';
 
@@ -51,6 +51,8 @@ const MainAppContent: React.FC = () => {
     isSearchPaletteOpen,
     setSearchPaletteOpen,
     screenParams,
+    setAuthRedirectTarget,
+    consumeAuthRedirectTarget,
     feedbackModalOpen,
     feedbackModalContext,
     openFeedbackModal,
@@ -74,6 +76,27 @@ const MainAppContent: React.FC = () => {
     navigateTo('practice-setup', { subjectId: subjectId || 'toan' });
   };
 
+  const handlePostAuthSuccess = (
+    authenticatedUser: UserProfile | undefined,
+    fallbackScreen: ScreenId
+  ) => {
+    const savedTarget = consumeAuthRedirectTarget();
+    if (authenticatedUser && authenticatedUser.role === 'student' && savedTarget) {
+      const check = canAccessScreen(authenticatedUser, savedTarget.screenId);
+      if (check.allowed || check.reason === 'vip_required') {
+        navigateTo(savedTarget.screenId, savedTarget.params);
+        if (savedTarget.openVipAfterLogin) {
+          setShowVIPModal(true);
+        }
+        return;
+      }
+    }
+    navigateTo(fallbackScreen);
+    if (authenticatedUser?.role === 'student' && savedTarget?.openVipAfterLogin) {
+      setShowVIPModal(true);
+    }
+  };
+
   const screenMeta = getScreenMetadata(activeScreenId);
   const accessResult = canAccessScreen(currentUser, activeScreenId);
   const isRoleAuthorized = accessResult.allowed;
@@ -84,6 +107,8 @@ const MainAppContent: React.FC = () => {
       activeScreenId={activeScreenId}
       screenMeta={screenMeta}
       accessResult={accessResult}
+      screenParams={screenParams}
+      onSaveAuthRedirect={setAuthRedirectTarget}
       navigateTo={navigateTo}
       onOpenVIPModal={() => setShowVIPModal(true)}
       onOpenGuestTrial={() => setShowTrialModal(true)}
@@ -108,7 +133,10 @@ const MainAppContent: React.FC = () => {
 
         {/* 02 · Đăng nhập */}
         {activeScreenId === 'auth-login' && (
-          <AuthLoginScreen onNavigate={navigateTo} />
+          <AuthLoginScreen
+            onNavigate={navigateTo}
+            onAuthSuccess={handlePostAuthSuccess}
+          />
         )}
 
         {/* 03 · Đăng ký */}
@@ -118,7 +146,10 @@ const MainAppContent: React.FC = () => {
 
         {/* 04 · Kích hoạt OTP */}
         {activeScreenId === 'auth-otp' && (
-          <AuthOtpScreen onNavigate={navigateTo} />
+          <AuthOtpScreen
+            onNavigate={navigateTo}
+            onAuthSuccess={handlePostAuthSuccess}
+          />
         )}
 
         {/* 05 · Khôi phục & đặt lại mật khẩu */}

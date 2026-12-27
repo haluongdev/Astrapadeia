@@ -326,6 +326,9 @@ Route::prefix('lessons')->group(static function (): void {
 
 // 11. Question Bank & Public Illustration Media (`/api/questions`, `/api/media/questions/*`, `/api/media/cms-images/*`)
 Route::get('/questions', [QuestionApiController::class, 'list']);
+Route::get('/questions/public-trial', [QuestionApiController::class, 'publicTrial']);
+Route::post('/questions/public-trial/grade', [QuestionApiController::class, 'gradePublicTrial'])
+    ->middleware('throttle:20,1');
 Route::get('/media/questions/{filename}', [\App\Http\Controllers\Api\QtndDomainApiController::class, 'serveQuestionImage'])
     ->where('filename', '.+');
 Route::get('/media/cms-images/{assetId}', [CmsAssetApiController::class, 'publicImage'])

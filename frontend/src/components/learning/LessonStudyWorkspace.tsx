@@ -129,7 +129,7 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
   const [bottomTab, setBottomTab] = useState<
     "exercise" | "resources" | "comments"
   >("exercise");
-  const { cmsRevision, openFeedbackModal, navigateTo } = useApp();
+  const { cmsRevision, openFeedbackModal, navigateTo, setAuthRedirectTarget } = useApp();
   const [seekRequest, setSeekRequest] = useState<VideoSeekRequest | null>(null);
   const videoContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -456,11 +456,11 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
 
   return (
     <div className="relative flex flex-col gap-3 pb-10">
-      {/* Lớp hào quang Ambient Light tỏa màu mềm mại phía sau toàn bộ không gian xem video (tương thích cả Ban ngày & Ban đêm) */}
+      {/* Lớp hào quang Ambient Light chỉ chạy trên Desktop (lg+) để tối ưu GPU & pin cho Mobile */}
       {ambientEnabled && (
         <div
           aria-hidden="true"
-          className="astr-ambient-backdrop pointer-events-none fixed inset-0 z-0 overflow-hidden"
+          className="hidden lg:block astr-ambient-backdrop pointer-events-none fixed inset-0 z-0 overflow-hidden"
           style={{
             transition: `opacity ${ambientFadeSec}s ease, filter ${ambientFadeSec}s ease, transform ${ambientFadeSec}s ease`,
           }}
@@ -601,12 +601,12 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
 
       {/* HÀNG TRÊN (chiếm trọn chiều dọc màn hình trừ Header): Trái 60% Video lớn | Phải 40% Khung cuộn gọn (Trọng tâm / Ghi chú / Mục lục) */}
       <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-3.5 items-stretch lg:h-[calc(100dvh-7.75rem)] lg:min-h-[540px]">
-        {/* CỘT TRÁI (60% chiều ngang, kéo đầy chiều dọc tới cuối màn hình): Video bài giảng */}
-        <div className="relative rounded-2xl cosmic-card border border-white/15 shadow-2xl flex flex-col h-full min-h-[340px]">
+        {/* CỘT TRÁI (60% chiều ngang trên Desktop; sticky 16:9 gọn dưới Navbar h-16 trên Mobile): Video bài giảng */}
+        <div className="sticky top-16 z-20 lg:static lg:z-auto relative rounded-2xl cosmic-card border border-white/15 shadow-2xl flex flex-col lg:h-full lg:min-h-[340px]">
           {ambientEnabled && (
             <div
               aria-hidden="true"
-              className="astr-video-halo pointer-events-none absolute -inset-3 -z-10 rounded-2xl"
+              className="hidden lg:block astr-video-halo pointer-events-none absolute -inset-3 -z-10 rounded-2xl"
               style={{
                 backgroundImage: ambientThumbUrl
                   ? `url(${ambientThumbUrl})`
@@ -618,7 +618,7 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
               }}
             />
           )}
-          <div ref={videoContainerRef} className="flex-1 min-h-0 rounded-t-2xl overflow-hidden bg-black">
+          <div ref={videoContainerRef} className="aspect-video lg:aspect-auto lg:flex-1 lg:min-h-0 rounded-t-2xl overflow-hidden bg-black">
             <LessonVideoFrame
               embedVideoUrl={embedVideoUrl}
               fallbackCmsVideo={fallbackCmsVideo}
@@ -666,7 +666,7 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => setAmbientEnabled((v) => !v)}
-                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition flex items-center gap-1 ${
+                className={`hidden lg:flex px-2 py-1 rounded-lg text-[11px] font-semibold border transition items-center gap-1 ${
                   ambientEnabled
                     ? "bg-cyan-500/20 border-cyan-400/50 text-cyan-300"
                     : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
@@ -674,12 +674,12 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
                 title="Bật/tắt hiệu ứng ánh sáng Ambient quanh video"
               >
                 <Sparkles className="w-3 h-3" />
-                <span className="hidden sm:inline">Ambient</span>
+                <span>Ambient</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowAmbientSettings((v) => !v)}
-                className={`p-1.5 rounded-lg border transition ${
+                className={`hidden lg:inline-flex p-1.5 rounded-lg border transition ${
                   showAmbientSettings
                     ? "bg-indigo-600 border-cyan-400 text-white"
                     : "bg-white/5 border-white/10 text-slate-300 hover:text-white"
@@ -1272,7 +1272,13 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={() => navigateTo("auth-login")}
+                        onClick={() => {
+                          setAuthRedirectTarget({
+                            screenId: "lesson-detail",
+                            params: { lessonId: lesson.id },
+                          });
+                          navigateTo("auth-login");
+                        }}
                         className="px-3.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold transition cursor-pointer"
                       >
                         Đăng nhập để chấm bài

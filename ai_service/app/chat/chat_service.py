@@ -1108,6 +1108,38 @@ def _handle_media_chat_stream(
     )
 
 
+def build_socratic_hint_instruction(hint_level: Optional[int], is_exam_mode: bool = False) -> str:
+    """
+    Xây chỉ thị sư phạm Socratic Hint Ladder 3 bậc cho học sinh THPT:
+    - Bậc 1: Chỉ nhắc công thức, định lý, khái niệm cốt lõi (KHÔNG giải, KHÔNG lộ đáp án).
+    - Bậc 2: Gợi ý phân tích dữ kiện và bước biến đổi đầu tiên (KHÔNG tính kết quả cuối).
+    - Bậc 3: Giải thích lỗi sai chi tiết & lời giải từng bước (tự động bị khóa về tối đa Bậc 2 nếu is_exam_mode=True).
+    """
+    if hint_level not in (1, 2, 3):
+        return ""
+    effective_level = 2 if (is_exam_mode and hint_level == 3) else hint_level
+    if effective_level == 1:
+        return (
+            "\nTHANG GỢI Ý SOCRATIC — BƯỚC 1 (NHẮC CÔNG THỨC & ĐỊNH LÝ):\n"
+            "- CHỈ nêu các định nghĩa, công thức, định lý hoặc dấu hiệu nhận biết SGK liên quan trực tiếp đến bài toán.\n"
+            "- TUYỆT ĐỐI KHÔNG giải tiếp các bước biến đổi và KHÔNG tiết lộ đáp số hay phương án đúng (A/B/C/D).\n"
+            "- Kết thúc bằng 1 câu hỏi gợi mở ngắn để học sinh tự áp dụng công thức.\n"
+        )
+    if effective_level == 2:
+        return (
+            "\nTHANG GỢI Ý SOCRATIC — BƯỚC 2 (GỢI Ý BƯỚC GIẢI ĐẦU TIÊN):\n"
+            "- Hướng dẫn cách phân tích dữ kiện, chọn ẩn/công thức và trình bày BƯỚC BIẾN ĐỔI ĐẦU TIÊN.\n"
+            "- Dừng lại trước bước tính ra kết quả cuối cùng; TUYỆT ĐỐI KHÔNG tiết lộ đáp án đúng.\n"
+            "- Mời học sinh tự tính tiếp và đối chiếu.\n"
+        )
+    return (
+        "\nTHANG GỢI Ý SOCRATIC — BƯỚC 3 (GIẢI THÍCH LỖI SAI CHI TIẾT):\n"
+        "- Chỉ rõ bẫy/lỗi sai phổ biến học sinh hay gặp ở dạng câu này.\n"
+        "- Trình bày lời giải từng bước hoàn chỉnh, rõ ràng bằng LaTeX ($...$) bám sát SGK GDPT 2018.\n"
+        "- Chốt 1 mẹo kiểm tra nhanh kết quả khi đi thi.\n"
+    )
+
+
 def handle_chat(
     question: str,
     history: List[Dict],
@@ -1121,6 +1153,7 @@ def handle_chat(
     audio_mime: Optional[str] = None,
     allow_external: bool = True,
     student_profile: Optional[Dict[str, Any]] = None,
+    hint_level: Optional[int] = None,
 ) -> Dict:
     t_total = time.perf_counter()
     has_media = bool(image_base64 or audio_base64)
@@ -1179,6 +1212,9 @@ def handle_chat(
         q = rewrite_if_needed(question, recent_history)
         rewrite_ms = int(round((time.perf_counter() - t_rw0) * 1000))
         extra = f"\nNgữ cảnh bài đang học: {context_hint}\n" if context_hint else ""
+        socratic_instr = build_socratic_hint_instruction(hint_level, is_exam_mode=is_exam_mode)
+        if socratic_instr:
+            extra = f"{extra}{socratic_instr}"
         try:
             res = answer_question_detailed(
                 q,
@@ -1245,6 +1281,7 @@ def handle_chat_stream(
     audio_mime: Optional[str] = None,
     allow_external: bool = True,
     student_profile: Optional[Dict[str, Any]] = None,
+    hint_level: Optional[int] = None,
 ) -> Iterator[Tuple[str, Dict[str, Any]]]:
     """
     Luồng SSE cho `/chat/stream`.
@@ -1332,6 +1369,9 @@ def handle_chat_stream(
         q = rewrite_if_needed(question, recent_history)
     rewrite_ms = int(round((time.perf_counter() - t_rw0) * 1000))
     extra = f"\nNgữ cảnh bài đang học: {context_hint}\n" if context_hint else ""
+    socratic_instr = build_socratic_hint_instruction(hint_level, is_exam_mode=is_exam_mode)
+    if socratic_instr:
+        extra = f"{extra}{socratic_instr}"
 
     try:
         stream_it = iter(

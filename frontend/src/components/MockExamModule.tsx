@@ -9,7 +9,9 @@ import {
   BarChart2,
   FileText,
   Lock,
+  ChevronLeft,
   ChevronRight,
+  LayoutGrid,
   Send,
   Flag,
   Sparkles,
@@ -207,6 +209,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 
   // 4. Submit & Result state
   const [showSubmitConfirmModal, setShowSubmitConfirmModal] = useState<boolean>(false);
+  const [showMobilePaletteSheet, setShowMobilePaletteSheet] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [examNotice, setExamNotice] = useState<string | null>(null);
   const [examError, setExamError] = useState<string | null>(null);
@@ -960,7 +963,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-16">
+    <div className={isExamRunning && activeScreenId !== 'exam-result' ? 'space-y-6 pb-28 lg:pb-8' : 'space-y-6 pb-16'}>
       {/* Top Banner Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl cosmic-card border border-indigo-500/25">
         <div>
@@ -2408,8 +2411,8 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
               )}
             </div>
 
-            {/* Right Sidebar: Question Palette & Completion Progress */}
-            <div className="space-y-4">
+            {/* Right Sidebar: Question Palette & Completion Progress (Desktop lg+) */}
+            <div className="hidden lg:block space-y-4">
               <div className="p-5 rounded-2xl cosmic-card border border-white/10 space-y-4">
                 <div className="flex items-center justify-between">
                   <h4 className="font-bold text-xs uppercase text-slate-200">Phiếu Trả Lời Điện Tử</h4>
@@ -2665,6 +2668,173 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
           </div>
         </div>
       )}
+
+      {/* =====================================================================
+          MOBILE EXAM THUMB BAR & BOTTOM-SHEET ANSWER PALETTE (< lg)
+         ===================================================================== */}
+      {isExamRunning &&
+        activeExam &&
+        examQuestions.length > 0 &&
+        activeScreenId !== 'exam-result' &&
+        activeScreenId !== 'exam-catalog' && (
+          <>
+            <div
+              data-testid="mobile-exam-thumb-bar"
+              className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-[#070b1d]/95 backdrop-blur-md border-t border-indigo-500/30 px-3 py-2.5 shadow-2xl"
+            >
+              <div className="max-w-lg mx-auto grid grid-cols-4 gap-2 items-center">
+                <button
+                  type="button"
+                  disabled={currentQuestionIndex === 0}
+                  onClick={() => setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))}
+                  className="py-2 px-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-35 text-slate-200 text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4 shrink-0" />
+                  <span>Trước</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMobilePaletteSheet(true)}
+                  data-testid="open-mobile-palette-btn"
+                  className="py-2 px-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                  <span className="font-mono">
+                    {answeredCount}/{examQuestions.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => currentQ && handleToggleFlag(currentQ.id)}
+                  className={`py-2 px-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
+                    currentQ && userAnswers[currentQ.id]?.isFlagged
+                      ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                      : 'bg-white/5 border-white/10 text-slate-300'
+                  }`}
+                >
+                  <Flag className="w-3.5 h-3.5 shrink-0" />
+                  <span>Xem lại</span>
+                </button>
+
+                {currentQuestionIndex < examQuestions.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurrentQuestionIndex((prev) => Math.min(examQuestions.length - 1, prev + 1))
+                    }
+                    className="py-2 px-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer"
+                  >
+                    <span>Sau</span>
+                    <ChevronRight className="w-4 h-4 shrink-0" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowSubmitConfirmModal(true)}
+                    disabled={isSubmitting}
+                    className="py-2 px-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5 shrink-0" />
+                    <span>Nộp bài</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {showMobilePaletteSheet && (
+              <div
+                className="fixed inset-0 z-50 lg:hidden bg-black/75 backdrop-blur-sm flex items-end"
+                onClick={() => setShowMobilePaletteSheet(false)}
+              >
+                <div
+                  data-testid="mobile-palette-bottom-sheet"
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-h-[78vh] overflow-y-auto rounded-t-3xl bg-[#090e24] border-t border-indigo-400/40 p-5 space-y-4 animate-fadeIn"
+                >
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <div>
+                      <h4 className="font-bold text-sm text-white">Phiếu Trả Lời Điện Tử</h4>
+                      <p className="text-[11px] text-slate-400">
+                        Chạm vào số câu để nhảy nhanh • Đã làm {answeredCount}/{examQuestions.length} câu
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowMobilePaletteSheet(false)}
+                      className="p-2 rounded-xl bg-white/5 text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-[11px] text-slate-300">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-3 h-3 rounded bg-emerald-500/40 border border-emerald-400 inline-block" />
+                      <span>Đã làm ({answeredCount})</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-3 h-3 rounded bg-[#0a0e22] border border-white/15 inline-block" />
+                      <span>Chưa làm ({unansweredCount})</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-3 h-3 rounded bg-amber-500/40 border border-amber-400 inline-block" />
+                      <span>Xem lại ({flaggedCount})</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-2">
+                    {examQuestions.map((q, idx) => {
+                      const ans = userAnswers[q.id];
+                      const hasAnswered = isQuestionAnswered(q, ans);
+                      const isFlagged = Boolean(ans?.isFlagged);
+                      const isCurrent = idx === currentQuestionIndex;
+
+                      return (
+                        <button
+                          key={`mobile-sheet-${q.id}`}
+                          type="button"
+                          onClick={() => {
+                            setCurrentQuestionIndex(idx);
+                            setShowMobilePaletteSheet(false);
+                          }}
+                          className={`relative h-10 rounded-xl font-bold text-xs transition flex items-center justify-center border cursor-pointer ${
+                            isCurrent
+                              ? 'border-cyan-400 text-cyan-200 bg-cyan-950/70 ring-2 ring-cyan-500/40'
+                              : isFlagged
+                              ? 'bg-amber-500/25 text-amber-200 border-amber-400/60'
+                              : hasAnswered
+                              ? 'bg-emerald-600/35 text-emerald-200 border-emerald-500/40'
+                              : 'bg-[#0a0e22] text-slate-400 border-white/10'
+                          }`}
+                        >
+                          <span>{idx + 1}</span>
+                          {isFlagged && (
+                            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobilePaletteSheet(false);
+                      setShowSubmitConfirmModal(true);
+                    }}
+                    disabled={isSubmitting}
+                    className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold text-xs shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>Nộp Bài Thi Ngay</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
 
       {/* =====================================================================
           MANUAL SUBMIT CONFIRMATION DIALOG (HỘP THOẠI XÁC NHẬN NỘP BÀI)

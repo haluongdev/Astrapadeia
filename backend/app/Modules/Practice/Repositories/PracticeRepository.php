@@ -588,7 +588,13 @@ final class PracticeRepository
                  JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
                  LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
                  WHERE {$whereSql}
-                 ORDER BY RANDOM()
+                 ORDER BY
+                   CASE
+                     WHEN COALESCE(s.streak_khac_phuc, 0) = 0 THEN 0
+                     WHEN s.lan_on_tiep_theo IS NULL OR s.lan_on_tiep_theo <= NOW() THEN 1
+                     ELSE 2
+                   END ASC,
+                   RANDOM()
                  LIMIT :lim"
             );
             foreach ($params as $k => $v) {
@@ -1082,12 +1088,17 @@ final class PracticeRepository
         }
 
         $upsertStmt = $this->pdo->prepare(
-            'INSERT INTO so_cau_sai (ma_tai_khoan, ma_cau_hoi, ma_bai_lam, so_lan_sai, da_khac_phuc, lan_sai_cuoi)
-             VALUES (:acc_id, :q_id, :attempt_id, 1, false, NOW())
+            'INSERT INTO so_cau_sai (
+               ma_tai_khoan, ma_cau_hoi, ma_bai_lam, so_lan_sai,
+               da_khac_phuc, streak_khac_phuc, lan_on_tiep_theo, lan_sai_cuoi
+             )
+             VALUES (:acc_id, :q_id, :attempt_id, 1, false, 0, NOW(), NOW())
              ON CONFLICT (ma_tai_khoan, ma_cau_hoi) DO UPDATE SET
                ma_bai_lam = EXCLUDED.ma_bai_lam,
                so_lan_sai = so_cau_sai.so_lan_sai + 1,
                da_khac_phuc = false,
+               streak_khac_phuc = 0,
+               lan_on_tiep_theo = NOW(),
                lan_sai_cuoi = NOW()'
         );
         $upsertStmt->execute([
@@ -1097,11 +1108,45 @@ final class PracticeRepository
         ]);
     }
 
+    /**
+     * Lặp lại ngắt quãng 2-Streak Graduation khi học sinh trả lời đúng 1 câu đang trong Sổ câu sai:
+     * - Lần đúng 1 (`streak 0 -> 1`): chuyển sang trạng thái Đang củng cố (`da_khac_phuc = false`, hẹn ôn lại sau 24 giờ).
+     * - Lần đúng 2 (`streak >= 1 -> 2`): tốt nghiệp Đã khắc phục (`da_khac_phuc = true`, `lan_on_tiep_theo = NULL`).
+     */
+    public function recordMistakeCorrectReview(string $accountId, string $questionId): int
+    {
+        $stmt = $this->pdo->prepare(
+            "UPDATE so_cau_sai
+             SET streak_khac_phuc = CASE
+                   WHEN streak_khac_phuc >= 1 THEN 2
+                   ELSE 1
+                 END,
+                 da_khac_phuc = CASE
+                   WHEN streak_khac_phuc >= 1 THEN true
+                   ELSE false
+                 END,
+                 lan_on_tiep_theo = CASE
+                   WHEN streak_khac_phuc >= 1 THEN NULL
+                   ELSE NOW() + INTERVAL '1 day'
+                 END
+             WHERE ma_tai_khoan = :acc_id
+               AND ma_cau_hoi = :q_id
+               AND da_khac_phuc = false"
+        );
+        $stmt->execute([
+            ':acc_id' => $accountId,
+            ':q_id' => $questionId,
+        ]);
+        return $stmt->rowCount();
+    }
+
     public function markMistakeResolved(string $accountId, string $questionId): int
     {
         $stmt = $this->pdo->prepare(
             'UPDATE so_cau_sai
-             SET da_khac_phuc = true
+             SET da_khac_phuc = true,
+                 streak_khac_phuc = GREATEST(streak_khac_phuc, 2),
+                 lan_on_tiep_theo = NULL
              WHERE ma_tai_khoan = :acc_id AND ma_cau_hoi = :q_id'
         );
         $stmt->execute([
@@ -1119,7 +1164,8 @@ final class PracticeRepository
         $stmt = $this->pdo->prepare(
             'SELECT
                s.id, s.ma_tai_khoan, s.ma_cau_hoi, s.ma_bai_lam,
-               s.so_lan_sai, s.da_khac_phuc, s.lan_sai_cuoi,
+               s.so_lan_sai, s.da_khac_phuc, s.streak_khac_phuc, s.lan_on_tiep_theo, s.lan_sai_cuoi,
+               (s.da_khac_phuc = false AND (s.lan_on_tiep_theo IS NULL OR s.lan_on_tiep_theo <= NOW())) AS is_due,
                q.noi_dung, q.ma_chu_de, c.ten_chu_de, c.ma_mon, m.ten_mon,
                q.dinh_dang_cau, q.muc_do, q.du_lieu_cau_hoi, q.dap_an_dung, q.loi_giai,
                ctl.dap_an_da_luu
@@ -1129,8 +1175,18 @@ final class PracticeRepository
              JOIN mon_hoc m ON m.ma_mon = c.ma_mon
              LEFT JOIN cau_tra_loi ctl ON ctl.ma_bai_lam = s.ma_bai_lam AND ctl.ma_cau_hoi = s.ma_cau_hoi
              WHERE s.ma_tai_khoan = :acc_id
-               AND (CAST(:inc AS boolean) OR s.da_khac_phuc = false)
-             ORDER BY s.lan_sai_cuoi DESC
+               AND (
+                 CAST(:inc AS boolean)
+                 OR (s.da_khac_phuc = false AND (s.lan_on_tiep_theo IS NULL OR s.lan_on_tiep_theo <= NOW()))
+               )
+             ORDER BY
+               CASE
+                 WHEN s.da_khac_phuc = false AND COALESCE(s.streak_khac_phuc, 0) = 0 THEN 0
+                 WHEN s.da_khac_phuc = false AND (s.lan_on_tiep_theo IS NULL OR s.lan_on_tiep_theo <= NOW()) THEN 1
+                 WHEN s.da_khac_phuc = false THEN 2
+                 ELSE 3
+               END ASC,
+               s.lan_sai_cuoi DESC
              LIMIT 100'
         );
         $stmt->bindValue(':acc_id', $accountId);
@@ -1142,6 +1198,15 @@ final class PracticeRepository
             $r['id'] = (int)$r['id'];
             $r['so_lan_sai'] = (int)$r['so_lan_sai'];
             $r['da_khac_phuc'] = (bool)$r['da_khac_phuc'];
+            $streak = (int)($r['streak_khac_phuc'] ?? ($r['da_khac_phuc'] ? 2 : 0));
+            $r['streak_khac_phuc'] = $streak;
+            $r['lan_on_tiep_theo'] = !empty($r['lan_on_tiep_theo'])
+                ? (DatabaseConnection::toIso8601((string)$r['lan_on_tiep_theo']) ?? (string)$r['lan_on_tiep_theo'])
+                : null;
+            $r['is_due'] = (bool)($r['is_due'] ?? false);
+            $r['srs_status'] = $r['da_khac_phuc'] || $streak >= 2
+                ? 'mastered'
+                : ($streak >= 1 ? 'consolidating' : 'urgent');
             $r['lan_sai_cuoi'] = DatabaseConnection::toIso8601((string)$r['lan_sai_cuoi']) ?? (string)$r['lan_sai_cuoi'];
             $r['du_lieu_cau_hoi'] = DatabaseConnection::decodeJson($r['du_lieu_cau_hoi'] ?? '{}', new \stdClass());
             $r['dap_an_dung'] = DatabaseConnection::decodeJson($r['dap_an_dung'] ?? '{}', new \stdClass());

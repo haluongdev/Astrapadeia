@@ -13,6 +13,10 @@ import {
   type FeedbackContext,
 } from '../utils/studentPhase3Helpers';
 import {
+  sanitizeAuthRedirectTarget,
+  type AuthRedirectTarget,
+} from '../utils/studentPhase4Helpers';
+import {
   clearActiveSession,
   findAccountByIdentifier,
   getStoredAccounts,
@@ -126,6 +130,9 @@ interface AppContextType {
   activeScreenId: ScreenId;
   navigateTo: (screenId: ScreenId, params?: Record<string, any>) => void;
   screenParams: Record<string, any>;
+  authRedirectTarget: AuthRedirectTarget | null;
+  setAuthRedirectTarget: (target: AuthRedirectTarget | null) => void;
+  consumeAuthRedirectTarget: () => AuthRedirectTarget | null;
   isSidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
   toggleSidebar: () => void;
@@ -511,6 +518,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return 'home';
   });
   const [screenParams, setScreenParams] = useState<Record<string, any>>({});
+  const [authRedirectTarget, setAuthRedirectTargetState] = useState<AuthRedirectTarget | null>(null);
+  const authRedirectTargetRef = useRef<AuthRedirectTarget | null>(null);
+
+  const setAuthRedirectTarget = useCallback((target: AuthRedirectTarget | null) => {
+    const clean = sanitizeAuthRedirectTarget(target);
+    authRedirectTargetRef.current = clean;
+    setAuthRedirectTargetState(clean);
+  }, []);
+
+  const consumeAuthRedirectTarget = useCallback((): AuthRedirectTarget | null => {
+    const current = authRedirectTargetRef.current;
+    authRedirectTargetRef.current = null;
+    setAuthRedirectTargetState(null);
+    return current;
+  }, []);
   const [isSidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [isSearchPaletteOpen, setSearchPaletteOpen] = useState<boolean>(false);
   const [activeLessonId, setActiveLessonId] = useState<string | null>('BG_TOAN_KSHS_01');
@@ -757,6 +779,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     })
                   : 'Vừa xong',
                 resolved: Boolean(r.da_khac_phuc),
+                streakCount: typeof r.streak_khac_phuc === 'number' ? r.streak_khac_phuc : r.da_khac_phuc ? 2 : 0,
+                nextReviewAt: r.lan_on_tiep_theo ?? null,
+                srsStatus: r.srs_status,
+                isDue: typeof r.is_due === 'boolean' ? r.is_due : undefined,
                 userLastAnswer: r.userLastAnswerSummary || 'Đã chọn đáp án sai',
                 questionContent: r.noi_dung,
                 explanation: r.loi_giai ?? undefined,
@@ -2206,6 +2232,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeScreenId,
         navigateTo,
         screenParams,
+        authRedirectTarget,
+        setAuthRedirectTarget,
+        consumeAuthRedirectTarget,
         isSidebarOpen,
         setSidebarOpen,
         toggleSidebar,

@@ -469,6 +469,7 @@ export interface AIChatRequestBody {
   questionId?: string;
   subjectId?: string;
   isExamMode?: boolean;
+  hintLevel?: 1 | 2 | 3;
   imageBase64?: string;
   imageMime?: string;
   audioBase64?: string;

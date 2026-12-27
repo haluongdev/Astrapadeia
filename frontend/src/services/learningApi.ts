@@ -330,6 +330,10 @@ export interface ApiMistakeRow {
   ma_bai_lam: string | null;
   so_lan_sai: number;
   da_khac_phuc: boolean;
+  streak_khac_phuc?: number;
+  lan_on_tiep_theo?: string | null;
+  srs_status?: "urgent" | "consolidating" | "mastered";
+  is_due?: boolean;
   lan_sai_cuoi: string;
   noi_dung: string;
   ma_chu_de: string;
@@ -539,6 +543,34 @@ export const learningApi = {
       `/api/practice/mistakes/${encodeURIComponent(questionId)}/resolve`,
       { method: "POST", body: {} },
     ),
+
+  // Phase 4: Public Guest Trial (PostgreSQL `public` questions only, server-side graded)
+  getPublicTrialQuestions: (params?: { limit?: number; subjectId?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.subjectId && params.subjectId !== "all")
+      qs.set("subjectId", params.subjectId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<{ items: ApiQuestion[]; total: number }>(
+      `/api/questions/public-trial${suffix}`,
+    );
+  },
+
+  gradePublicTrialAnswers: (answers: Record<string, number | null>) =>
+    request<{
+      total: number;
+      correctCount: number;
+      items: Array<{
+        questionId: string;
+        isCorrect: boolean;
+        selectedOptionIndex: number | null;
+        correctOptionIndex: number | null;
+        explanation: string;
+      }>;
+    }>("/api/questions/public-trial/grade", {
+      method: "POST",
+      body: { answers },
+    }),
 
   // Phase 3: Exam, Attempt & Grading
   listExams: (params?: {

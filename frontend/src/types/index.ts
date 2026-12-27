@@ -248,6 +248,10 @@ export interface MistakeItem {
   failedCount: number;
   lastFailedAt: string;
   resolved: boolean;
+  streakCount?: number;
+  nextReviewAt?: string | null;
+  srsStatus?: 'urgent' | 'consolidating' | 'mastered';
+  isDue?: boolean;
   userLastAnswer: string;
   questionContent?: string;
   explanation?: string;
@@ -373,6 +377,7 @@ export interface AIChatMessage {
   accuracyWarning?: string | null;
   sourceTier?: 'internal_rag' | 'official_edu' | 'external_general';
   grounded?: boolean;
+  hintLevel?: 1 | 2 | 3;
   confidenceScore?: number | null;
   isExamMode?: boolean;
   mode?: string;

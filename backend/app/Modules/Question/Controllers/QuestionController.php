@@ -33,4 +33,16 @@ final class QuestionController
         $data = (new QuestionService())->listQuestions($req->query(), $canViewAnswers, $includeVip);
         return ScholyxJsonResponse::make($data);
     }
+
+    public function publicTrial(Request $req): JsonResponse
+    {
+        $data = (new QuestionService())->listPublicTrialQuestions($req->query());
+        return ScholyxJsonResponse::make($data);
+    }
+
+    public function gradePublicTrial(Request $req): JsonResponse
+    {
+        $data = (new QuestionService())->gradePublicTrialAnswers(ScholyxRequestInput::body($req));
+        return ScholyxJsonResponse::make($data);
+    }
 }

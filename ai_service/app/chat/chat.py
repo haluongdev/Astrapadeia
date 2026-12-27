@@ -30,6 +30,7 @@ class ChatRequest(BaseModel):
     allow_external: bool = True
     access_tier: Literal["public", "free", "vip"] = "free"
     student_profile: Optional[Dict[str, Any]] = None
+    hint_level: Optional[Literal[1, 2, 3]] = None
 
 
 class RoadmapAnalyzeRequest(BaseModel):
@@ -69,6 +70,7 @@ def chat(p: ChatRequest):
             audio_mime=p.audio_mime,
             allow_external=p.allow_external,
             student_profile=p.student_profile,
+            hint_level=p.hint_level,
         )
     except Exception as e:
         raise HTTPException(500, f"AI service error: {e}")
@@ -102,6 +104,7 @@ def chat_stream(p: ChatRequest):
                 audio_mime=p.audio_mime,
                 allow_external=p.allow_external,
                 student_profile=p.student_profile,
+                hint_level=p.hint_level,
             ):
                 yield _format_sse_event(event_name, payload)
         except Exception as exc:

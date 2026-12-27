@@ -18,6 +18,11 @@ import { aiApi } from '../services/aiApi';
 import { RichLessonContent } from './common/RichLessonContent';
 import { normalizeServerSubjectId } from '../utils/loadLearningResource';
 import { resolveQuestionImageUrl } from './admin/qtnd/qtndTypes';
+import {
+  classifyMistakeSrsStatus,
+  formatNextReviewLabel,
+  sortMistakesBySrsPriority,
+} from '../utils/studentPhase4Helpers';
 
 interface MistakeNotebookProps {
   onAskAIQuestion: (question: Question) => void;
@@ -56,6 +61,10 @@ function mapApiMistakeToUi(row: ApiMistakeRow): MistakeItem {
     failedCount: row.so_lan_sai,
     lastFailedAt: dateStr,
     resolved: row.da_khac_phuc,
+    streakCount: typeof row.streak_khac_phuc === 'number' ? row.streak_khac_phuc : row.da_khac_phuc ? 2 : 0,
+    nextReviewAt: row.lan_on_tiep_theo ?? null,
+    srsStatus: row.srs_status,
+    isDue: typeof row.is_due === 'boolean' ? row.is_due : undefined,
     userLastAnswer: row.userLastAnswerSummary || 'Đã chọn đáp án sai',
     questionContent: row.noi_dung,
     explanation: row.loi_giai ?? undefined,
@@ -83,7 +92,7 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedSubject, setSelectedSubject] = useState<string>('all');
-  const [filterResolved, setFilterResolved] = useState<'all' | 'unresolved' | 'resolved'>('unresolved');
+  const [filterResolved, setFilterResolved] = useState<'all' | 'urgent' | 'consolidating' | 'resolved'>('urgent');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [resolvingId, setResolvingId] = useState<string | null>(null);
@@ -134,19 +143,29 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
     void loadMistakesFromDb();
   }, [loadMistakesFromDb]);
 
-  const activeMistakes = serverMistakes !== null ? serverMistakes : contextMistakes;
+  const activeMistakes = sortMistakesBySrsPriority(
+    serverMistakes !== null ? serverMistakes : contextMistakes
+  );
+
+  const urgentMistakes = activeMistakes.filter(m => classifyMistakeSrsStatus(m) === 'urgent');
+  const consolidatingMistakes = activeMistakes.filter(m => classifyMistakeSrsStatus(m) === 'consolidating');
+  const masteredMistakes = activeMistakes.filter(m => classifyMistakeSrsStatus(m) === 'mastered');
+  const unresolvedMistakes = activeMistakes.filter(m => !m.resolved);
 
   const filteredMistakes = activeMistakes.filter(m => {
     const matchSub =
       selectedSubject === 'all' ||
       m.subjectId === selectedSubject ||
       m.subjectId.toUpperCase() === selectedSubject.toUpperCase();
+    const srsStatus = classifyMistakeSrsStatus(m);
     const matchStatus =
       filterResolved === 'all'
         ? true
-        : filterResolved === 'unresolved'
-        ? !m.resolved
-        : m.resolved;
+        : filterResolved === 'urgent'
+        ? srsStatus === 'urgent'
+        : filterResolved === 'consolidating'
+        ? srsStatus === 'consolidating'
+        : srsStatus === 'mastered';
     const qLower = searchQuery.trim().toLowerCase();
     const matchQuery =
       !qLower ||
@@ -158,8 +177,6 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
     return matchSub && matchStatus && matchQuery;
   });
 
-  const unresolvedMistakes = activeMistakes.filter(m => !m.resolved);
-
   const handleResolveItem = async (item: MistakeItem) => {
     setResolvingId(item.id);
     try {
@@ -168,7 +185,20 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
       }
       resolveMistake(item.id);
       setServerMistakes(prev =>
-        prev ? prev.map(m => (m.questionId === item.questionId ? { ...m, resolved: true } : m)) : prev
+        prev
+          ? prev.map(m =>
+              m.questionId === item.questionId
+                ? {
+                    ...m,
+                    resolved: true,
+                    streakCount: 2,
+                    srsStatus: 'mastered',
+                    isDue: false,
+                    nextReviewAt: null,
+                  }
+                : m
+            )
+          : prev
       );
       await refreshLearningState();
     } catch (err) {
@@ -243,23 +273,32 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
             Nhật Ký Lỗ Hổng Kiến Thức & Ôn Lại Trọng Điểm
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Hệ thống tự động thu thập câu trả lời sai sau mỗi lần nộp bài và cho phép luyện lại riêng từng câu hoặc toàn bộ
+            Hệ thống lặp lại ngắt quãng (2-Streak): làm đúng 2 lần liên tiếp để tốt nghiệp khỏi danh sách cần ôn và củng cố trí nhớ dài hạn
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
           <div className="px-3 py-1.5 rounded-xl bg-[#090d20] border border-white/10 text-xs text-slate-300">
-            Chưa khắc phục: <strong className="text-rose-400">{unresolvedMistakes.length}</strong> • Đã khắc phục:{' '}
-            <strong className="text-emerald-400">{activeMistakes.length - unresolvedMistakes.length}</strong>
+            Cần ôn gấp: <strong className="text-rose-400">{urgentMistakes.length}</strong> • Đang củng cố:{' '}
+            <strong className="text-amber-300">{consolidatingMistakes.length}</strong> • Đã khắc phục:{' '}
+            <strong className="text-emerald-400">{masteredMistakes.length}</strong>
           </div>
 
           {unresolvedMistakes.length > 0 && (
             <button
-              onClick={() => handleRetryMistakes()}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 hover:brightness-110 text-white font-bold text-xs shadow-md shadow-rose-500/20 flex items-center gap-2 transition"
+              onClick={() =>
+                handleRetryMistakes(
+                  (urgentMistakes.length > 0 ? urgentMistakes : unresolvedMistakes).map(m => m.questionId)
+                )
+              }
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 hover:brightness-110 text-white font-bold text-xs shadow-md shadow-rose-500/20 flex items-center gap-2 transition cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Luyện Lại Câu Sai ({unresolvedMistakes.length} câu)</span>
+              <span>
+                {urgentMistakes.length > 0
+                  ? `Luyện Câu Cần Ôn Gấp (${urgentMistakes.length} câu)`
+                  : `Ôn Thêm Câu Đang Củng Cố (${consolidatingMistakes.length} câu)`}
+              </span>
             </button>
           )}
         </div>
@@ -301,27 +340,35 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
           ))}
         </select>
 
-        {/* Resolution status filter */}
-        <div className="flex items-center gap-1 bg-[#0a0e22] p-1 rounded-xl border border-white/5 w-full sm:w-auto">
+        {/* Resolution & SRS status filter */}
+        <div className="flex flex-wrap items-center gap-1 bg-[#0a0e22] p-1 rounded-xl border border-white/5 w-full sm:w-auto">
           <button
-            onClick={() => setFilterResolved('unresolved')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-              filterResolved === 'unresolved' ? 'bg-rose-500/30 text-rose-200' : 'text-slate-400 hover:text-white'
+            onClick={() => setFilterResolved('urgent')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              filterResolved === 'urgent' ? 'bg-rose-500/30 text-rose-200' : 'text-slate-400 hover:text-white'
             }`}
           >
-            Chưa Khắc Phục ({unresolvedMistakes.length})
+            Cần Ôn Gấp ({urgentMistakes.length})
+          </button>
+          <button
+            onClick={() => setFilterResolved('consolidating')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              filterResolved === 'consolidating' ? 'bg-amber-500/25 text-amber-200' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Đang Củng Cố ({consolidatingMistakes.length})
           </button>
           <button
             onClick={() => setFilterResolved('resolved')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
               filterResolved === 'resolved' ? 'bg-emerald-500/30 text-emerald-200' : 'text-slate-400 hover:text-white'
             }`}
           >
-            Đã Khắc Phục ({activeMistakes.length - unresolvedMistakes.length})
+            Đã Khắc Phục ({masteredMistakes.length})
           </button>
           <button
             onClick={() => setFilterResolved('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
               filterResolved === 'all' ? 'bg-white/10 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -343,8 +390,19 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
           </div>
           <h4 className="text-base font-bold text-white">Tuyệt Vời! Không Có Câu Sai Nào Trong Mục Này</h4>
           <p className="text-xs text-slate-400 max-w-sm mx-auto">
-            Mọi bài luyện tập và đề thi đều được bạn hoàn thành tốt hoặc đã khắc phục hoàn toàn.
+            {filterResolved === 'urgent' && consolidatingMistakes.length > 0
+              ? `Bạn không còn câu nào đến hạn ôn gấp. Hiện có ${consolidatingMistakes.length} câu đang ở giai đoạn củng cố (chuỗi đúng 1/2).`
+              : 'Mọi bài luyện tập và đề thi đều được bạn hoàn thành tốt hoặc đã khắc phục hoàn toàn.'}
           </p>
+          {filterResolved === 'urgent' && consolidatingMistakes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setFilterResolved('consolidating')}
+              className="px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/35 text-xs font-bold transition cursor-pointer"
+            >
+              Xem {consolidatingMistakes.length} câu đang củng cố
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
@@ -362,11 +420,19 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
               ? item.questionData.menh_de
               : fallbackQ?.propositions;
 
+            const srsStatus = classifyMistakeSrsStatus(item);
+            const streak = Math.min(2, Math.max(0, Number(item.streakCount ?? (item.resolved ? 2 : 0))));
+            const nextReviewLabel = formatNextReviewLabel(item.nextReviewAt, item.isDue);
+
             return (
               <div
                 key={item.id}
                 className={`p-5 rounded-2xl cosmic-card border transition space-y-3 ${
-                  item.resolved ? 'border-emerald-500/30 opacity-85' : 'border-rose-500/30'
+                  srsStatus === 'mastered'
+                    ? 'border-emerald-500/30 opacity-85'
+                    : srsStatus === 'consolidating'
+                    ? 'border-amber-500/35'
+                    : 'border-rose-500/30'
                 }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/5 pb-2 text-xs">
@@ -383,12 +449,18 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
                     </span>
                     <span
                       className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
-                        item.resolved
+                        srsStatus === 'mastered'
                           ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-amber-500/20 text-amber-300'
+                          : srsStatus === 'consolidating'
+                          ? 'bg-amber-500/20 text-amber-200 border border-amber-400/30'
+                          : 'bg-rose-500/20 text-rose-200 border border-rose-400/30'
                       }`}
                     >
-                      {item.resolved ? 'Đã khắc phục' : 'Chưa khắc phục'}
+                      {srsStatus === 'mastered'
+                        ? 'Đã khắc phục (2/2)'
+                        : srsStatus === 'consolidating'
+                        ? `Đang củng cố (${streak}/2 · ${nextReviewLabel})`
+                        : `Cần ôn gấp (${streak}/2)`}
                     </span>
                   </div>
 

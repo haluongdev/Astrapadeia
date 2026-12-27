@@ -398,6 +398,14 @@ final class AIService
         $rawSubject = $body['subjectId'] ?? null;
         $subjectId = ($rawSubject !== null && $rawSubject !== '') ? CourseValidator::optionalSubjectId($rawSubject) : null;
         $explicitExamMode = !empty($body['isExamMode']);
+        $rawHintLevel = $body['hintLevel'] ?? $body['hint_level'] ?? null;
+        $requestedHintLevel = null;
+        if ($rawHintLevel !== null && $rawHintLevel !== '') {
+            if (!is_numeric($rawHintLevel) || !in_array((int)$rawHintLevel, [1, 2, 3], true)) {
+                throw new BadRequestException('Bậc gợi ý Socratic không hợp lệ (chỉ nhận 1, 2 hoặc 3)');
+            }
+            $requestedHintLevel = (int)$rawHintLevel;
+        }
 
         $startTime = microtime(true);
 
@@ -408,6 +416,7 @@ final class AIService
             $questionId,
             $subjectId,
             $explicitExamMode,
+            $requestedHintLevel,
             $startTime
         ): array {
             $repo = new AIRepository($pdo);
@@ -503,9 +512,11 @@ final class AIService
             }
 
             $questionContext = ($questionId !== null && $questionId !== '') ? $repo->getQuestionContext($questionId) : null;
-            $isExamMode = $explicitExamMode || (
-                $questionId !== null && $questionId !== '' && $repo->hasActiveAttemptForQuestion($accountId, $questionId)
-            );
+            $hasActiveExam = $questionId !== null && $questionId !== '' && $repo->hasActiveAttemptForQuestion($accountId, $questionId);
+            $hasHiddenExam = $questionId !== null && $questionId !== '' && $repo->hasHiddenSolutionExamForQuestion($accountId, $questionId);
+            $isExamMode = $explicitExamMode || $hasActiveExam || $hasHiddenExam;
+            // Chốt chặn chống gian lận phòng thi / đề ẩn đáp án: bậc gợi ý tối đa cấp 2, không lộ đáp án cuối
+            $effectiveHintLevel = ($isExamMode && $requestedHintLevel === 3) ? 2 : $requestedHintLevel;
             $resolvedSubject = $subjectId ?? ($questionContext['ma_mon'] ?? null);
             $resolvedTopic = $questionContext['ma_chu_de'] ?? null;
 
@@ -516,6 +527,7 @@ final class AIService
                 'recentHistory' => $recentHistory,
                 'isVip' => !empty($quotaBefore['isVip']),
                 'isExamMode' => $isExamMode,
+                'hintLevel' => $effectiveHintLevel,
                 'contextHint' => $questionContext ? (string)$questionContext['noi_dung'] : '',
                 'resolvedSubject' => $resolvedSubject,
                 'resolvedTopic' => $resolvedTopic,
@@ -1170,6 +1182,24 @@ final class AIService
     }
 
     /**
+     * Xây chỉ thị sư phạm Socratic 3 bậc cho nhánh PHP Direct LLM Fallback.
+     */
+    private static function buildPhpSocraticHintInstruction(?int $hintLevel, bool $isExamMode): string
+    {
+        if (!in_array($hintLevel, [1, 2, 3], true)) {
+            return '';
+        }
+        $effective = ($isExamMode && $hintLevel === 3) ? 2 : $hintLevel;
+        if ($effective === 1) {
+            return "\nTHANG GỢI Ý SOCRATIC BƯỚC 1: Chỉ nhắc công thức, định lý, khái niệm SGK liên quan; TUYỆT ĐỐI KHÔNG giải tiếp và KHÔNG lộ đáp án.";
+        }
+        if ($effective === 2) {
+            return "\nTHANG GỢI Ý SOCRATIC BƯỚC 2: Chỉ gợi ý cách phân tích dữ kiện và bước biến đổi đầu tiên để học sinh tự làm tiếp; KHÔNG tính đáp số cuối.";
+        }
+        return "\nTHANG GỢI Ý SOCRATIC BƯỚC 3: Chỉ rõ lỗi sai thường gặp, giải chi tiết từng bước bằng LaTeX và đưa mẹo kiểm tra nhanh.";
+    }
+
+    /**
      * @param array<string, mixed> $prep
      * @return array<string, mixed>
      */
@@ -1187,6 +1217,9 @@ final class AIService
             'allow_external' => !empty($prep['effectiveAllowExternal']),
             'access_tier' => (string)($prep['userAccessTier'] ?? 'free'),
         ];
+        if (isset($prep['hintLevel']) && in_array((int)$prep['hintLevel'], [1, 2, 3], true)) {
+            $pyPayload['hint_level'] = (int)$prep['hintLevel'];
+        }
         if (!empty($prep['studentProfile']) && is_array($prep['studentProfile'])) {
             $pyPayload['student_profile'] = $prep['studentProfile'];
         }
@@ -1304,6 +1337,9 @@ final class AIService
                 $llmMs = 0;
                 if ($llmConfigured) {
                     $adaptivePhp = self::buildPhpAdaptiveInstruction($studentProfile, $resolvedSubject, $resolvedTopic, $isExamMode);
+                    $hintLevel = isset($prep['hintLevel']) && is_numeric($prep['hintLevel']) ? (int)$prep['hintLevel'] : null;
+                    $socraticHintInstr = self::buildPhpSocraticHintInstruction($hintLevel, $isExamMode);
+                    $combinedAdaptive = trim($adaptivePhp['instruction'] . $socraticHintInstr);
                     $tLlm0 = microtime(true);
                     $llmDetailed = $this->callLlmWithRagContextDetailed(
                         $cfg,
@@ -1312,7 +1348,7 @@ final class AIService
                         $recentHistory,
                         $contextHint,
                         $isExamMode,
-                        $adaptivePhp['instruction']
+                        $combinedAdaptive
                     );
                     $llmMs = (int)round((microtime(true) - $tLlm0) * 1000);
                     if ($llmDetailed !== null && is_string($llmDetailed['text'] ?? null) && trim($llmDetailed['text']) !== '') {

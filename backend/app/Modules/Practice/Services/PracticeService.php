@@ -430,7 +430,7 @@ final class PracticeService
                 if (!$item['isCorrect'] && !$item['isUnanswered'] && !$item['requiresManualGrading']) {
                     $repo->recordMistake($accountId, (string)$item['questionId'], $attemptId, $quota['mistakeBookLimit']);
                 } elseif ($item['isCorrect']) {
-                    $repo->markMistakeResolved($accountId, (string)$item['questionId']);
+                    $repo->recordMistakeCorrectReview($accountId, (string)$item['questionId']);
                 }
             }
 

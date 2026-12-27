@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Scholyx\Tests\Feature;
 
+use Scholyx\Modules\Billing\Services\VipEntitlementService;
+use Scholyx\Shared\Database\DatabaseConnection;
+use Scholyx\Shared\Database\UnitOfWork;
 use Scholyx\Tests\TestCaseHelper;
 
 final class ComprehensiveReviewAndTargetTest extends TestCaseHelper
@@ -23,6 +26,9 @@ final class ComprehensiveReviewAndTargetTest extends TestCaseHelper
 
     protected function tearDown(): void
     {
+        $pdo = DatabaseConnection::getInstance();
+        $pdo->prepare('DELETE FROM dang_ky_pre WHERE ma_tai_khoan = CAST(:acc AS uuid)')
+            ->execute([':acc' => $this->user['accountId']]);
         $this->cleanupTestAccount($this->user['accountId']);
         parent::tearDown();
     }
@@ -60,6 +66,37 @@ final class ComprehensiveReviewAndTargetTest extends TestCaseHelper
 
     public function testPersonalizedRoadmapGenerationAndTaskStatusTransition(): void
     {
+        // 0. Tài khoản Free bị chặn bởi VIP gate (Student Phase 1 security)
+        $freeBlocked = $this->request(
+            'POST',
+            '/api/personalized-learning/roadmap',
+            [],
+            [
+                'grade' => 12,
+                'targetExamDate' => '2026-06-11',
+                'dailyStudyMinutes' => 60,
+                'allowAiPersonalization' => true,
+                'subjectGoals' => [
+                    ['subjectId' => 'TOAN', 'targetScore' => 9.0, 'isGraduationSubject' => true, 'priority' => 1],
+                ],
+            ],
+            [],
+            $this->user['cookies']
+        );
+        $this->assertSame(403, $freeBlocked['status']);
+        $this->assertSame('VIP_REQUIRED', $freeBlocked['body']['code'] ?? null);
+
+        // Cấp VIP hợp lệ cho học sinh để tạo lộ trình cá nhân hóa
+        UnitOfWork::withTransaction(function (\PDO $pdo): void {
+            VipEntitlementService::activateOrExtendSubscription(
+                $pdo,
+                $this->user['accountId'],
+                'PRE_30',
+                30,
+                'cap_tay'
+            );
+        });
+
         // 1. Generate personalized roadmap
         $roadmapRes = $this->request(
             'POST',

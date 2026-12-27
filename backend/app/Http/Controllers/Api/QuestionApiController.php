@@ -18,4 +18,14 @@ final class QuestionApiController
     {
         return $this->controller->list($request);
     }
+
+    public function publicTrial(Request $request): JsonResponse
+    {
+        return $this->controller->publicTrial($request);
+    }
+
+    public function gradePublicTrial(Request $request): JsonResponse
+    {
+        return $this->controller->gradePublicTrial($request);
+    }
 }
