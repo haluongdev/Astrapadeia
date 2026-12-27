@@ -35,7 +35,7 @@ BEGIN
     END IF;
   END LOOP;
   IF NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid=to_regclass('public.cms_lesson_open_draft') AND i.indrelid='public.cms_lesson_revisions'::regclass AND i.indisunique AND i.indisvalid AND i.indisready
-    AND pg_get_indexdef(i.indexrelid,1,true)='lesson_id' AND pg_get_expr(i.indpred,i.indrelid) = '(state = ''draft''::text)') THEN RAISE EXCEPTION 'Missing or incorrect single-open-draft index'; END IF;
+    AND pg_get_indexdef(i.indexrelid,1,true)='lesson_id' AND pg_get_expr(i.indpred,i.indrelid) = '(state = ANY (ARRAY[''draft''::text, ''in_review''::text, ''scheduled''::text]))') THEN RAISE EXCEPTION 'Missing or incorrect single-open-draft index'; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid=to_regclass('public.cau_hoi_ai_draft_idx') AND i.indrelid='public.cau_hoi'::regclass AND i.indisvalid AND i.indisready) THEN
     RAISE EXCEPTION 'Missing or invalid AI draft index cau_hoi_ai_draft_idx';
   END IF;
