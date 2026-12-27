@@ -15,6 +15,9 @@ import { useApp } from '../context/AppContext';
 import { Question, MistakeItem } from '../types';
 import { learningApi, type ApiMistakeRow } from '../services/learningApi';
 import { aiApi } from '../services/aiApi';
+import { RichLessonContent } from './common/RichLessonContent';
+import { normalizeServerSubjectId } from '../utils/loadLearningResource';
+import { resolveQuestionImageUrl } from './admin/qtnd/qtndTypes';
 
 interface MistakeNotebookProps {
   onAskAIQuestion: (question: Question) => void;
@@ -28,10 +31,11 @@ const SUBJECT_CODE_TO_UI: Record<string, string> = {
   SINH_HOC: 'sinh',
   LICH_SU: 'su',
   DIA_LI: 'dia',
+  TIENG_ANH: 'anh',
 };
 
 function mapApiMistakeToUi(row: ApiMistakeRow): MistakeItem {
-  const uiSub = SUBJECT_CODE_TO_UI[row.ma_mon] ?? row.ma_mon.toLowerCase();
+  const uiSub = SUBJECT_CODE_TO_UI[row.ma_mon] ?? normalizeServerSubjectId(row.ma_mon);
   const dateStr = row.lan_sai_cuoi
     ? new Date(row.lan_sai_cuoi).toLocaleString('vi-VN', {
         day: '2-digit',
@@ -392,7 +396,29 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
                 </div>
 
                 {/* Question content */}
-                <p className="text-sm text-slate-100 font-medium whitespace-pre-line">{contentText}</p>
+                <div className="text-sm text-slate-100 font-medium leading-relaxed">
+                  <RichLessonContent content={contentText} />
+                </div>
+
+                {(() => {
+                  const rawImg =
+                    typeof item.questionData?.imageUrl === 'string'
+                      ? item.questionData.imageUrl
+                      : fallbackQ?.imageUrl;
+                  const resolvedImg = resolveQuestionImageUrl(rawImg);
+                  if (!resolvedImg) return null;
+                  return (
+                    <div className="flex justify-center">
+                      <img
+                        src={resolvedImg}
+                        alt="Hình minh họa câu hỏi"
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        className="max-h-60 rounded-lg border border-white/10 bg-white/95 p-1 object-contain"
+                      />
+                    </div>
+                  );
+                })()}
 
                 {/* Expandable question details (options / propositions) */}
                 {(options || propositions) && isExpanded && (
@@ -405,13 +431,14 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
                           return (
                             <div
                               key={idx}
-                              className={`p-2.5 rounded-lg border ${
+                              className={`p-2.5 rounded-lg border flex items-baseline gap-1.5 ${
                                 isCorrectIdx
                                   ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-200 font-semibold'
                                   : 'bg-[#0a0e22] border-white/5 text-slate-300'
                               }`}
                             >
-                              <strong>{['A', 'B', 'C', 'D'][idx]}.</strong> {opt}
+                              <strong className="shrink-0">{['A', 'B', 'C', 'D'][idx]}.</strong>
+                              <RichLessonContent content={opt} mode="inline" className="min-w-0" />
                             </div>
                           );
                         })}
@@ -425,13 +452,14 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
                           return (
                             <div
                               key={pId}
-                              className="p-2.5 rounded-lg bg-[#0a0e22] border border-white/5 flex items-center justify-between text-slate-300"
+                              className="p-2.5 rounded-lg bg-[#0a0e22] border border-white/5 flex items-center justify-between gap-2 text-slate-300"
                             >
-                              <span>
-                                <strong>{pId})</strong> {p.text}
+                              <span className="flex items-baseline gap-1.5 min-w-0 flex-1">
+                                <strong className="shrink-0">{pId})</strong>
+                                <RichLessonContent content={p.text} mode="inline" className="min-w-0" />
                               </span>
                               {typeof expected === 'boolean' && (
-                                <span className="text-cyan-300 font-bold">
+                                <span className="text-cyan-300 font-bold shrink-0">
                                   Đáp án: {expected ? 'Đúng' : 'Sai'}
                                 </span>
                               )}
@@ -455,7 +483,9 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
                       <Sparkles className="w-3.5 h-3.5" />
                       <span>Lời giải chuẩn:</span>
                     </div>
-                    <p className="text-slate-300 leading-relaxed whitespace-pre-line">{explanationText}</p>
+                    <div className="text-slate-300 leading-relaxed">
+                      <RichLessonContent content={explanationText} />
+                    </div>
                   </div>
                 )}
 
@@ -465,7 +495,9 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
                       <Bot className="w-3.5 h-3.5 text-cyan-300" />
                       <span>Phân tích lỗi sai từ Gia sư AI:</span>
                     </div>
-                    <p className="text-slate-200 leading-relaxed whitespace-pre-line">{aiExplanations[item.id]}</p>
+                    <div className="text-slate-200 leading-relaxed">
+                      <RichLessonContent content={aiExplanations[item.id]} />
+                    </div>
                   </div>
                 )}
 

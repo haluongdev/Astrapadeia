@@ -12,6 +12,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { learningApi, type ApiExam, type ApiQuestion, type ApiTopic } from '../services/learningApi';
 import { CosmicCountdown } from './CosmicCountdown';
+import { RichLessonContent } from './common/RichLessonContent';
 import {
   buildPersonalMilestones,
   dbSubjectId,
@@ -256,7 +257,10 @@ export const ComprehensiveReview: React.FC = () => {
                     className="w-full text-left p-3 rounded-xl bg-[#090d20] border border-white/5 hover:border-cyan-500/30"
                   >
                     <div className="text-xs text-slate-100 line-clamp-2">
-                      {'noi_dung' in question ? question.noi_dung : question.content}
+                      <RichLessonContent
+                        content={'noi_dung' in question ? question.noi_dung : question.content}
+                        mode="inline"
+                      />
                     </div>
                     <div className="text-[10px] text-cyan-300 mt-1 uppercase">
                       {'muc_do' in question ? question.muc_do : question.level}

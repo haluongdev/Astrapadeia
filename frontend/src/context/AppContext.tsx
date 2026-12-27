@@ -9,6 +9,10 @@ import {
 } from '../utils/loadLearningResource';
 import { DEFAULT_SYSTEM_LIMITS } from '../utils/studentPhase2Helpers';
 import {
+  GAMIFICATION_SCOPED_KEYS,
+  type FeedbackContext,
+} from '../utils/studentPhase3Helpers';
+import {
   clearActiveSession,
   findAccountByIdentifier,
   getStoredAccounts,
@@ -233,7 +237,16 @@ interface AppContextType {
   deleteUser: (userId: string) => void;
   updateSystemConfig: (updates: Partial<SystemConfig>) => void;
   addAuditLog: (action: string, target: string, details: string) => void;
-  submitFeedback: (type: 'question_error' | 'lesson_error' | 'general', content: string, relatedId?: string) => void;
+  submitFeedback: (
+    type: 'question_error' | 'lesson_error' | 'general',
+    content: string,
+    relatedId?: string,
+    extra?: { questionId?: string; lessonId?: string; examId?: string }
+  ) => void;
+  feedbackModalOpen: boolean;
+  feedbackModalContext: FeedbackContext | null;
+  openFeedbackModal: (context?: FeedbackContext) => void;
+  closeFeedbackModal: () => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -536,14 +549,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('hashchange', handleHash);
   }, [activeScreenId]);
 
-  // Gamification & Ranked Arena state
-  const [userGameStats, setUserGameStats] = useState<UserGameStats>(() => loadJson(STORAGE_KEYS.gameStats, INITIAL_GAME_STATS));
+  // Global FeedbackModal state with deep-link context (questionId / lessonId / examId)
+  const [feedbackModalOpen, setFeedbackModalOpen] = useState<boolean>(false);
+  const [feedbackModalContext, setFeedbackModalContext] = useState<FeedbackContext | null>(null);
+  const openFeedbackModal = useCallback((context?: FeedbackContext) => {
+    setFeedbackModalContext(context ?? null);
+    setFeedbackModalOpen(true);
+  }, []);
+  const closeFeedbackModal = useCallback(() => {
+    setFeedbackModalOpen(false);
+    setFeedbackModalContext(null);
+  }, []);
 
-  const [gameQuests, setGameQuests] = useState<GameQuest[]>(() => loadJson(STORAGE_KEYS.gameQuests, INITIAL_GAME_QUESTS));
+  // Gamification & Ranked Arena state — phân vùng localStorage theo từng userId để không lẫn giữa các tài khoản
+  const [userGameStats, setUserGameStats] = useState<UserGameStats>(() =>
+    loadUserScopedData(initialUid, GAMIFICATION_SCOPED_KEYS.gameStats, INITIAL_GAME_STATS)
+  );
 
-  const [planetStages, setPlanetStages] = useState<PlanetStage[]>(() => loadJson(STORAGE_KEYS.planetStages, INITIAL_PLANET_STAGES));
+  const [gameQuests, setGameQuests] = useState<GameQuest[]>(() =>
+    loadUserScopedData(initialUid, GAMIFICATION_SCOPED_KEYS.gameQuests, INITIAL_GAME_QUESTS)
+  );
 
-  const [celestialPassRewards, setCelestialPassRewards] = useState<CelestialPassReward[]>(() => loadJson(STORAGE_KEYS.celestialPass, INITIAL_CELESTIAL_PASS_REWARDS));
+  const [planetStages, setPlanetStages] = useState<PlanetStage[]>(() =>
+    loadUserScopedData(initialUid, GAMIFICATION_SCOPED_KEYS.planetStages, INITIAL_PLANET_STAGES)
+  );
+
+  const [celestialPassRewards, setCelestialPassRewards] = useState<CelestialPassReward[]>(() =>
+    loadUserScopedData(initialUid, GAMIFICATION_SCOPED_KEYS.celestialPass, INITIAL_CELESTIAL_PASS_REWARDS)
+  );
 
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(INITIAL_LEADERBOARD);
 
@@ -551,22 +584,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     saveJson(STORAGE_KEYS.user, currentUser);
   }, [currentUser]);
-
-  useEffect(() => {
-    saveJson(STORAGE_KEYS.gameStats, userGameStats);
-  }, [userGameStats]);
-
-  useEffect(() => {
-    saveJson(STORAGE_KEYS.gameQuests, gameQuests);
-  }, [gameQuests]);
-
-  useEffect(() => {
-    saveJson(STORAGE_KEYS.planetStages, planetStages);
-  }, [planetStages]);
-
-  useEffect(() => {
-    saveJson(STORAGE_KEYS.celestialPass, celestialPassRewards);
-  }, [celestialPassRewards]);
 
   // G5: Cross-module CMS revision & generation-guarded learning data synchronization
   const [cmsRevision, setCmsRevision] = useState<number>(0);
@@ -848,6 +865,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setExamSubmissions(loadUserScopedData(uid, 'submissions', fallbackSeeds.submissions));
     setActiveExamSessionState(loadUserScopedData(uid, 'active_exam', null));
     setActivePracticeSessionState(loadUserScopedData(uid, 'active_practice', null));
+    setUserGameStats(loadUserScopedData(uid, GAMIFICATION_SCOPED_KEYS.gameStats, INITIAL_GAME_STATS));
+    setGameQuests(loadUserScopedData(uid, GAMIFICATION_SCOPED_KEYS.gameQuests, INITIAL_GAME_QUESTS));
+    setPlanetStages(loadUserScopedData(uid, GAMIFICATION_SCOPED_KEYS.planetStages, INITIAL_PLANET_STAGES));
+    setCelestialPassRewards(loadUserScopedData(uid, GAMIFICATION_SCOPED_KEYS.celestialPass, INITIAL_CELESTIAL_PASS_REWARDS));
     setHydratedLearningUserId(uid);
   }, [currentUser.id]);
 
@@ -858,6 +879,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser.id, currentUser.role, refreshLearningState]);
 
   // Persist user-scoped data ONLY after hydration matches `currentUser.id` (prevents cross-account leak)
+  useEffect(() => {
+    if (canPersistUserScopedState(hydratedLearningUserId, currentUser.id)) {
+      saveUserScopedData(currentUser.id, GAMIFICATION_SCOPED_KEYS.gameStats, userGameStats);
+    }
+  }, [userGameStats, currentUser.id, hydratedLearningUserId]);
+
+  useEffect(() => {
+    if (canPersistUserScopedState(hydratedLearningUserId, currentUser.id)) {
+      saveUserScopedData(currentUser.id, GAMIFICATION_SCOPED_KEYS.gameQuests, gameQuests);
+    }
+  }, [gameQuests, currentUser.id, hydratedLearningUserId]);
+
+  useEffect(() => {
+    if (canPersistUserScopedState(hydratedLearningUserId, currentUser.id)) {
+      saveUserScopedData(currentUser.id, GAMIFICATION_SCOPED_KEYS.planetStages, planetStages);
+    }
+  }, [planetStages, currentUser.id, hydratedLearningUserId]);
+
+  useEffect(() => {
+    if (canPersistUserScopedState(hydratedLearningUserId, currentUser.id)) {
+      saveUserScopedData(currentUser.id, GAMIFICATION_SCOPED_KEYS.celestialPass, celestialPassRewards);
+    }
+  }, [celestialPassRewards, currentUser.id, hydratedLearningUserId]);
+
   useEffect(() => {
     if (canPersistUserScopedState(hydratedLearningUserId, currentUser.id)) {
       saveUserScopedData(currentUser.id, 'completed_lessons', completedLessonIds);
@@ -1159,6 +1204,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAiSessionId(null);
     setAiMessages([INITIAL_AI_WELCOME]);
     setFeedbacks(INITIAL_FEEDBACKS);
+    setUserGameStats(INITIAL_GAME_STATS);
+    setGameQuests(INITIAL_GAME_QUESTS);
+    setPlanetStages(INITIAL_PLANET_STAGES);
+    setCelestialPassRewards(INITIAL_CELESTIAL_PASS_REWARDS);
     setCurrentUser(makeGuest());
     navigateTo('home');
     void authApi.logout().catch(() => {});
@@ -2084,13 +2133,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuditLogs(prev => [log, ...prev]);
   };
 
-  const submitFeedback = (type: 'question_error' | 'lesson_error' | 'general', content: string, relatedId?: string) => {
+  const submitFeedback = (
+    type: 'question_error' | 'lesson_error' | 'general',
+    content: string,
+    relatedId?: string,
+    extra?: { questionId?: string; lessonId?: string; examId?: string }
+  ) => {
+    const effectiveRelatedId = relatedId || extra?.questionId || extra?.lessonId || extra?.examId;
     const tempId = `FB-${Math.floor(100 + Math.random() * 900)}`;
     const fb: FeedbackReport = {
       id: tempId,
       userId: currentUser.id,
       type,
-      relatedId,
+      relatedId: effectiveRelatedId,
       content,
       status: 'new',
       createdAt: new Date().toLocaleString('vi-VN')
@@ -2099,7 +2154,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (currentUser.id !== 'guest') {
       feedbackApi
-        .create({ type, content, relatedId })
+        .create({
+          type,
+          content,
+          relatedId: effectiveRelatedId,
+          questionId: extra?.questionId,
+          lessonId: extra?.lessonId,
+          examId: extra?.examId,
+        })
         .then(res => {
           if (res?.ok && res.item?.id) {
             setFeedbacks(prev =>
@@ -2217,7 +2279,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteUser,
         updateSystemConfig,
         addAuditLog,
-        submitFeedback
+        submitFeedback,
+        feedbackModalOpen,
+        feedbackModalContext,
+        openFeedbackModal,
+        closeFeedbackModal,
       }}
     >
       {children}

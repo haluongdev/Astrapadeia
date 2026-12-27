@@ -446,16 +446,23 @@ export const QtndFeedbackPanel: React.FC = () => {
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        selectedItem.type === 'lesson_error'
-                          ? navigateTo('cms-lessons', {
-                              view: 'lessons',
-                              openLessonId: selectedItem.relatedId,
-                            })
-                          : navigateTo('cms-questions', {
-                              focusQuestionId: selectedItem.relatedId,
-                            })
-                      }
+                      onClick={() => {
+                        const rel = String(selectedItem.relatedId || '');
+                        if (selectedItem.type === 'lesson_error' || rel.startsWith('BG_')) {
+                          navigateTo('cms-lessons', {
+                            view: 'lessons',
+                            openLessonId: rel,
+                          });
+                        } else if (rel.startsWith('DE_')) {
+                          navigateTo('cms-matrix', {
+                            focusExamId: rel,
+                          });
+                        } else {
+                          navigateTo('cms-questions', {
+                            focusQuestionId: rel,
+                          });
+                        }
+                      }}
                       className="text-emerald-400 hover:underline inline-flex items-center gap-1 font-semibold cursor-pointer"
                     >
                       <span>Mở học liệu kiểm tra</span>

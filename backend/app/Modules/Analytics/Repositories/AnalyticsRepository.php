@@ -75,7 +75,9 @@ final class AnalyticsRepository
             "SELECT
                q.muc_do,
                COUNT(*)::int AS total_answered,
-               COUNT(*) FILTER (WHERE ctl.diem_dat >= ctl.diem_toi_da AND ctl.diem_toi_da > 0)::int AS correct_answered
+               COUNT(*) FILTER (WHERE ctl.diem_dat >= ctl.diem_toi_da AND ctl.diem_toi_da > 0)::int AS correct_answered,
+               COALESCE(SUM(GREATEST(0, COALESCE(ctl.diem_dat, 0))), 0)::float AS earned_score,
+               COALESCE(SUM(CASE WHEN ctl.diem_toi_da > 0 THEN ctl.diem_toi_da ELSE 0 END), 0)::float AS max_score
              FROM cau_tra_loi ctl
              JOIN bai_lam bl ON bl.ma_bai_lam = ctl.ma_bai_lam
              JOIN cau_hoi q ON q.ma_cau_hoi = ctl.ma_cau_hoi
@@ -92,11 +94,16 @@ final class AnalyticsRepository
         foreach ($rows as $r) {
             $tot = (int)$r['total_answered'];
             $cor = (int)$r['correct_answered'];
+            $earned = (float)($r['earned_score'] ?? 0.0);
+            $max = (float)($r['max_score'] ?? 0.0);
+            $accuracy = $max > 0.0
+                ? round((min($max, max(0.0, $earned)) / $max) * 100, 1)
+                : ($tot > 0 ? round(($cor / $tot) * 100, 1) : 0.0);
             $result[] = [
                 'level' => $r['muc_do'],
                 'totalAnswered' => $tot,
                 'correctAnswered' => $cor,
-                'accuracyPercent' => $tot > 0 ? round(($cor / $tot) * 100, 1) : 0.0,
+                'accuracyPercent' => $accuracy,
             ];
         }
         return $result;

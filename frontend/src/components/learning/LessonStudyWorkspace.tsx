@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Bookmark,
@@ -20,6 +20,8 @@ import {
   SlidersHorizontal,
   FolderOpen,
   Lock,
+  Play,
+  AlertTriangle,
 } from "lucide-react";
 import {
   Chapter,
@@ -53,6 +55,13 @@ import {
 } from "../../services/lessonCmsApi";
 import { formatApiError, isForbidden } from "../../services/http/apiClient";
 import { useApp } from "../../context/AppContext";
+import {
+  formatVideoTimestamp,
+  gradeLessonQuizQuestion,
+  hasGradableAnswerKey,
+  type LessonQuizAnswerValue,
+  type VideoSeekRequest,
+} from "../../utils/studentPhase3Helpers";
 import { LESSON_KEY_POINTS } from "../../data/curriculum/lessonKeyPoints";
 import { getLessonExerciseSetFromQTND } from "../../services/questionPoolService";
 
@@ -120,7 +129,16 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
   const [bottomTab, setBottomTab] = useState<
     "exercise" | "resources" | "comments"
   >("exercise");
-  const { cmsRevision } = useApp();
+  const { cmsRevision, openFeedbackModal, navigateTo } = useApp();
+  const [seekRequest, setSeekRequest] = useState<VideoSeekRequest | null>(null);
+  const videoContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const handleSeekToTimestamp = (seconds: number) => {
+    setSeekRequest({ seconds, nonce: Date.now() });
+    if (videoContainerRef.current && typeof window !== "undefined" && window.innerWidth < 1024) {
+      videoContainerRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
 
   // Tài nguyên bài giảng lấy thống nhất từ hệ thống CMS Assets (`cms_assets` + `bai_giang_tai_nguyen`)
   const [details, setDetails] = useState<{ owner: string; value: ApiLesson }>();
@@ -168,7 +186,7 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
   // Bài tập luyện tập gắn với bài học
   const [lessonQuestions, setLessonQuestions] = useState<Question[]>([]);
   const [selectedAnswers, setSelectedAnswers] = useState<
-    Record<string, number | string>
+    Record<string, LessonQuizAnswerValue>
   >({});
   const [submittedQuiz, setSubmittedQuiz] = useState<boolean>(false);
   const [quizPage, setQuizPage] = useState<number>(0);
@@ -251,8 +269,9 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
     void curriculumApi
       .getLessonQuestions(lesson.id)
       .then((res) => {
-        if (active && res.items && res.items.length >= 30)
-          setLessonQuestions(res.items.slice(0, 30));
+        if (active && Array.isArray(res.items) && res.items.length > 0) {
+          setLessonQuestions(res.items);
+        }
       })
       .catch(() => {});
 
@@ -390,19 +409,28 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
   );
   const totalPages = Math.max(1, Math.ceil(lessonQuestions.length / PAGE_SIZE));
 
-  const correctQuizCount = useMemo(() => {
-    if (!submittedQuiz) return 0;
-    return visibleQuestions.reduce((acc, q) => {
-      const ans = selectedAnswers[q.id];
-      if (q.type === "choice" && ans === q.correctOptionIndex) return acc + 1;
-      if (q.type === "short_answer" && q.shortAnswerKey) {
-        const norm = (v: string) => v.trim().replace(",", ".");
-        if (typeof ans === "string" && norm(ans) === norm(q.shortAnswerKey))
-          return acc + 1;
-      }
-      return acc;
-    }, 0);
+  const quizGradingSummary = useMemo(() => {
+    if (!submittedQuiz) {
+      return { exactCorrectCount: 0, totalScoreRatio: 0 };
+    }
+    let exactCorrectCount = 0;
+    let totalScoreRatio = 0;
+    for (const q of visibleQuestions) {
+      const res = gradeLessonQuizQuestion(q, selectedAnswers[q.id]);
+      if (res.isFullyCorrect) exactCorrectCount += 1;
+      totalScoreRatio += res.scoreRatio;
+    }
+    return {
+      exactCorrectCount,
+      totalScoreRatio: Math.round(totalScoreRatio * 100) / 100,
+    };
   }, [submittedQuiz, visibleQuestions, selectedAnswers]);
+
+  const isGuestUser = currentUser.id === "guest" || currentUser.role === "guest";
+  const pageHasAnswerKeys = useMemo(
+    () => visibleQuestions.some((q) => hasGradableAnswerKey(q)),
+    [visibleQuestions],
+  );
 
   const canModerateComments =
     currentUser.role === "qtnd" || currentUser.role === "qtv";
@@ -532,6 +560,20 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
           )}
           <button
             type="button"
+            onClick={() =>
+              openFeedbackModal({
+                type: "lesson_error",
+                lessonId: lesson.id,
+                label: lesson.title,
+              })
+            }
+            className="p-1.5 rounded-lg border border-white/10 bg-white/5 text-slate-400 hover:text-rose-300 hover:border-rose-400/40 transition"
+            title="Báo lỗi nội dung bài giảng"
+          >
+            <AlertTriangle className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={onToggleFavorite}
             className={`p-1.5 rounded-lg border transition ${
               isFavorite
@@ -576,12 +618,13 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
               }}
             />
           )}
-          <div className="flex-1 min-h-0 rounded-t-2xl overflow-hidden bg-black">
+          <div ref={videoContainerRef} className="flex-1 min-h-0 rounded-t-2xl overflow-hidden bg-black">
             <LessonVideoFrame
               embedVideoUrl={embedVideoUrl}
               fallbackCmsVideo={fallbackCmsVideo}
               lessonId={lesson.id}
               title={lesson.videoTitle || lesson.title}
+              seekRequest={seekRequest}
             />
           </div>
           <div className="relative px-3.5 py-2 flex items-center justify-between gap-2 text-xs bg-[#090d20] border-t border-white/10 rounded-b-2xl shrink-0">
@@ -778,11 +821,28 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <span className="inline-block px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">
-                          Mục {kp.order} •{" "}
-                          {CATEGORY_LABELS[kp.category] || "Trọng tâm"}
-                        </span>
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-block px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">
+                            Mục {kp.order} •{" "}
+                            {CATEGORY_LABELS[kp.category] || "Trọng tâm"}
+                          </span>
+                          {typeof kp.videoTimestampSec === "number" &&
+                            Number.isFinite(kp.videoTimestampSec) &&
+                            kp.videoTimestampSec >= 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSeekToTimestamp(kp.videoTimestampSec as number)
+                                }
+                                title={`Tua video tới mốc ${formatVideoTimestamp(kp.videoTimestampSec)}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/40 text-cyan-200 text-[11px] font-mono font-bold transition cursor-pointer"
+                              >
+                                <Play className="w-2.5 h-2.5 fill-current" />
+                                <span>{formatVideoTimestamp(kp.videoTimestampSec)}</span>
+                              </button>
+                            )}
+                        </div>
                         <h4 className="text-sm font-bold text-white">
                           {kp.title}
                         </h4>
@@ -1070,30 +1130,131 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
                                       : "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10"
                               }`}
                             >
-                              <RichLessonContent content={opt} />
+                              <RichLessonContent content={opt} mode="inline" />
                             </button>
                           );
                         })}
                       </div>
                     )}
 
-                    {q.type === "short_answer" && (
-                      <input
-                        type="text"
-                        disabled={submittedQuiz}
-                        value={String(selectedAnswers[q.id] || "")}
-                        onChange={(e) =>
-                          setSelectedAnswers((prev) => ({
-                            ...prev,
-                            [q.id]: e.target.value,
-                          }))
-                        }
-                        placeholder="Nhập đáp án số..."
-                        className="w-full sm:w-56 px-2.5 py-1.5 rounded-lg bg-[#0d142c] border border-white/15 text-xs text-white"
-                      />
+                    {q.type === "true_false" && q.propositions && q.propositions.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] text-slate-400 italic">
+                          Chọn Đúng hoặc Sai cho từng mệnh đề (chấm lũy tiến chuẩn QĐ 764):
+                        </div>
+                        {q.propositions.map((prop) => {
+                          const currentMap =
+                            selectedAnswers[q.id] &&
+                            typeof selectedAnswers[q.id] === "object" &&
+                            !Array.isArray(selectedAnswers[q.id])
+                              ? (selectedAnswers[q.id] as Record<string, boolean>)
+                              : {};
+                          const pickedVal = currentMap[prop.id];
+                          const hasKey = typeof prop.isCorrect === "boolean";
+                          const isPropRight = submittedQuiz && hasKey && pickedVal === prop.isCorrect;
+                          const isPropWrong =
+                            submittedQuiz && hasKey && pickedVal !== undefined && pickedVal !== prop.isCorrect;
+
+                          return (
+                            <div
+                              key={prop.id}
+                              className={`px-2.5 py-2 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                                isPropRight
+                                  ? "bg-emerald-500/15 border-emerald-400/50 text-emerald-100"
+                                  : isPropWrong
+                                    ? "bg-rose-500/15 border-rose-400/50 text-rose-100"
+                                    : "bg-white/5 border-white/10 text-slate-200"
+                              }`}
+                            >
+                              <span className="flex items-baseline gap-1.5 min-w-0 flex-1">
+                                <strong className="text-cyan-300 uppercase shrink-0">{prop.id})</strong>
+                                <RichLessonContent content={prop.text} mode="inline" className="min-w-0" />
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {submittedQuiz && hasKey && (
+                                  <span className="text-[10px] font-bold text-emerald-300 mr-1">
+                                    Đáp án: {prop.isCorrect ? "Đúng" : "Sai"}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={submittedQuiz}
+                                  onClick={() =>
+                                    !submittedQuiz &&
+                                    setSelectedAnswers((prev) => {
+                                      const existing =
+                                        prev[q.id] && typeof prev[q.id] === "object"
+                                          ? (prev[q.id] as Record<string, boolean>)
+                                          : {};
+                                      return {
+                                        ...prev,
+                                        [q.id]: { ...existing, [prop.id]: true },
+                                      };
+                                    })
+                                  }
+                                  className={`px-2.5 py-1 rounded-md border text-[11px] font-bold transition ${
+                                    pickedVal === true
+                                      ? "bg-emerald-600 text-white border-emerald-400"
+                                      : "bg-white/5 text-slate-300 border-white/10 hover:text-white"
+                                  }`}
+                                >
+                                  Đúng
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={submittedQuiz}
+                                  onClick={() =>
+                                    !submittedQuiz &&
+                                    setSelectedAnswers((prev) => {
+                                      const existing =
+                                        prev[q.id] && typeof prev[q.id] === "object"
+                                          ? (prev[q.id] as Record<string, boolean>)
+                                          : {};
+                                      return {
+                                        ...prev,
+                                        [q.id]: { ...existing, [prop.id]: false },
+                                      };
+                                    })
+                                  }
+                                  className={`px-2.5 py-1 rounded-md border text-[11px] font-bold transition ${
+                                    pickedVal === false
+                                      ? "bg-rose-600 text-white border-rose-400"
+                                      : "bg-white/5 text-slate-300 border-white/10 hover:text-white"
+                                  }`}
+                                >
+                                  Sai
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
 
-                    {submittedQuiz && (
+                    {q.type === "short_answer" && (
+                      <div className="space-y-1">
+                        <input
+                          type="text"
+                          disabled={submittedQuiz}
+                          value={typeof selectedAnswers[q.id] === "string" ? String(selectedAnswers[q.id]) : ""}
+                          onChange={(e) =>
+                            setSelectedAnswers((prev) => ({
+                              ...prev,
+                              [q.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Nhập đáp án số..."
+                          className="w-full sm:w-56 px-2.5 py-1.5 rounded-lg bg-[#0d142c] border border-white/15 text-xs text-white"
+                        />
+                        {submittedQuiz && q.shortAnswerKey && (
+                          <div className="text-[11px] text-emerald-300 font-semibold">
+                            Đáp án chuẩn: {q.shortAnswerKey}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {submittedQuiz && q.explanation && (
                       <div className="p-2 rounded-lg bg-emerald-950/35 border border-emerald-500/25 text-slate-200">
                         <strong className="text-emerald-300">Lời giải: </strong>
                         <RichLessonContent content={q.explanation} />
@@ -1102,24 +1263,47 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
                   </div>
                 ))}
 
-                <div className="flex items-center justify-between pt-1">
-                  {submittedQuiz ? (
-                    <div className="text-xs font-bold text-emerald-300">
-                      Kết quả trang này: {correctQuizCount} /{" "}
-                      {visibleQuestions.length} câu đúng
-                    </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  {isGuestUser && !pageHasAnswerKeys ? (
+                    <>
+                      <span className="text-xs text-amber-200 flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Đăng nhập tài khoản Học sinh miễn phí để chấm điểm tự động và xem lời giải chi tiết.</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigateTo("auth-login")}
+                        className="px-3.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold transition cursor-pointer"
+                      >
+                        Đăng nhập để chấm bài
+                      </button>
+                    </>
                   ) : (
-                    <span className="text-xs text-slate-400">
-                      Chọn đáp án rồi bấm Chấm bài ngay bên phải.
-                    </span>
+                    <>
+                      {submittedQuiz ? (
+                        <div className="text-xs font-bold text-emerald-300">
+                          Kết quả trang này: {quizGradingSummary.exactCorrectCount} /{" "}
+                          {visibleQuestions.length} câu đúng trọn vẹn
+                          {quizGradingSummary.totalScoreRatio !== quizGradingSummary.exactCorrectCount && (
+                            <span className="text-cyan-300 font-normal ml-1.5">
+                              (Điểm lũy tiến: {quizGradingSummary.totalScoreRatio.toFixed(2)} / {visibleQuestions.length})
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">
+                          Chọn đáp án rồi bấm Chấm bài ngay bên phải.
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSubmittedQuiz((s) => !s)}
+                        className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
+                      >
+                        {submittedQuiz ? "Làm lại trang này" : "Chấm bài tập"}
+                      </button>
+                    </>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setSubmittedQuiz((s) => !s)}
-                    className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
-                  >
-                    {submittedQuiz ? "Làm lại trang này" : "Chấm bài tập"}
-                  </button>
                 </div>
               </>
             )}

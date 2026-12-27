@@ -38,7 +38,7 @@ final class ProgressRepository
                COUNT(*)::int AS total_attempts,
                COUNT(*) FILTER (WHERE ma_de IS NOT NULL)::int AS exam_attempts,
                COUNT(*) FILTER (WHERE ma_bai_luyen_tap IS NOT NULL)::int AS practice_attempts,
-               ROUND(AVG(tong_diem)::numeric, 2) AS avg_score,
+               ROUND(AVG(tong_diem) FILTER (WHERE trang_thai IN ('da_nop', 'da_cham'))::numeric, 2) AS avg_score,
                COALESCE(SUM(so_cau_dung), 0)::int AS total_correct,
                COALESCE(SUM(so_cau_sai), 0)::int AS total_wrong,
                COALESCE(SUM(so_cau_bo_trong), 0)::int AS total_unanswered
@@ -81,7 +81,7 @@ final class ProgressRepository
                m.ma_mon,
                m.ten_mon,
                COUNT(bl.ma_bai_lam)::int AS attempt_count,
-               ROUND(AVG(bl.tong_diem)::numeric, 2) AS avg_score,
+               ROUND(AVG(bl.tong_diem) FILTER (WHERE bl.trang_thai IN ('da_nop', 'da_cham'))::numeric, 2) AS avg_score,
                COALESCE(SUM(bl.so_cau_dung), 0)::int AS total_correct,
                COALESCE(SUM(bl.so_cau_sai), 0)::int AS total_wrong,
                COALESCE(SUM(bl.so_cau_bo_trong), 0)::int AS total_unanswered
@@ -173,6 +173,8 @@ final class ProgressRepository
                c.la_trong_tam,
                COALESCE(ans.total_q, 0)::int AS total_q,
                COALESCE(ans.correct_q, 0)::int AS correct_q,
+               COALESCE(ans.earned_score, 0)::float AS earned_score,
+               COALESCE(ans.max_score, 0)::float AS max_score,
                COALESCE(les.completed_lessons, 0)::int AS completed_lessons,
                COALESCE(les.total_lessons, 0)::int AS total_lessons
              FROM chu_de c
@@ -181,7 +183,9 @@ final class ProgressRepository
                SELECT
                    ranked.ma_chu_de,
                    COUNT(*)::int AS total_q,
-                   COUNT(*) FILTER (WHERE ranked.diem_dat >= ranked.diem_toi_da AND ranked.diem_toi_da > 0)::int AS correct_q
+                   COUNT(*) FILTER (WHERE ranked.diem_dat >= ranked.diem_toi_da AND ranked.diem_toi_da > 0)::int AS correct_q,
+                   COALESCE(SUM(GREATEST(0, COALESCE(ranked.diem_dat, 0))), 0)::float AS earned_score,
+                   COALESCE(SUM(CASE WHEN ranked.diem_toi_da > 0 THEN ranked.diem_toi_da ELSE 0 END), 0)::float AS max_score
                  FROM (
                    SELECT ctl.*, q.ma_chu_de,
                           ROW_NUMBER() OVER (
@@ -219,7 +223,9 @@ final class ProgressRepository
         foreach ($rows as $r) {
             $totalQ = (int)$r['total_q'];
             $correctQ = (int)$r['correct_q'];
-            $classified = Mastery::classifyTopicMastery($correctQ, $totalQ);
+            $earnedScore = (float)($r['earned_score'] ?? 0.0);
+            $maxScore = (float)($r['max_score'] ?? 0.0);
+            $classified = Mastery::classifyTopicMasteryByScore($earnedScore, $maxScore, $totalQ, $correctQ);
 
             $resultList[] = [
                 'ma_mon' => $r['ma_mon'],

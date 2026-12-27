@@ -16,6 +16,7 @@ final class AIRepository
 {
     public const FREE_DAILY_LIMIT = 10;
     public const VIP_DAILY_LIMIT = 50;
+    public const VN_TODAY_SQL = "(NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date";
 
     public function __construct(private readonly PDO $pdo)
     {
@@ -61,7 +62,7 @@ final class AIRepository
         $dailyLimit = $isVip ? self::VIP_DAILY_LIMIT : self::FREE_DAILY_LIMIT;
 
         $stmt = $this->pdo->prepare(
-            'SELECT so_luot FROM han_muc_ai_ngay WHERE ma_tai_khoan = :acc AND ngay = CURRENT_DATE'
+            'SELECT so_luot FROM han_muc_ai_ngay WHERE ma_tai_khoan = :acc AND ngay = ' . self::VN_TODAY_SQL
         );
         $stmt->execute([':acc' => $accountId]);
         $usedToday = (int)($stmt->fetchColumn() ?: 0);
@@ -78,7 +79,7 @@ final class AIRepository
     {
         $stmt = $this->pdo->prepare(
             'INSERT INTO han_muc_ai_ngay(ma_tai_khoan, ngay, so_luot)
-             VALUES (:acc, CURRENT_DATE, 1)
+             VALUES (:acc, ' . self::VN_TODAY_SQL . ', 1)
              ON CONFLICT (ma_tai_khoan, ngay) DO UPDATE
                SET so_luot = han_muc_ai_ngay.so_luot + 1
              RETURNING so_luot'
@@ -92,7 +93,7 @@ final class AIRepository
         $stmt = $this->pdo->prepare(
             'UPDATE han_muc_ai_ngay
              SET so_luot = GREATEST(0, so_luot - 1)
-             WHERE ma_tai_khoan = :acc AND ngay = CURRENT_DATE'
+             WHERE ma_tai_khoan = :acc AND ngay = ' . self::VN_TODAY_SQL
         );
         $stmt->execute([':acc' => $accountId]);
     }

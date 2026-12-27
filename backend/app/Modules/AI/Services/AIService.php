@@ -521,7 +521,7 @@ final class AIService
                 'resolvedTopic' => $resolvedTopic,
                 'resolvedGrade' => $questionContext['khoi_lop'] ?? null,
             ];
-        });
+        }, [UnitOfWork::LOCK_AI_QUOTA_NAMESPACE, UnitOfWork::hashUuidToInt($accountId)]);
 
         // Đọc hồ sơ học tập (`tien_do_chu_de`) NGOÀI Tx1 để mọi lỗi đọc fail-safe tuyệt đối không làm abort transaction PostgreSQL.
         $studentProfile = null;
@@ -2207,11 +2207,15 @@ final class AIService
             throw new BadRequestException('Thiếu nội dung câu hỏi cần giải thích');
         }
 
-        $quotaBefore = $repo->getQuota($accountId);
-        if ($quotaBefore['remainingToday'] <= 0) {
-            throw new ForbiddenException('Bạn đã sử dụng hết hạn mức hỏi AI trong ngày hôm nay.', 'AI_DAILY_QUOTA_EXCEEDED');
-        }
-        $repo->incrementDailyUsage($accountId);
+        // Giữ chỗ quota nguyên tử dưới pg_advisory_xact_lock trước khi gọi dịch vụ AI bên ngoài
+        UnitOfWork::withTransaction(static function (PDO $txPdo) use ($accountId): void {
+            $txRepo = new AIRepository($txPdo);
+            $quotaBefore = $txRepo->getQuota($accountId);
+            if ($quotaBefore['remainingToday'] <= 0) {
+                throw new ForbiddenException('Bạn đã sử dụng hết hạn mức hỏi AI trong ngày hôm nay.', 'AI_DAILY_QUOTA_EXCEEDED');
+            }
+            $txRepo->incrementDailyUsage($accountId);
+        }, [UnitOfWork::LOCK_AI_QUOTA_NAMESPACE, UnitOfWork::hashUuidToInt($accountId)]);
 
         $officialExp = $q ? (string)($q['loi_giai'] ?? '') : trim((string)($body['officialExplanation'] ?? ''));
         $correctStr = $q
@@ -2223,44 +2227,49 @@ final class AIService
         $explanation = '';
         $mode = 'fallback';
 
-        if (self::isPythonAiConfigured()) {
-            $pyRes = self::callPythonAiService('/chat/explain-mistake', [
-                'question_content' => $qContent,
-                'student_answer' => $studentAnswer,
-                'correct_answer' => $correctStr,
-                'official_explanation' => $officialExp,
-                'subject_name' => $subjectName,
-                'topic_name' => $topicName,
-            ], 20);
-            if ($pyRes !== null && is_string($pyRes['explanation'] ?? null) && trim($pyRes['explanation']) !== '') {
-                $explanation = trim($pyRes['explanation']);
-                $mode = 'live_python_rag';
-            }
-        }
-
-        if ($explanation === '') {
-            $cfg = self::resolveLlmConfig();
-            if ($cfg['apiKey'] !== '') {
-                $prompt = sprintf(
-                    "Bạn là gia sư AI môn %s (chủ đề: %s).\nHọc sinh vừa làm sai câu hỏi sau:\n"
-                    . "ĐỀ BÀI: %s\nĐÁP ÁN HỌC SINH CHỌN: %s\nĐÁP ÁN ĐÚNG: %s\nLỜI GIẢI THAM KHẢO: %s\n\n"
-                    . "Hãy giải thích ngắn gọn, dễ hiểu bằng tiếng Việt (LaTeX $...$ nếu cần):\n"
-                    . "1. Chỉ ra lỗi sai thường gặp dẫn tới lựa chọn của học sinh.\n"
-                    . "2. Hướng dẫn từng bước để tìm đáp án đúng.\n"
-                    . "3. Một mẹo ghi nhớ nhanh.",
-                    $subjectName ?: 'THPT',
-                    $topicName ?: 'Tổng hợp',
-                    $qContent,
-                    $studentAnswer ?: '(Bỏ trống)',
-                    $correctStr,
-                    $officialExp
-                );
-                $resText = self::invokeLlm($cfg, 'Bạn là gia sư AI THPT tận tâm.', [['role' => 'user', 'content' => $prompt]], 0.2, 800);
-                if ($resText !== null) {
-                    $explanation = $resText;
-                    $mode = 'live_gemini_rag';
+        try {
+            if (self::isPythonAiConfigured()) {
+                $pyRes = self::callPythonAiService('/chat/explain-mistake', [
+                    'question_content' => $qContent,
+                    'student_answer' => $studentAnswer,
+                    'correct_answer' => $correctStr,
+                    'official_explanation' => $officialExp,
+                    'subject_name' => $subjectName,
+                    'topic_name' => $topicName,
+                ], 20);
+                if ($pyRes !== null && is_string($pyRes['explanation'] ?? null) && trim($pyRes['explanation']) !== '') {
+                    $explanation = trim($pyRes['explanation']);
+                    $mode = 'live_python_rag';
                 }
             }
+
+            if ($explanation === '') {
+                $cfg = self::resolveLlmConfig();
+                if ($cfg['apiKey'] !== '') {
+                    $prompt = sprintf(
+                        "Bạn là gia sư AI môn %s (chủ đề: %s).\nHọc sinh vừa làm sai câu hỏi sau:\n"
+                        . "ĐỀ BÀI: %s\nĐÁP ÁN HỌC SINH CHỌN: %s\nĐÁP ÁN ĐÚNG: %s\nLỜI GIẢI THAM KHẢO: %s\n\n"
+                        . "Hãy giải thích ngắn gọn, dễ hiểu bằng tiếng Việt (LaTeX $...$ nếu cần):\n"
+                        . "1. Chỉ ra lỗi sai thường gặp dẫn tới lựa chọn của học sinh.\n"
+                        . "2. Hướng dẫn từng bước để tìm đáp án đúng.\n"
+                        . "3. Một mẹo ghi nhớ nhanh.",
+                        $subjectName ?: 'THPT',
+                        $topicName ?: 'Tổng hợp',
+                        $qContent,
+                        $studentAnswer ?: '(Bỏ trống)',
+                        $correctStr,
+                        $officialExp
+                    );
+                    $resText = self::invokeLlm($cfg, 'Bạn là gia sư AI THPT tận tâm.', [['role' => 'user', 'content' => $prompt]], 0.2, 800);
+                    if ($resText !== null) {
+                        $explanation = $resText;
+                        $mode = 'live_gemini_rag';
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->refundChatTurn($accountId);
+            throw $e;
         }
 
         if ($explanation === '') {

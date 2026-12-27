@@ -50,14 +50,17 @@ const MainAppContent: React.FC = () => {
     setSidebarOpen,
     isSearchPaletteOpen,
     setSearchPaletteOpen,
-    screenParams
+    screenParams,
+    feedbackModalOpen,
+    feedbackModalContext,
+    openFeedbackModal,
+    closeFeedbackModal,
   } = useApp();
 
   // Modals state
   const [showVIPModal, setShowVIPModal] = useState<boolean>(false);
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [showTrialModal, setShowTrialModal] = useState<boolean>(false);
-  const [showFeedbackModal, setShowFeedbackModal] = useState<boolean>(false);
 
   // Injected context for AI assistant
   const [aiContextQuestion, setAiContextQuestion] = useState<Question | null>(null);
@@ -361,7 +364,7 @@ const MainAppContent: React.FC = () => {
           {viewportContent}
         </QtndWorkspaceLayout>
         <UserProfileModal isOpen={showProfileModal} onClose={() => setShowProfileModal(false)} />
-        <FeedbackModal isOpen={showFeedbackModal} onClose={() => setShowFeedbackModal(false)} />
+        <FeedbackModal isOpen={feedbackModalOpen} onClose={closeFeedbackModal} context={feedbackModalContext} />
         <ScreenNavigatorModal
           isOpen={isSearchPaletteOpen}
           onClose={() => setSearchPaletteOpen(false)}
@@ -383,7 +386,7 @@ const MainAppContent: React.FC = () => {
       <Navbar
         onOpenVIPModal={() => setShowVIPModal(true)}
         onOpenProfileModal={() => setShowProfileModal(true)}
-        onOpenFeedbackModal={() => setShowFeedbackModal(true)}
+        onOpenFeedbackModal={() => openFeedbackModal()}
       />
 
       {/* 5. Main Dynamic Viewport */}
@@ -407,7 +410,7 @@ const MainAppContent: React.FC = () => {
 
           <div className="flex flex-wrap items-center justify-center gap-4 text-xs">
             <button
-              onClick={() => setShowFeedbackModal(true)}
+              onClick={() => openFeedbackModal()}
               className="hover:text-cyan-300 transition interactive-bounce"
             >
               Góp ý & Báo lỗi
@@ -436,7 +439,7 @@ const MainAppContent: React.FC = () => {
           navigateTo('auth-register');
         }}
       />
-      <FeedbackModal isOpen={showFeedbackModal} onClose={() => setShowFeedbackModal(false)} />
+      <FeedbackModal isOpen={feedbackModalOpen} onClose={closeFeedbackModal} context={feedbackModalContext} />
       <ScreenNavigatorModal
         isOpen={isSearchPaletteOpen}
         onClose={() => setSearchPaletteOpen(false)}

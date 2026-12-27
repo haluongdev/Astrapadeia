@@ -17,6 +17,7 @@ final class UnitOfWork
     public const LOCK_ACCOUNT_INVITE = [20261027, 4002];
     public const LOCK_PRACTICE_SESSION_NAMESPACE = 20261121;
     public const LOCK_EXAM_SUBMIT_NAMESPACE = 20261122;
+    public const LOCK_AI_QUOTA_NAMESPACE = 20261123;
 
     /**
      * Exact port of TypeScript `hashUuidToInt(uuid: string): number` / `hashStringToInt(str: string): number`:

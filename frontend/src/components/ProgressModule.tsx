@@ -29,6 +29,7 @@ const SUBJECT_CODE_TO_UI: Record<string, string> = {
   SINH_HOC: 'sinh',
   LICH_SU: 'su',
   DIA_LI: 'dia',
+  TIENG_ANH: 'anh',
 };
 
 const CAP_DO_LABEL: Record<string, 'Yếu' | 'Trung bình' | 'Khá' | 'Tốt'> = {

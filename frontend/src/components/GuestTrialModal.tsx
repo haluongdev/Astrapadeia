@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Play, Check, X, RotateCcw, Award, Sparkles, UserPlus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { RichLessonContent } from './common/RichLessonContent';
+import { resolveQuestionImageUrl } from './admin/qtnd/qtndTypes';
 
 interface GuestTrialModalProps {
   isOpen: boolean;
@@ -68,9 +70,25 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
                   <span>{currentQ.topic}</span>
                 </div>
 
-                <p className="text-sm text-slate-100 font-medium whitespace-pre-line leading-relaxed">
-                  {currentQ.content}
-                </p>
+                <div className="text-sm text-slate-100 font-medium leading-relaxed">
+                  <RichLessonContent content={currentQ.content} />
+                </div>
+
+                {(() => {
+                  const resolvedImg = resolveQuestionImageUrl(currentQ.imageUrl);
+                  if (!resolvedImg) return null;
+                  return (
+                    <div className="flex justify-center">
+                      <img
+                        src={resolvedImg}
+                        alt="Hình minh họa câu hỏi"
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        className="max-h-56 rounded-lg border border-white/10 bg-white/95 p-1 object-contain"
+                      />
+                    </div>
+                  );
+                })()}
 
                 {currentQ.options && (
                   <div className="space-y-2">
@@ -87,7 +105,7 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
                           }`}
                         >
                           <div
-                            className={`w-5 h-5 rounded-full border flex items-center justify-center text-xs font-bold ${
+                            className={`w-5 h-5 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 ${
                               isSelected
                                 ? 'border-cyan-400 bg-cyan-400 text-slate-950'
                                 : 'border-slate-500 text-slate-400'
@@ -95,7 +113,7 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
                           >
                             {['A', 'B', 'C', 'D'][idx]}
                           </div>
-                          <span>{opt}</span>
+                          <RichLessonContent content={opt} mode="inline" className="min-w-0 flex-1" />
                         </div>
                       );
                     })}

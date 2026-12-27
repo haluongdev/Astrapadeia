@@ -441,16 +441,36 @@ final class SystemService
         if (mb_strlen($content) < 3) {
             throw new BadRequestException('Nội dung góp ý phải có ít nhất 3 ký tự');
         }
-        $relatedId = isset($body['relatedId']) ? trim((string)$body['relatedId']) : trim((string)($body['doi_tuong'] ?? ''));
+        $questionId = isset($body['questionId']) && is_string($body['questionId']) ? trim($body['questionId']) : '';
+        $lessonId = isset($body['lessonId']) && is_string($body['lessonId']) ? trim($body['lessonId']) : '';
+        $examId = isset($body['examId']) && is_string($body['examId']) ? trim($body['examId']) : '';
+        $relatedId = isset($body['relatedId']) && trim((string)$body['relatedId']) !== ''
+            ? trim((string)$body['relatedId'])
+            : ($questionId !== ''
+                ? $questionId
+                : ($lessonId !== ''
+                    ? $lessonId
+                    : ($examId !== '' ? $examId : trim((string)($body['doi_tuong'] ?? '')))));
+
+        if ($loai === 'gop_y') {
+            if ($questionId !== '' || $examId !== '') {
+                $loai = 'loi_cau_hoi';
+            } elseif ($lessonId !== '') {
+                $loai = 'loi_bai_giang';
+            }
+        }
 
         $inserted = [];
-        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $loai, $relatedId, $content, &$inserted): void {
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $loai, $relatedId, $questionId, $lessonId, $examId, $content, &$inserted): void {
             $repo = new SystemRepository($pdo);
             $inserted = $repo->insertFeedback($actorId, $loai, $relatedId !== '' ? $relatedId : null, $content);
-            (new AuditLogRepository($pdo))->record($actorId, 'FEEDBACK_SUBMIT', (string)($inserted['ma_phan_hoi'] ?? ''), [
+            (new AuditLogRepository($pdo))->record($actorId, 'FEEDBACK_SUBMIT', (string)($inserted['ma_phan_hoi'] ?? ''), array_filter([
                 'loai' => $loai,
-                'doi_tuong' => $relatedId,
-            ]);
+                'doi_tuong' => $relatedId !== '' ? $relatedId : null,
+                'questionId' => $questionId !== '' ? $questionId : null,
+                'lessonId' => $lessonId !== '' ? $lessonId : null,
+                'examId' => $examId !== '' ? $examId : null,
+            ], static fn (mixed $v): bool => $v !== null));
         });
 
         return [

@@ -246,7 +246,14 @@ export const notificationsApi = {
 
 export const feedbackApi = {
   list: () => commonApi.get<{ items: FeedbackRow[]; isStaff: boolean }>('/feedback'),
-  create: (body: { type: 'question_error' | 'lesson_error' | 'general'; content: string; relatedId?: string }) =>
+  create: (body: {
+    type: 'question_error' | 'lesson_error' | 'general';
+    content: string;
+    relatedId?: string;
+    questionId?: string;
+    lessonId?: string;
+    examId?: string;
+  }) =>
     commonApi.post<{ ok: boolean; item: FeedbackRow }>('/feedback', body),
   reply: (id: string, response: string, status: 'da_xu_ly' | 'dang_xu_ly' | 'tu_choi' = 'da_xu_ly') =>
     commonApi.patch<{ ok: boolean; id: string; status: string; response: string }>(`/feedback/${encodeURIComponent(id)}/reply`, { response, status }),

@@ -138,6 +138,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     currentUser,
     submitExamOrPractice,
     submitFeedback,
+    openFeedbackModal,
     refreshLearningState,
     activeScreenId,
     screenParams,
@@ -1084,6 +1085,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                       { code: 'SINH_HOC', name: 'Sinh học' },
                       { code: 'LICH_SU', name: 'Lịch sử' },
                       { code: 'DIA_LI', name: 'Địa lí' },
+                      { code: 'TIENG_ANH', name: 'Tiếng Anh' },
                     ]
                 ).map(s => (
                   <button
@@ -1624,8 +1626,9 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                                 : 'bg-rose-950/30 border-rose-500/40 text-rose-200'
                             }`}
                           >
-                            <span className="font-medium">
-                              <strong>{prop.id})</strong> {prop.text}
+                            <span className="font-medium flex items-baseline gap-1.5 min-w-0 flex-1">
+                              <strong className="shrink-0">{prop.id})</strong>
+                              <RichLessonContent content={prop.text} mode="inline" className="min-w-0" />
                             </span>
                             <div className="flex items-center gap-3 text-[11px] shrink-0">
                               <span>
@@ -1669,13 +1672,29 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                           <Sparkles className="w-3.5 h-3.5" />
                           <span>Lời giải chi tiết & Giải thích:</span>
                         </div>
-                        <button
-                          onClick={() => onAskAIQuestion(q)}
-                          className="text-indigo-300 hover:text-cyan-300 font-semibold flex items-center gap-1"
-                        >
-                          <Bot className="w-3.5 h-3.5" />
-                          <span>Hỏi thêm AI</span>
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openFeedbackModal({
+                                type: 'question_error',
+                                questionId: q.id,
+                                label: q.topic,
+                              })
+                            }
+                            className="text-slate-400 hover:text-rose-300 font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            <span>Báo lỗi</span>
+                          </button>
+                          <button
+                            onClick={() => onAskAIQuestion(q)}
+                            className="text-indigo-300 hover:text-cyan-300 font-semibold flex items-center gap-1"
+                          >
+                            <Bot className="w-3.5 h-3.5" />
+                            <span>Hỏi thêm AI</span>
+                          </button>
+                        </div>
                       </div>
                       <div className="text-slate-300 leading-relaxed">
                         <RichLessonContent content={q.explanation} />
@@ -1745,9 +1764,15 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                       <span className="hidden sm:inline">Hỏi AI câu này</span>
                     </button>
 
-                    {/* Report Error button */}
+                    {/* Report Error button — mở FeedbackModal dùng chung kèm questionId cho deep-link QTND */}
                     <button
-                      onClick={() => setShowFeedbackModal(true)}
+                      onClick={() =>
+                        openFeedbackModal({
+                          type: 'question_error',
+                          questionId: currentQ.id,
+                          label: currentQ.topic,
+                        })
+                      }
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-white/5 transition"
                       title="Báo lỗi câu hỏi"
                     >
@@ -1806,7 +1831,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                             {['A', 'B', 'C', 'D'][idx]}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <RichLessonContent content={opt} />
+                            <RichLessonContent content={opt} mode="inline" />
                           </div>
                         </div>
                       );
@@ -1828,9 +1853,9 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                             key={prop.id}
                             className="p-3.5 rounded-xl bg-[#0a0e22] border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                           >
-                            <span className="text-slate-200 font-medium flex-1">
-                              <strong className="text-cyan-300 mr-1.5">{prop.id})</strong>
-                              {prop.text}
+                            <span className="text-slate-200 font-medium flex-1 flex items-baseline gap-1.5 min-w-0">
+                              <strong className="text-cyan-300 shrink-0">{prop.id})</strong>
+                              <RichLessonContent content={prop.text} mode="inline" className="min-w-0" />
                             </span>
                             <div className="flex items-center gap-2 self-end sm:self-auto">
                               <button

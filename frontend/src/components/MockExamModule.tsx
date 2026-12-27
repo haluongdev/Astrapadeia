@@ -27,6 +27,7 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { RichLessonContent } from './common/RichLessonContent';
 import { resolveQuestionImageUrl } from '../utils/questionMedia';
 import {
   getDisplayedOptionEntries,
@@ -153,6 +154,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     examSubmissions,
     submitExamOrPractice,
     refreshLearningState,
+    openFeedbackModal,
     activeScreenId,
     screenParams,
     navigateTo
@@ -1799,7 +1801,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                         </div>
                       </div>
 
-                      <p className="text-sm text-slate-100 font-medium whitespace-pre-line">{item.content}</p>
+                      <div className="text-sm text-slate-100 font-medium leading-relaxed">
+                        <RichLessonContent content={item.content || ''} />
+                      </div>
 
                       {(() => {
                         const matchedQ =
@@ -1889,9 +1893,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                                       key={entry.originalIdx}
                                       className={`px-3 py-2 rounded-lg border flex items-center justify-between gap-2 ${rowCls}`}
                                     >
-                                      <span className="min-w-0">
-                                        <strong className="mr-1.5">{entry.label}.</strong>
-                                        {entry.text}
+                                      <span className="min-w-0 flex items-baseline gap-1.5">
+                                        <strong className="shrink-0">{entry.label}.</strong>
+                                        <RichLessonContent content={entry.text} mode="inline" className="min-w-0" />
                                       </span>
                                       <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold">
                                         {isStudentChoice && (
@@ -1902,6 +1906,53 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                                         {isCorrectChoice && (
                                           <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 text-emerald-200 border border-emerald-400/40">
                                             Đáp án đúng
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {item.format === 'dung_sai' && Array.isArray(item.questionData?.menh_de) && (
+                              <div className="space-y-1.5 text-xs">
+                                {(item.questionData.menh_de as Array<{ id?: string; text?: string; noi_dung?: string }>).map((prop, pIdx) => {
+                                  const pId = String(prop.id || ['a', 'b', 'c', 'd'][pIdx] || pIdx);
+                                  const pText = String(prop.text ?? prop.noi_dung ?? '');
+                                  const userMap = (item.userAnswer as Record<string, any> | undefined)?.selectedPropositions
+                                    ?? (item.userAnswer as Record<string, any> | undefined)?.menh_de
+                                    ?? {};
+                                  const picked = typeof userMap[pId] === 'boolean' ? userMap[pId] : undefined;
+                                  const expectedMap = (item.correctAnswer?.menh_de ?? {}) as Record<string, boolean>;
+                                  const expected = typeof expectedMap[pId] === 'boolean' ? expectedMap[pId] : undefined;
+                                  const propRight =
+                                    serverResult.canShowSolutions !== false && expected !== undefined
+                                      ? picked === expected
+                                      : undefined;
+                                  return (
+                                    <div
+                                      key={pId}
+                                      className={`px-3 py-2 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                                        propRight === true
+                                          ? 'border-emerald-500/40 bg-emerald-950/25 text-emerald-100'
+                                          : propRight === false
+                                          ? 'border-rose-500/40 bg-rose-950/25 text-rose-100'
+                                          : 'border-white/10 bg-black/25 text-slate-300'
+                                      }`}
+                                    >
+                                      <span className="min-w-0 flex-1 flex items-baseline gap-1.5">
+                                        <strong className="text-cyan-300 uppercase shrink-0">{pId})</strong>
+                                        <RichLessonContent content={pText} mode="inline" className="min-w-0" />
+                                      </span>
+                                      <div className="flex items-center gap-2 shrink-0 text-[11px]">
+                                        <span>
+                                          Bạn chọn:{' '}
+                                          <strong>{picked === undefined ? 'Bỏ trống' : picked ? 'Đúng' : 'Sai'}</strong>
+                                        </span>
+                                        {serverResult.canShowSolutions !== false && expected !== undefined && (
+                                          <span className="text-emerald-300">
+                                            • Đáp án: <strong>{expected ? 'Đúng' : 'Sai'}</strong>
                                           </span>
                                         )}
                                       </div>
@@ -1949,28 +2000,52 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                       {serverResult.canShowSolutions !== false && item.explanation && (
                         <div className="p-3.5 rounded-xl bg-[#080d22] border border-indigo-500/20 text-xs text-slate-300 space-y-1">
                           <strong className="text-cyan-300 block">Lời giải chi tiết:</strong>
-                          <p className="whitespace-pre-line leading-relaxed">{item.explanation}</p>
+                          <div className="leading-relaxed">
+                            <RichLessonContent content={item.explanation} />
+                          </div>
                         </div>
                       )}
 
-                      <div className="flex justify-end pt-1">
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                         <button
+                          type="button"
                           onClick={() =>
+                            openFeedbackModal({
+                              type: 'question_error',
+                              questionId: item.questionId,
+                              examId: serverResult.examId,
+                              label: `Câu ${idx + 1} · ${serverResult.examTitle}`,
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-rose-500/15 text-slate-300 hover:text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition border border-white/10 hover:border-rose-400/30 cursor-pointer"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <span>Báo lỗi câu này</span>
+                        </button>
+                        <button
+                          onClick={() => {
+                            const rawSub = String(item.subjectId || serverResult.subjectId || activeExam?.ma_mon || 'TOAN').toUpperCase();
+                            const resolvedUiSubject = SUBJECT_CODE_TO_UI[rawSub] ?? rawSub.toLowerCase();
                             onAskAIQuestion({
                               id: item.questionId,
-                              subjectId: 'toan',
+                              subjectId: resolvedUiSubject,
                               grade: 12,
                               chapterId: item.topicId,
                               topic: item.topicName || item.topicId,
-                              type: 'choice',
+                              type:
+                                item.format === 'dung_sai'
+                                  ? 'true_false'
+                                  : item.format === 'tra_loi_ngan'
+                                  ? 'short_answer'
+                                  : 'choice',
                               level: 'nhan_biet',
                               content: item.content || '',
                               explanation: item.explanation || '',
                               accessTier: 'free',
                               status: 'published',
                               points: item.maxScore,
-                            })
-                          }
+                            });
+                          }}
                           className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 text-cyan-300 text-xs font-semibold flex items-center gap-1.5 transition border border-cyan-400/30 cursor-pointer"
                         >
                           <Bot className="w-3.5 h-3.5" />
@@ -2140,10 +2215,25 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2 sm:gap-3">
                       <span className="text-xs text-amber-300 font-bold font-mono">
                         Điểm tối đa: {currentQ.points}đ
                       </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openFeedbackModal({
+                            type: 'question_error',
+                            questionId: currentQ.id,
+                            examId: activeExam?.ma_de,
+                            label: `Câu ${currentQuestionIndex + 1} · ${activeExam?.tieu_de || ''}`,
+                          })
+                        }
+                        title="Báo lỗi câu hỏi / đề thi"
+                        className="p-1.5 rounded-xl border border-white/10 bg-white/5 text-slate-400 hover:text-rose-300 hover:border-rose-400/40 transition cursor-pointer"
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         onClick={() => handleToggleFlag(currentQ.id)}
                         data-testid="flag-question-btn"
@@ -2161,9 +2251,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                     </div>
                   </div>
 
-                  <p className="text-base text-slate-100 font-medium whitespace-pre-line leading-relaxed">
-                    {currentQ.content}
-                  </p>
+                  <div className="text-base text-slate-100 font-medium leading-relaxed">
+                    <RichLessonContent content={currentQ.content} />
+                  </div>
 
                   {(() => {
                     const resolvedImgUrl = resolveQuestionImageUrl(currentQ.imageUrl);
@@ -2211,7 +2301,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                             >
                               {entry.label}
                             </div>
-                            <span>{entry.text}</span>
+                            <RichLessonContent content={entry.text} mode="inline" className="min-w-0 flex-1" />
                           </div>
                         );
                       })}
@@ -2231,9 +2321,9 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                             key={prop.id}
                             className="p-3.5 rounded-xl bg-[#0a0e22] border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                           >
-                            <span className="text-slate-200 font-medium flex-1">
-                              <strong className="text-cyan-400 uppercase mr-1.5">{prop.id})</strong>
-                              {prop.text}
+                            <span className="text-slate-200 font-medium flex-1 flex items-baseline gap-1.5 min-w-0">
+                              <strong className="text-cyan-400 uppercase shrink-0">{prop.id})</strong>
+                              <RichLessonContent content={prop.text} mode="inline" className="min-w-0" />
                             </span>
                             <div className="flex items-center gap-2 shrink-0">
                               <button

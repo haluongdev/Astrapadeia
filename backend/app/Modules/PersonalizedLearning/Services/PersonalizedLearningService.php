@@ -152,6 +152,7 @@ final class PersonalizedLearningService
                 $aiRepo->isAiEnabledInSystemSettings()
                 && $aiRepo->isAiPersonalizationAllowed($accountId)
             ) {
+                UnitOfWork::acquireAdvisoryLock($pdo, UnitOfWork::LOCK_AI_QUOTA_NAMESPACE, UnitOfWork::hashUuidToInt($accountId));
                 $aiQuota = $aiRepo->getQuota($accountId);
                 if ($aiQuota['remainingToday'] > 0) {
                     $aiSummary = AIService::analyzeRoadmapSummary([
@@ -169,6 +170,7 @@ final class PersonalizedLearningService
                 }
             }
 
+            $vnToday = AIRepository::VN_TODAY_SQL;
             $insRoadmap = $pdo->prepare(
                 "INSERT INTO lo_trinh_hoc_tap (
                    ma_lo_trinh, ma_ho_so, phien_ban, danh_gia_diem_yeu,
@@ -176,7 +178,7 @@ final class PersonalizedLearningService
                  )
                  VALUES (
                    :lt, :hs, :ver, CAST(:weak AS jsonb),
-                   true, CURRENT_DATE, GREATEST(COALESCE(CAST(:end_date AS date), (CURRENT_DATE + INTERVAL '90 days')::date), CURRENT_DATE), :warn, :note
+                   true, {$vnToday}, GREATEST(COALESCE(CAST(:end_date AS date), ({$vnToday} + INTERVAL '90 days')::date), {$vnToday}), :warn, :note
                  )
                  RETURNING
                    ma_lo_trinh, ma_ho_so, phien_ban, danh_gia_diem_yeu,
@@ -225,7 +227,7 @@ final class PersonalizedLearningService
                     "INSERT INTO chang_hoc_tap (
                        ma_chang, ma_lo_trinh, thu_tu, loai_chang, muc_tieu_can_dat, trang_thai, nguong_dat, ngay_bat_dau
                      )
-                     VALUES (:ch, :lt, :ord, :loai, :muc_tieu, :status, :nguong, (CURRENT_DATE + ((CAST(:ord_offset AS int) - 1) * INTERVAL '14 days'))::date)"
+                     VALUES (:ch, :lt, :ord, :loai, :muc_tieu, :status, :nguong, ({$vnToday} + ((CAST(:ord_offset AS int) - 1) * INTERVAL '14 days'))::date)"
                 );
                 $stStmt->execute([
                     ':ch' => $maChang,
@@ -261,7 +263,7 @@ final class PersonalizedLearningService
                      )
                      VALUES (
                        :nv, :ch, :cd, :tuan,
-                       (CURRENT_DATE + (CAST(:day_offset AS int) * INTERVAL '1 day'))::date,
+                       ({$vnToday} + (CAST(:day_offset AS int) * INTERVAL '1 day'))::date,
                        :reason, 1, :mins, 'chua_lam'
                      )"
                 );

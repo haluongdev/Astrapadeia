@@ -313,7 +313,7 @@ final class AiChatStreamContractTest extends TestCaseHelper
 
             $usedAfterA = (int) ($db->table('han_muc_ai_ngay')
                 ->where('ma_tai_khoan', $this->student['accountId'])
-                ->whereRaw('ngay = CURRENT_DATE')
+                ->whereRaw("ngay = (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date")
                 ->value('so_luot') ?? 0);
             self::assertSame(0, $usedAfterA, 'Quota phải được hoàn về 0 khi upstream phát event: error');
 
@@ -341,7 +341,7 @@ final class AiChatStreamContractTest extends TestCaseHelper
 
             $usedAfterB = (int) ($db->table('han_muc_ai_ngay')
                 ->where('ma_tai_khoan', $this->student['accountId'])
-                ->whereRaw('ngay = CURRENT_DATE')
+                ->whereRaw("ngay = (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date")
                 ->value('so_luot') ?? 0);
             self::assertSame(0, $usedAfterB, 'Quota phải hoàn đúng 1 lần về 0 khi transport ném lỗi');
         } finally {
@@ -358,9 +358,9 @@ final class AiChatStreamContractTest extends TestCaseHelper
         try {
             // 1. Đã dùng hết 10/10 lượt -> chặn 403 JSON trước khi mở SSE stream
             $db->statement(
-                'INSERT INTO han_muc_ai_ngay (ma_tai_khoan, ngay, so_luot)
-                 VALUES (?, CURRENT_DATE, 10)
-                 ON CONFLICT (ma_tai_khoan, ngay) DO UPDATE SET so_luot = 10',
+                "INSERT INTO han_muc_ai_ngay (ma_tai_khoan, ngay, so_luot)
+                 VALUES (?, (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 10)
+                 ON CONFLICT (ma_tai_khoan, ngay) DO UPDATE SET so_luot = 10",
                 [$this->student['accountId']]
             );
 
@@ -375,7 +375,7 @@ final class AiChatStreamContractTest extends TestCaseHelper
             // 2. QTV tắt AI toàn hệ thống -> chặn 403 JSON trước khi mở SSE stream
             $db->table('han_muc_ai_ngay')
                 ->where('ma_tai_khoan', $this->student['accountId'])
-                ->whereRaw('ngay = CURRENT_DATE')
+                ->whereRaw("ngay = (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date")
                 ->update(['so_luot' => 0]);
 
             $db->table('system_settings')->updateOrInsert(

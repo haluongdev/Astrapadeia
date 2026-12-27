@@ -193,7 +193,7 @@ final class PracticeRepository
                  AND bl.ma_bai_luyen_tap IS NOT NULL
                  AND bl.ma_bai_luyen_tap NOT LIKE 'BLT_MISTAKE_%'
                  AND COALESCE(bl.tieu_chi_luyen_tap->>'retryMistakes', 'false') <> 'true'
-                 AND bl.thoi_gian_bat_dau >= CURRENT_DATE
+                 AND bl.thoi_gian_bat_dau >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh')
              ) sub"
         );
         $usageStmt->execute([':acc_id' => $accountId]);
@@ -1197,12 +1197,20 @@ final class PracticeRepository
              SELECT
                COUNT(*)::int AS total_q,
                COUNT(*) FILTER (WHERE diem_dat >= diem_toi_da AND diem_toi_da > 0)::int AS correct_q,
+               COALESCE(SUM(GREATEST(0, COALESCE(diem_dat, 0))), 0)::float AS earned_score,
+               COALESCE(SUM(CASE WHEN diem_toi_da > 0 THEN diem_toi_da ELSE 0 END), 0)::float AS max_score,
                COUNT(*) FILTER (WHERE muc_do = 'biet')::int AS biet_total,
                COUNT(*) FILTER (WHERE muc_do = 'biet' AND diem_dat >= diem_toi_da AND diem_toi_da > 0)::int AS biet_correct,
+               COALESCE(SUM(GREATEST(0, COALESCE(diem_dat, 0))) FILTER (WHERE muc_do = 'biet'), 0)::float AS biet_earned,
+               COALESCE(SUM(CASE WHEN diem_toi_da > 0 THEN diem_toi_da ELSE 0 END) FILTER (WHERE muc_do = 'biet'), 0)::float AS biet_max,
                COUNT(*) FILTER (WHERE muc_do = 'hieu')::int AS hieu_total,
                COUNT(*) FILTER (WHERE muc_do = 'hieu' AND diem_dat >= diem_toi_da AND diem_toi_da > 0)::int AS hieu_correct,
+               COALESCE(SUM(GREATEST(0, COALESCE(diem_dat, 0))) FILTER (WHERE muc_do = 'hieu'), 0)::float AS hieu_earned,
+               COALESCE(SUM(CASE WHEN diem_toi_da > 0 THEN diem_toi_da ELSE 0 END) FILTER (WHERE muc_do = 'hieu'), 0)::float AS hieu_max,
                COUNT(*) FILTER (WHERE muc_do = 'van_dung')::int AS vd_total,
-               COUNT(*) FILTER (WHERE muc_do = 'van_dung' AND diem_dat >= diem_toi_da AND diem_toi_da > 0)::int AS vd_correct
+               COUNT(*) FILTER (WHERE muc_do = 'van_dung' AND diem_dat >= diem_toi_da AND diem_toi_da > 0)::int AS vd_correct,
+               COALESCE(SUM(GREATEST(0, COALESCE(diem_dat, 0))) FILTER (WHERE muc_do = 'van_dung'), 0)::float AS vd_earned,
+               COALESCE(SUM(CASE WHEN diem_toi_da > 0 THEN diem_toi_da ELSE 0 END) FILTER (WHERE muc_do = 'van_dung'), 0)::float AS vd_max
              FROM recent_answers
              WHERE answer_rank <= 30"
         );
@@ -1235,17 +1243,29 @@ final class PracticeRepository
 
             $totalQ = (int)$s['total_q'];
             $correctQ = (int)$s['correct_q'];
+            $earnedScore = (float)($s['earned_score'] ?? 0.0);
+            $maxScore = (float)($s['max_score'] ?? 0.0);
             $bietTotal = (int)$s['biet_total'];
             $bietCorrect = (int)$s['biet_correct'];
+            $bietEarned = (float)($s['biet_earned'] ?? 0.0);
+            $bietMax = (float)($s['biet_max'] ?? 0.0);
             $hieuTotal = (int)$s['hieu_total'];
             $hieuCorrect = (int)$s['hieu_correct'];
+            $hieuEarned = (float)($s['hieu_earned'] ?? 0.0);
+            $hieuMax = (float)($s['hieu_max'] ?? 0.0);
             $vdTotal = (int)$s['vd_total'];
             $vdCorrect = (int)$s['vd_correct'];
+            $vdEarned = (float)($s['vd_earned'] ?? 0.0);
+            $vdMax = (float)($s['vd_max'] ?? 0.0);
 
-            $tiLeBiet = $bietTotal > 0 ? round($bietCorrect / $bietTotal, 2) : 0.0;
-            $tiLeHieu = $hieuTotal > 0 ? round($hieuCorrect / $hieuTotal, 2) : 0.0;
-            $tiLeVd = $vdTotal > 0 ? round($vdCorrect / $vdTotal, 2) : 0.0;
-            $masteryResult = Mastery::classifyTopicMastery($correctQ, $totalQ);
+            $ratio = static fn (float $earned, float $max, int $cor, int $tot): float => $max > 0.0
+                ? round(min($max, max(0.0, $earned)) / $max, 2)
+                : ($tot > 0 ? round($cor / $tot, 2) : 0.0);
+
+            $tiLeBiet = $ratio($bietEarned, $bietMax, $bietCorrect, $bietTotal);
+            $tiLeHieu = $ratio($hieuEarned, $hieuMax, $hieuCorrect, $hieuTotal);
+            $tiLeVd = $ratio($vdEarned, $vdMax, $vdCorrect, $vdTotal);
+            $masteryResult = Mastery::classifyTopicMasteryByScore($earnedScore, $maxScore, $totalQ, $correctQ);
 
             $upsertStmt->execute([
                 ':ma_ho_so' => $maHoSo,
