@@ -56,16 +56,18 @@ export type AccountAction = 'lock' | 'unlock' | 'disable' | 'force-logout';
 const admin = createScopedClient('/api/admin');
 
 export const adminAccountsApi = {
-  list: (query: {
-    q?: string;
-    role?: string;
-    status?: string;
-    page?: number;
-    limit?: number;
-    sort?: string;
-    direction?: 'asc' | 'desc';
-  }) =>
-    admin.get<Paged<AdminAccountRow> & { summary?: AdminAccountsSummary }>('/accounts', { query }),
+  list: (
+    query: {
+      q?: string;
+      role?: string;
+      status?: string;
+      page?: number;
+      limit?: number;
+      sort?: string;
+      direction?: 'asc' | 'desc';
+    },
+    signal?: AbortSignal
+  ) => admin.get<Paged<AdminAccountRow> & { summary?: AdminAccountsSummary }>('/accounts', { query, signal }),
 
   recentAudit: () => admin.get<{ items: AuditLogRow[] }>('/audit'),
 
@@ -113,7 +115,7 @@ export interface RbacSummary {
 const rbac = createScopedClient('/api/admin/rbac');
 
 export const rbacApi = {
-  overview: (query?: { q?: string; role?: string; page?: number; limit?: number }) =>
+  overview: (query?: { q?: string; role?: string; page?: number; limit?: number }, signal?: AbortSignal) =>
     rbac.get<{
       roles: RbacRole[];
       permissions: RbacPermission[];
@@ -122,7 +124,7 @@ export const rbacApi = {
       assignmentsPage?: number;
       assignmentsLimit?: number;
       summary?: RbacSummary;
-    }>('', { query }),
+    }>('', { query, signal }),
   createRole: (id: string, description: string) => rbac.post<{ ok: boolean; id: string }>('/roles', { id, description }),
   updateRole: (id: string, description: string) => rbac.patch<{ ok: boolean }>(`/roles/${id}`, { description }),
   deleteRole: (id: string) => rbac.delete<{ ok: boolean }>(`/roles/${id}`),
@@ -202,13 +204,15 @@ export interface ManualVipGrantPayload {
 const sys = createScopedClient('/api/admin/sys');
 
 export const systemDashboardApi = {
-  overview: (query?: { days?: number; start?: string; end?: string }) => sys.get<any>('/overview', { query }),
-  audit: (filter: AuditFilter & { page?: number; limit?: number }) => sys.get<Paged<AuditLogRow>>('/audit', { query: filter }),
+  overview: (query?: { days?: number; start?: string; end?: string }, signal?: AbortSignal) =>
+    sys.get<any>('/overview', { query, signal }),
+  audit: (filter: AuditFilter & { page?: number; limit?: number }, signal?: AbortSignal) =>
+    sys.get<Paged<AuditLogRow>>('/audit', { query: filter, signal }),
   auditCsv: (filter: AuditFilter) => sys.blob('/audit.csv', { query: filter }),
-  deletionRequests: (query?: DeletionRequestQuery) =>
+  deletionRequests: (query?: DeletionRequestQuery, signal?: AbortSignal) =>
     sys.get<{ items: any[]; total?: number; page?: number; limit?: number; summary?: Record<string, number>; notice: string }>(
       '/deletion-requests',
-      { query }
+      { query, signal }
     ),
 };
 
@@ -236,14 +240,20 @@ export const systemSettingsApi = {
 };
 
 export const vipManagementApi = {
-  listPlans: () => management.get<{ items: any[] }>('/vip/plans'),
+  listPlans: (signal?: AbortSignal) => management.get<{ items: any[] }>('/vip/plans', { signal }),
   createPlan: (body: Record<string, unknown>) => management.post<any>('/vip/plans', body),
   updatePlan: (id: string, body: Record<string, unknown>) => management.patch<any>(`/vip/plans/${id}`, body),
   updatePlanBenefits: (id: string, benefits: Record<string, boolean>, limits: Record<string, number>) =>
     management.put<any>(`/vip/plans/${id}/benefits`, { benefits, limits }),
   planHistory: (id: string) => management.get<{ plan: any; items: any[] }>(`/vip/plans/${id}/history`),
-  subscriptions: (query?: { status?: string; q?: string; page?: number; limit?: number }) =>
-    management.get<{ items: any[]; total: number; page: number; limit: number; summary?: Record<string, number> }>('/vip/subscriptions', { query }),
+  subscriptions: (
+    query?: { status?: string; q?: string; page?: number; limit?: number },
+    signal?: AbortSignal
+  ) =>
+    management.get<{ items: any[]; total: number; page: number; limit: number; summary?: Record<string, number> }>(
+      '/vip/subscriptions',
+      { query, signal }
+    ),
   manualGrantSubscription: (body: ManualVipGrantPayload) =>
     management.post<{ ok: boolean; subscription: any; account: { id: string; email: string | null; fullName: string | null } }>(
       '/vip/subscriptions/manual-grant',
@@ -255,14 +265,27 @@ export const vipManagementApi = {
       { reason }
     ),
 
-  transactions: (status?: string) => management.get<{ items: any[]; note: string }>('/vip/transactions', { query: { status } }),
-  transactionsDetailed: (query: { status?: string; account?: string; days?: number; page?: number; limit?: number }) =>
-    management.get<{ items: any[]; total?: number; page?: number; limit?: number; providerConfigured: boolean; note: string }>('/vip/transactions-detailed', { query }),
+  transactions: (status?: string, signal?: AbortSignal) =>
+    management.get<{ items: any[]; note: string }>('/vip/transactions', { query: { status }, signal }),
+  transactionsDetailed: (
+    query: { status?: string; account?: string; days?: number; page?: number; limit?: number },
+    signal?: AbortSignal
+  ) =>
+    management.get<{ items: any[]; total?: number; page?: number; limit?: number; providerConfigured: boolean; note: string }>(
+      '/vip/transactions-detailed',
+      { query, signal }
+    ),
   transactionDetail: (id: string) => management.get<{ item: any }>(`/vip/transactions/${id}`),
-  reconciliation: () => management.get<{ items: any[]; requiresProviderConnection: boolean; note: string }>('/vip/reconciliation'),
-  report: () => management.get<{ monthly: any[]; note: string }>('/vip/report'),
-  reportFull: (days?: number) => management.get<{ daily: any[]; monthly: any[]; conversion: any; summary?: any; note: string }>('/vip/report-full', { query: { days } }),
-  demoTransactions: () => management.get<{ items: any[]; simulation: boolean }>('/vip/demo-transactions'),
+  reconciliation: (signal?: AbortSignal) =>
+    management.get<{ items: any[]; requiresProviderConnection: boolean; note: string }>('/vip/reconciliation', { signal }),
+  report: (signal?: AbortSignal) => management.get<{ monthly: any[]; note: string }>('/vip/report', { signal }),
+  reportFull: (days?: number, signal?: AbortSignal) =>
+    management.get<{ daily: any[]; monthly: any[]; conversion: any; summary?: any; note: string }>('/vip/report-full', {
+      query: { days },
+      signal,
+    }),
+  demoTransactions: (signal?: AbortSignal) =>
+    management.get<{ items: any[]; simulation: boolean }>('/vip/demo-transactions', { signal }),
 };
 
 // ---------------------------------------------------------------------------

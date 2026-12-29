@@ -8,6 +8,7 @@ import {
 import { aiApi } from '../services/aiApi';
 import { useApp } from '../context/AppContext';
 import { hasPermission } from '../routes/screenRegistry';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { formatAuditActor } from '../utils/qtvPhase2Helpers';
 import {
   canManageManualVip,
@@ -15,6 +16,7 @@ import {
   validateManualVipGrantInput,
   validateVipRevokeInput,
 } from '../utils/qtvPhase3Helpers';
+import { buildRiskyActionSummary, isAbortError } from '../utils/qtvPhase4Helpers';
 import './QtvSystemPanels.css';
 
 const money = (x: unknown) => Number(x || 0).toLocaleString('vi-VN') + ' ₫';
@@ -67,11 +69,14 @@ export function SYSSettingsReal() {
   const [busy, setBusy] = useState(false);
 
   const [aiProvider, setAiProvider] = useState<'gemini' | 'openai'>('gemini');
+  const [savedAiProvider, setSavedAiProvider] = useState<string>('');
   const [aiModel, setAiModel] = useState('gemini-2.5-flash');
   const [aiKey, setAiKey] = useState('');
   const [aiInfo, setAiInfo] = useState<{ configured: boolean; maskedKey: string; source: string; pythonAiReachable: boolean } | null>(null);
   const [aiTestMsg, setAiTestMsg] = useState('');
   const [aiTesting, setAiTesting] = useState(false);
+  const [aiConfirmOpen, setAiConfirmOpen] = useState(false);
+  const [aiSaving, setAiSaving] = useState(false);
 
   const refresh = useCallback(() => {
     setBusy(true);
@@ -88,7 +93,9 @@ export function SYSSettingsReal() {
     aiApi
       .getConfig()
       .then((c) => {
-        setAiProvider(c.provider === 'openai' ? 'openai' : 'gemini');
+        const provider = c.provider === 'openai' ? 'openai' : 'gemini';
+        setAiProvider(provider);
+        setSavedAiProvider(provider);
         setAiModel(c.model || 'gemini-2.5-flash');
         setAiInfo({
           configured: c.configured,
@@ -251,19 +258,11 @@ export function SYSSettingsReal() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="qtv-sys-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 text-xs font-semibold cursor-pointer"
-            onClick={async () => {
-              try {
-                await aiApi.updateConfig({ provider: aiProvider, model: aiModel, apiKey: aiKey || undefined });
-                setAiKey('');
-                setAiTestMsg('Đã lưu cấu hình AI.');
-                refresh();
-              } catch (e) {
-                setError(String(e));
-              }
-            }}
+            disabled={aiSaving}
+            className="qtv-sys-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            onClick={() => setAiConfirmOpen(true)}
           >
-            Lưu API Key AI
+            {aiSaving ? 'Đang lưu...' : 'Lưu API Key AI'}
           </button>
           <button
             type="button"
@@ -287,6 +286,70 @@ export function SYSSettingsReal() {
         </div>
         {aiTestMsg && <p className="qtv-sys-text-secondary text-xs font-medium">{aiTestMsg}</p>}
       </div>
+
+      {/* Confirmation Modal #3: AI Provider & API Key Update */}
+      {aiConfirmOpen && (() => {
+        const summaryCopy = buildRiskyActionSummary({
+          type: 'ai_provider',
+          currentProvider: savedAiProvider,
+          nextProvider: aiProvider,
+          nextModel: aiModel.trim() || (aiProvider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash'),
+          hasNewApiKey: Boolean(aiKey.trim()),
+        });
+        return (
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+            <div className="qtv-sys-card rounded-2xl w-full max-w-md p-5 space-y-4">
+              <div className="flex justify-between items-center border-b border-[var(--sys-border)] pb-2">
+                <h5 className="qtv-sys-text-primary font-bold text-sm">{summaryCopy.title}</h5>
+                <button
+                  type="button"
+                  onClick={() => setAiConfirmOpen(false)}
+                  className="qtv-sys-btn qtv-sys-card-alt rounded px-2 py-1 text-xs font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="qtv-sys-alert-warning rounded-xl p-3 text-xs leading-relaxed">{summaryCopy.warning}</div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-[var(--sys-border)]">
+                <button
+                  type="button"
+                  disabled={aiSaving}
+                  onClick={() => setAiConfirmOpen(false)}
+                  className="qtv-sys-btn qtv-sys-card-alt rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={aiSaving}
+                  onClick={async () => {
+                    setAiConfirmOpen(false);
+                    setAiSaving(true);
+                    setError('');
+                    try {
+                      await aiApi.updateConfig({
+                        provider: aiProvider,
+                        model: aiModel,
+                        apiKey: aiKey.trim() || undefined,
+                      });
+                      setAiKey('');
+                      setAiTestMsg('Đã lưu cấu hình Nhà cung cấp AI thành công.');
+                      refresh();
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : String(e));
+                    } finally {
+                      setAiSaving(false);
+                    }
+                  }}
+                  className="qtv-sys-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {summaryCopy.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Settings Audit History */}
       {history.length > 0 && (
@@ -342,6 +405,11 @@ export function SYSVipReal() {
   const [msg, setMsg] = useState('');
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
+  const debouncedSubSearch = useDebouncedValue(subSearch, 280);
+  const debouncedSearch = useDebouncedValue(search, 280);
+  const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  const [disablePlanConfirm, setDisablePlanConfirm] = useState<any | null>(null);
 
   const [name, setName] = useState('');
   const [days, setDays] = useState(30);
@@ -377,20 +445,25 @@ export function SYSVipReal() {
   const [revokeBusy, setRevokeBusy] = useState(false);
   const [revokeErr, setRevokeErr] = useState('');
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
     try {
       const [p, sub, t, r, q, d] = await Promise.all([
-        canViewPlans ? vipManagementApi.listPlans() : Promise.resolve({ items: [] }),
+        canViewPlans ? vipManagementApi.listPlans(signal) : Promise.resolve({ items: [] }),
         canViewPlans || canViewTx
-          ? vipManagementApi.subscriptions({ status: subStatus, q: subSearch.trim(), page: subPage, limit: 15 })
+          ? vipManagementApi.subscriptions({ status: subStatus, q: debouncedSubSearch.trim(), page: subPage, limit: 15 }, signal)
           : Promise.resolve({ items: [], total: 0, page: 1, limit: 15, summary: undefined }),
         canViewTx
-          ? vipManagementApi.transactionsDetailed({ status, account: search.trim(), days: reportDays, page: txPage, limit: 20 })
+          ? vipManagementApi.transactionsDetailed(
+              { status, account: debouncedSearch.trim(), days: reportDays, page: txPage, limit: 20 },
+              signal
+            )
           : Promise.resolve({ items: [], total: 0, page: 1, limit: 20, providerConfigured: false, note: '' }),
-        canViewRevenue ? vipManagementApi.reportFull(reportDays) : Promise.resolve(null),
-        canViewTx ? vipManagementApi.reconciliation() : Promise.resolve({ items: [], requiresProviderConnection: true, note: '' }),
-        canViewTx ? vipManagementApi.demoTransactions() : Promise.resolve({ items: [], simulation: true }),
+        canViewRevenue ? vipManagementApi.reportFull(reportDays, signal) : Promise.resolve(null),
+        canViewTx ? vipManagementApi.reconciliation(signal) : Promise.resolve({ items: [], requiresProviderConnection: true, note: '' }),
+        canViewTx ? vipManagementApi.demoTransactions(signal) : Promise.resolve({ items: [], simulation: true }),
       ]);
+      if (signal?.aborted) return;
       setPlans(p.items || []);
       setSubscriptions(sub.items || []);
       setSubSummary(sub.summary || null);
@@ -401,13 +474,20 @@ export function SYSVipReal() {
       setReport(r);
       setStale(q.items || []);
       setError('');
+      setHasLoadedOnce(true);
     } catch (e) {
+      if (isAbortError(e) || signal?.aborted) return;
       setError(e instanceof Error ? e.message : String(e));
+      setHasLoadedOnce(true);
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
-  }, [canViewPlans, canViewTx, canViewRevenue, status, search, txPage, reportDays, subStatus, subSearch, subPage]);
+  }, [canViewPlans, canViewTx, canViewRevenue, status, debouncedSearch, txPage, reportDays, subStatus, debouncedSubSearch, subPage]);
 
   useEffect(() => {
-    void reload();
+    const controller = new AbortController();
+    void reload(controller.signal);
+    return () => controller.abort();
   }, [reload]);
 
   // Gợi ý chọn nhanh học sinh chỉ gọi `/api/admin/accounts` khi người dùng có quyền `admin.accounts`
@@ -416,24 +496,24 @@ export function SYSVipReal() {
       setStudentResults([]);
       return;
     }
-    let alive = true;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setStudentSearching(true);
       void adminAccountsApi
-        .list({ q: studentQuery.trim(), role: 'student', status: 'active', page: 1, limit: 8 })
+        .list({ q: studentQuery.trim(), role: 'student', status: 'active', page: 1, limit: 8 }, controller.signal)
         .then((res) => {
-          if (alive) setStudentResults(Array.isArray(res.items) ? res.items : []);
+          if (!controller.signal.aborted) setStudentResults(Array.isArray(res.items) ? res.items : []);
         })
-        .catch(() => {
-          if (alive) setStudentResults([]);
+        .catch((e) => {
+          if (!isAbortError(e) && !controller.signal.aborted) setStudentResults([]);
         })
         .finally(() => {
-          if (alive) setStudentSearching(false);
+          if (!controller.signal.aborted) setStudentSearching(false);
         });
-    }, 220);
+    }, 260);
     return () => {
-      alive = false;
       window.clearTimeout(timer);
+      controller.abort();
     };
   }, [grantModalOpen, canSearchAccounts, studentQuery]);
 
@@ -564,6 +644,34 @@ export function SYSVipReal() {
         {msg && <p role="status" className="qtv-sys-alert-success rounded-xl p-3 text-sm font-medium">{msg}</p>}
       </div>
 
+      {/* Initial Loading Skeleton (tránh nháy bảng rỗng & 0 ₫ lúc mới mở) */}
+      {loading && !hasLoadedOnce ? (
+        <div className="space-y-4" aria-busy="true" aria-label="Đang tải dữ liệu gói PRE và doanh thu">
+          <div className="qtv-sys-card rounded-2xl p-5 space-y-3 animate-pulse">
+            <div className="h-4 w-56 rounded bg-slate-700/50" />
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="h-20 rounded-xl bg-slate-700/35" />
+              <div className="h-20 rounded-xl bg-slate-700/35" />
+              <div className="h-20 rounded-xl bg-slate-700/35" />
+            </div>
+          </div>
+          <div className="qtv-sys-card rounded-2xl p-5 space-y-3 animate-pulse">
+            <div className="h-4 w-64 rounded bg-slate-700/50" />
+            <div className="h-28 rounded-xl bg-slate-700/35" />
+          </div>
+          <div className="qtv-sys-card rounded-2xl p-5 space-y-3 animate-pulse">
+            <div className="h-4 w-48 rounded bg-slate-700/50" />
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="h-16 rounded-xl bg-slate-700/35" />
+              <div className="h-16 rounded-xl bg-slate-700/35" />
+              <div className="h-16 rounded-xl bg-slate-700/35" />
+              <div className="h-16 rounded-xl bg-slate-700/35" />
+            </div>
+          </div>
+        </div>
+      ) : (
+      <>
+
       {/* 1. VIP/PRE Plans */}
       <section className="qtv-sys-card rounded-2xl p-5 space-y-4">
         <h4 className="qtv-sys-text-primary font-bold text-sm">1. Danh mục gói PRE ({plans.length})</h4>
@@ -618,8 +726,16 @@ export function SYSVipReal() {
                   </button>
                   <button
                     type="button"
-                    className="qtv-sys-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 text-xs font-semibold cursor-pointer"
-                    onClick={() => void run(() => vipManagementApi.updatePlan(p.id, { active: !p.active }), p.active ? 'Đã tắt bán.' : 'Đã bật bán.')}
+                    className={`qtv-sys-btn rounded-lg text-white px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                      p.active ? 'bg-amber-600 hover:bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700'
+                    }`}
+                    onClick={() => {
+                      if (p.active) {
+                        setDisablePlanConfirm(p);
+                      } else {
+                        void run(() => vipManagementApi.updatePlan(p.id, { active: true }), `Đã bật mở bán gói "${p.name}".`);
+                      }
+                    }}
                   >
                     {p.active ? 'Tắt' : 'Bật'}
                   </button>
@@ -891,6 +1007,13 @@ export function SYSVipReal() {
                     <td className="p-2 text-right qtv-sys-text-primary">{money(t.amount_vnd)}</td>
                   </tr>
                 ))}
+                {demoTx.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="p-3 text-center qtv-sys-text-muted">
+                      Chưa có giao dịch mô phỏng nào từ học sinh.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -989,6 +1112,56 @@ export function SYSVipReal() {
           </div>
         </div>
       )}
+
+      {/* Confirmation Modal #4: Disable Active PRE Plan */}
+      {disablePlanConfirm && (() => {
+        const summaryCopy = buildRiskyActionSummary({
+          type: 'disable_vip_plan',
+          planName: String(disablePlanConfirm.name || disablePlanConfirm.code || ''),
+          priceVnd: Number(disablePlanConfirm.price_vnd ?? 0),
+          durationDays: Number(disablePlanConfirm.duration_days ?? 30),
+        });
+        return (
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+            <div className="qtv-sys-card rounded-2xl w-full max-w-md p-5 space-y-4">
+              <div className="flex justify-between items-center border-b border-[var(--sys-border)] pb-2">
+                <h5 className="qtv-sys-text-primary font-bold text-sm">{summaryCopy.title}</h5>
+                <button
+                  type="button"
+                  onClick={() => setDisablePlanConfirm(null)}
+                  className="qtv-sys-btn qtv-sys-card-alt rounded px-2 py-1 text-xs font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="qtv-sys-alert-warning rounded-xl p-3 text-xs leading-relaxed">{summaryCopy.warning}</div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-[var(--sys-border)]">
+                <button
+                  type="button"
+                  onClick={() => setDisablePlanConfirm(null)}
+                  className="qtv-sys-btn qtv-sys-card-alt rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetPlan = disablePlanConfirm;
+                    setDisablePlanConfirm(null);
+                    void run(
+                      () => vipManagementApi.updatePlan(targetPlan.id, { active: false }),
+                      `Đã tắt mở bán gói "${targetPlan.name}".`
+                    );
+                  }}
+                  className="qtv-sys-btn rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-4 py-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  {summaryCopy.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Manual VIP Grant / Extend Modal */}
       {grantModalOpen && (
@@ -1250,6 +1423,8 @@ export function SYSVipReal() {
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

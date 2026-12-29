@@ -235,6 +235,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let controller: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onExternalAbort: (() => void) | undefined;
   let timedOut = false;
   let effectiveSignal = signal;
 
@@ -245,7 +246,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       if (signal.aborted) {
         controller.abort();
       } else {
-        signal.addEventListener('abort', () => controller?.abort(), { once: true });
+        onExternalAbort = () => controller?.abort();
+        signal.addEventListener('abort', onExternalAbort, { once: true });
       }
     }
     timer = setTimeout(() => {
@@ -271,6 +273,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     throw err;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    if (signal && onExternalAbort) {
+      signal.removeEventListener('abort', onExternalAbort);
+    }
   }
 
   const payload = await parseJsonSafe(response);

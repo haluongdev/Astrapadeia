@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { systemDashboardApi, systemSettingsApi, type AuditLogRow } from '../services/adminApi';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { formatAuditActor } from '../utils/qtvPhase2Helpers';
 import { summarizeOverviewOpsHealth } from '../utils/qtvPhase3Helpers';
+import { formatAuditTarget, isAbortError } from '../utils/qtvPhase4Helpers';
 import './QtvSystemPanels.css';
 
 export { formatAuditActor };
@@ -32,25 +34,46 @@ export function SystemRealPanel({ view }: { view: View }) {
   const [end, setEnd] = useState('');
   const [selectedAudit, setSelectedAudit] = useState<AuditLogRow | null>(null);
 
-  const load = useCallback(async () => {
+  const debouncedActor = useDebouncedValue(actor, 280);
+  const debouncedAction = useDebouncedValue(action, 280);
+  const debouncedTarget = useDebouncedValue(target, 280);
+  const debouncedResult = useDebouncedValue(resultFilter, 280);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
     if (view === 'config') return;
     setLoading(true);
     setErr('');
     try {
-      setData(
+      const next =
         view === 'overview'
-          ? await systemDashboardApi.overview({ days })
-          : await systemDashboardApi.audit({ actor, action, target, result: resultFilter, start, end, page, limit: 30 })
-      );
+          ? await systemDashboardApi.overview({ days }, signal)
+          : await systemDashboardApi.audit(
+              {
+                actor: debouncedActor,
+                action: debouncedAction,
+                target: debouncedTarget,
+                result: debouncedResult,
+                start,
+                end,
+                page,
+                limit: 30,
+              },
+              signal
+            );
+      if (signal?.aborted) return;
+      setData(next);
     } catch (e) {
+      if (isAbortError(e) || signal?.aborted) return;
       setErr(e instanceof Error ? e.message : 'Không tải được dữ liệu');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }, [view, days, page, actor, action, target, resultFilter, start, end]);
+  }, [view, days, page, debouncedActor, debouncedAction, debouncedTarget, debouncedResult, start, end]);
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   if (view === 'config') {
@@ -355,7 +378,9 @@ export function SystemRealPanel({ view }: { view: View }) {
                       <td className="p-2.5">
                         <span className="qtv-sys-badge-info rounded px-2 py-0.5 text-[11px] font-semibold">{a.action}</span>
                       </td>
-                      <td className="p-2.5 break-all qtv-sys-text-secondary">{a.target_id || '—'}</td>
+                      <td className="p-2.5 break-all qtv-sys-text-secondary" title={a.target_id || undefined}>
+                        {formatAuditTarget(a)}
+                      </td>
                       <td className="p-2.5 text-right">
                         <button
                           type="button"
@@ -389,7 +414,9 @@ export function SystemRealPanel({ view }: { view: View }) {
                   <div className="qtv-sys-text-primary font-medium break-all">
                     Actor: {formatAuditActor(a)}
                   </div>
-                  <div className="qtv-sys-text-secondary break-all">Target: {a.target_id || '—'}</div>
+                  <div className="qtv-sys-text-secondary break-all" title={a.target_id || undefined}>
+                    Đối tượng: {formatAuditTarget(a)}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setSelectedAudit(a)}
@@ -503,23 +530,32 @@ function DeletionRequests() {
   const [reviewReason, setReviewReason] = useState('');
   const [reviewErr, setReviewErr] = useState('');
 
-  const loadDeletions = useCallback(async () => {
+  const debouncedQ = useDebouncedValue(q, 280);
+
+  const loadDeletions = useCallback(async (signal?: AbortSignal) => {
     setBusy(true);
     setError('');
     try {
-      const d = await systemDashboardApi.deletionRequests({ status: statusFilter, q: q.trim(), page, limit: 15 });
+      const d = await systemDashboardApi.deletionRequests(
+        { status: statusFilter, q: debouncedQ.trim(), page, limit: 15 },
+        signal
+      );
+      if (signal?.aborted) return;
       setItems(Array.isArray(d.items) ? d.items : []);
       setTotal(Number(d.total ?? d.items?.length ?? 0));
       setSummary(d.summary ?? {});
     } catch (e) {
+      if (isAbortError(e) || signal?.aborted) return;
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      if (!signal?.aborted) setBusy(false);
     }
-  }, [statusFilter, q, page]);
+  }, [statusFilter, debouncedQ, page]);
 
   useEffect(() => {
-    void loadDeletions();
+    const controller = new AbortController();
+    void loadDeletions(controller.signal);
+    return () => controller.abort();
   }, [loadDeletions]);
 
   async function submitReview(e: React.FormEvent) {
@@ -612,7 +648,9 @@ function DeletionRequests() {
                 </div>
                 <div className="qtv-sys-text-muted">
                   Tạo lúc: {formatDt(i.created_at)}
-                  {i.handled_by_email ? ` · Người xử lý: ${i.handled_by_email}` : ''}
+                  {i.handled_by_name || i.handled_by_email
+                    ? ` · Người xử lý: ${formatAuditActor({ actor_name: i.handled_by_name, actor_email: i.handled_by_email })}`
+                    : ''}
                 </div>
                 {i.reason && <div className="qtv-sys-text-secondary break-words">Lý do người gửi: {i.reason}</div>}
               </div>

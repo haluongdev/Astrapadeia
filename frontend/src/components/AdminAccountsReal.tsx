@@ -6,6 +6,9 @@ import {
   type AdminAccountsSummary,
   type AuditLogRow,
 } from '../services/adminApi';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { formatAuditActor } from '../utils/qtvPhase2Helpers';
+import { formatAuditTarget, isAbortError } from '../utils/qtvPhase4Helpers';
 import './AdminAccountsReal.css';
 
 type SortField = 'created_at' | 'full_name' | 'email' | 'status' | 'last_login_at';
@@ -67,35 +70,40 @@ export function AdminAccountsReal() {
   const [modalError, setModalError] = useState('');
   const [modalBusy, setModalBusy] = useState(false);
 
+  const debouncedSearch = useDebouncedValue(search, 280);
   const hasFilters = Boolean(search.trim() || role || status || sort !== 'created_at' || direction !== 'desc');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setBusy(true);
     setError('');
     setPermissionDenied(false);
     setActiveQtvCount(null);
     try {
       const [data, qtvs] = await Promise.all([
-        adminAccountsApi.list({ q: search.trim(), role, status, page, limit: 20, sort, direction }),
-        adminAccountsApi.list({ role: 'qtv', status: 'active', page: 1, limit: 1 }),
+        adminAccountsApi.list({ q: debouncedSearch.trim(), role, status, page, limit: 20, sort, direction }, signal),
+        adminAccountsApi.list({ role: 'qtv', status: 'active', page: 1, limit: 1 }, signal),
       ]);
+      if (signal?.aborted) return;
       setItems(Array.isArray(data.items) ? data.items : []);
       setTotal(Number(data.total ?? 0));
       setSummary(data.summary ?? null);
       setActiveQtvCount(Number(qtvs.total ?? 0));
     } catch (e) {
+      if (isAbortError(e) || signal?.aborted) return;
       const msg = e instanceof Error ? e.message : 'Lỗi tải danh sách tài khoản';
       setError(msg);
       if (/403|không có quyền|forbidden/i.test(msg)) {
         setPermissionDenied(true);
       }
     } finally {
-      setBusy(false);
+      if (!signal?.aborted) setBusy(false);
     }
-  }, [search, role, status, page, sort, direction]);
+  }, [debouncedSearch, role, status, page, sort, direction]);
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   function clearFilters() {
@@ -621,8 +629,10 @@ export function AdminAccountsReal() {
                     <tr key={e.id} className="qtv-table-row">
                       <td className="p-2 whitespace-nowrap qtv-text-secondary">{formatDateTime(e.created_at)}</td>
                       <td className="p-2 font-semibold qtv-text-primary">{e.action}</td>
-                      <td className="p-2 break-all qtv-text-secondary">{e.actor_email || e.actor_id || 'Hệ thống'}</td>
-                      <td className="p-2 break-all qtv-text-secondary">{e.target_id}</td>
+                      <td className="p-2 break-all qtv-text-secondary">{formatAuditActor(e)}</td>
+                      <td className="p-2 break-all qtv-text-secondary" title={e.target_id || undefined}>
+                        {formatAuditTarget(e)}
+                      </td>
                       <td className="p-2 qtv-text-muted">
                         {String(e.details?.reason ?? '')}
                         {typeof e.details?.revokedSessions === 'number' ? ` • ${e.details.revokedSessions} phiên` : ''}

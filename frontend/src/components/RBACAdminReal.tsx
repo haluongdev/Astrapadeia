@@ -1,11 +1,21 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  adminAccountsApi,
   rbacApi,
   type RbacAssignment as Assignment,
   type RbacPermission as Permission,
   type RbacRole as Role,
   type RbacSummary,
 } from '../services/adminApi';
+import { useApp } from '../context/AppContext';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import {
+  buildRiskyActionSummary,
+  computePermissionDiff,
+  isAbortError,
+  resolveRbacAccountLookupMode,
+  shortenUuid,
+} from '../utils/qtvPhase4Helpers';
 import './RBACAdminReal.css';
 
 const SYSTEM_ROLES = new Set(['student', 'qtnd', 'qtv']);
@@ -45,6 +55,9 @@ function isPermissionForbiddenBySod(roleId: string, permissionId: string): boole
 }
 
 function RBACAdminContent() {
+  const { currentUser } = useApp();
+  const lookupMode = resolveRbacAccountLookupMode(currentUser);
+
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -60,11 +73,31 @@ function RBACAdminContent() {
   const [editDesc, setEditDesc] = useState('');
 
   const [assignQuery, setAssignQuery] = useState('');
+  const debouncedAssignQuery = useDebouncedValue(assignQuery, 280);
   const [assignRoleFilter, setAssignRoleFilter] = useState('');
   const [assignPage, setAssignPage] = useState(1);
 
+  // Account Autocomplete Picker state (replaces raw 36-char UUID typing)
   const [account, setAccount] = useState('');
+  const [selectedAccountLabel, setSelectedAccountLabel] = useState('');
+  const [pickerQuery, setPickerQuery] = useState('');
+  const debouncedPickerQuery = useDebouncedValue(pickerQuery, 280);
+  const [pickerResults, setPickerResults] = useState<
+    Array<{ id: string; fullName: string; email: string | null; roles: string[]; status: string }>
+  >([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const [showManualUuidInput, setShowManualUuidInput] = useState(lookupMode === 'manual_only');
   const [targetRole, setTargetRole] = useState('student');
+
+  // High-Risk Confirmation Modals
+  const [permDiffModalOpen, setPermDiffModalOpen] = useState(false);
+  const [assignConfirm, setAssignConfirm] = useState<{
+    mode: 'replace' | 'grant' | 'revoke';
+    accountId: string;
+    accountLabel: string;
+    targetRole: string;
+  } | null>(null);
 
   const [effectiveModal, setEffectiveModal] = useState<{
     accountId: string;
@@ -78,13 +111,17 @@ function RBACAdminContent() {
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState('');
 
-  const refresh = useCallback(async () => {
-    const data = await rbacApi.overview({
-      q: assignQuery.trim(),
-      role: assignRoleFilter,
-      page: assignPage,
-      limit: 20,
-    });
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    const data = await rbacApi.overview(
+      {
+        q: debouncedAssignQuery.trim(),
+        role: assignRoleFilter,
+        page: assignPage,
+        limit: 20,
+      },
+      signal
+    );
+    if (signal?.aborted) return;
     if (!Array.isArray(data?.roles) || !Array.isArray(data?.permissions) || !Array.isArray(data?.assignments)) {
       throw new Error('API RBAC trả dữ liệu không đúng cấu trúc.');
     }
@@ -98,11 +135,74 @@ function RBACAdminContent() {
     setAssignmentsTotal(Number(data.assignmentsTotal ?? data.assignments.length));
     setSummary(data.summary ?? null);
     setLoadError('');
-  }, [assignQuery, assignRoleFilter, assignPage]);
+  }, [debouncedAssignQuery, assignRoleFilter, assignPage]);
 
   useEffect(() => {
-    refresh().catch((e) => setLoadError(e instanceof Error ? e.message : String(e)));
+    const controller = new AbortController();
+    refresh(controller.signal).catch((e) => {
+      if (isAbortError(e) || controller.signal.aborted) return;
+      setLoadError(e instanceof Error ? e.message : String(e));
+    });
+    return () => controller.abort();
   }, [refresh]);
+
+  // Autocomplete account search (respects admin.accounts vs rbac.manage with Debounce + AbortController)
+  useEffect(() => {
+    if (!pickerOpen || lookupMode === 'manual_only') {
+      return;
+    }
+    const controller = new AbortController();
+    setPickerLoading(true);
+    const q = debouncedPickerQuery.trim();
+
+    const searchPromise =
+      lookupMode === 'accounts_api'
+        ? adminAccountsApi
+            .list({ q, page: 1, limit: 8 }, controller.signal)
+            .then((res) =>
+              (Array.isArray(res.items) ? res.items : []).map((a) => ({
+                id: a.id,
+                fullName: a.full_name,
+                email: a.email,
+                roles: Array.isArray(a.roles) ? a.roles : [],
+                status: a.status,
+              }))
+            )
+        : rbacApi.overview({ q, page: 1, limit: 12 }, controller.signal).then((res) => {
+            const byId = new Map<
+              string,
+              { id: string; fullName: string; email: string | null; roles: string[]; status: string }
+            >();
+            for (const row of Array.isArray(res.assignments) ? res.assignments : []) {
+              const prev = byId.get(row.account_id);
+              if (prev) {
+                if (!prev.roles.includes(row.role_id)) prev.roles.push(row.role_id);
+              } else {
+                byId.set(row.account_id, {
+                  id: row.account_id,
+                  fullName: row.full_name,
+                  email: row.email,
+                  roles: [row.role_id],
+                  status: row.status,
+                });
+              }
+            }
+            return Array.from(byId.values()).slice(0, 8);
+          });
+
+    void searchPromise
+      .then((rows) => {
+        if (!controller.signal.aborted) setPickerResults(rows);
+      })
+      .catch((e) => {
+        if (!isAbortError(e) && !controller.signal.aborted) setPickerResults([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPickerLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [pickerOpen, lookupMode, debouncedPickerQuery]);
 
   useEffect(() => {
     const found = roles.find((r) => r.id === selected);
@@ -162,12 +262,18 @@ function RBACAdminContent() {
   }
 
   const chosenRole = roles.find((r) => r.id === selected);
+  const permMap = useMemo(() => new Map(permissions.map((p) => [p.id, p])), [permissions]);
+  const permDiff = useMemo(
+    () => computePermissionDiff(chosenRole?.permissions || [], chosen),
+    [chosenRole, chosen]
+  );
   const filteredRoles = roles.filter((r) => {
     const kw = roleSearch.trim().toLowerCase();
     return !kw || r.id.toLowerCase().includes(kw) || r.description.toLowerCase().includes(kw);
   });
   const modules = Array.from(new Set(permissions.map((p) => p.module)));
   const totalAssignPages = Math.max(1, Math.ceil(assignmentsTotal / 20));
+  const resolvedAccountLabel = selectedAccountLabel || (account.trim() ? shortenUuid(account.trim()) : '');
 
   return (
     <div className="qtv-rbac-root space-y-5">
@@ -382,17 +488,26 @@ function RBACAdminContent() {
           ))}
         </div>
 
-        <button
-          type="button"
-          disabled={busy || !chosenRole}
-          className="qtv-rbac-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
-          onClick={() => void run(() => rbacApi.setPermissions(selected, chosen), `Đã cập nhật tập quyền cho vai trò ${selected}.`)}
-        >
-          {busy ? 'Đang lưu...' : 'Lưu tập quyền và ghi Audit'}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={busy || !chosenRole || !permDiff.hasChanges}
+            className="qtv-rbac-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
+            onClick={() => setPermDiffModalOpen(true)}
+          >
+            {busy ? 'Đang lưu...' : 'Xem Diff & Lưu tập quyền'}
+          </button>
+          {permDiff.hasChanges ? (
+            <span className="text-xs font-semibold text-amber-400">
+              Thay đổi chờ lưu: +{permDiff.added.length} thêm · -{permDiff.removed.length} gỡ
+            </span>
+          ) : (
+            <span className="qtv-rbac-text-muted text-xs">Chưa có thay đổi quyền so với máy chủ.</span>
+          )}
+        </div>
       </section>
 
-      {/* D4. Role Assignments */}
+      {/* D4. Role Assignments with Smart Account Picker */}
       <section aria-label="Gán và thu hồi vai trò tài khoản" className="qtv-rbac-card rounded-2xl p-5 space-y-4">
         <div>
           <h3 className="qtv-rbac-text-primary font-bold text-base">3. Chuyển đổi / gán / thu hồi vai trò tài khoản</h3>
@@ -401,69 +516,177 @@ function RBACAdminContent() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <input
-            aria-label="UUID tài khoản"
-            value={account}
-            onChange={(e) => setAccount(e.target.value)}
-            placeholder="UUID tài khoản"
-            className="qtv-rbac-input rounded-lg px-3 py-2 text-sm min-h-[38px] flex-1 min-w-[240px]"
-          />
-          <select
-            aria-label="Chọn vai trò gán/gỡ"
-            className="qtv-rbac-input rounded-lg px-3 py-2 text-sm min-h-[38px]"
-            value={targetRole}
-            onChange={(e) => setTargetRole(e.target.value)}
-          >
-            {roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.id}{r.is_system ? ' (Hệ thống)' : ' (Tùy chỉnh)'}
-              </option>
-            ))}
-          </select>
-          {SYSTEM_ROLES.has(targetRole) && (
-            <button
-              type="button"
-              disabled={busy || !account.trim()}
-              className="qtv-rbac-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    `Chuyển đổi nguyên tử vai trò hệ thống của tài khoản này sang "${targetRole}"? Vai trò hệ thống cũ sẽ bị thay thế và toàn bộ phiên đăng nhập hiện tại sẽ bị thu hồi ngay lập tức.`
-                  )
-                ) {
-                  void run(
-                    () => rbacApi.changeAssignment(account.trim(), targetRole, 'replace'),
-                    `Đã chuyển vai trò hệ thống sang ${targetRole} và thu hồi phiên cũ.`
-                  );
+        <div className="space-y-3">
+          {lookupMode !== 'manual_only' && (
+            <div className="relative">
+              <label className="qtv-rbac-text-secondary text-xs font-semibold block mb-1">
+                Tìm chọn tài khoản theo Họ tên hoặc Email
+              </label>
+              <input
+                aria-label="Tìm chọn tài khoản theo họ tên hoặc email"
+                value={pickerQuery}
+                onFocus={() => setPickerOpen(true)}
+                onChange={(e) => {
+                  setPickerQuery(e.target.value);
+                  setPickerOpen(true);
+                }}
+                placeholder="Nhập họ tên hoặc email để tìm nhanh tài khoản..."
+                className="qtv-rbac-input w-full rounded-lg px-3 py-2 text-sm min-h-[38px]"
+              />
+              {pickerOpen && (
+                <div className="qtv-rbac-card rounded-xl border border-[var(--rbac-border)] shadow-xl mt-1 p-2 space-y-1 max-h-56 overflow-y-auto z-30">
+                  <div className="flex items-center justify-between px-2 py-1 text-[11px] qtv-rbac-text-muted border-b border-[var(--rbac-border)]">
+                    <span>
+                      {pickerLoading
+                        ? 'Đang tìm tài khoản...'
+                        : `Gợi ý tài khoản (${pickerResults.length})`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPickerOpen(false)}
+                      className="underline cursor-pointer"
+                    >
+                      Đóng
+                    </button>
+                  </div>
+                  {!pickerLoading && pickerResults.length === 0 && (
+                    <p className="px-2 py-2 text-xs qtv-rbac-text-muted">Không tìm thấy tài khoản khớp từ khóa.</p>
+                  )}
+                  {pickerResults.map((acc) => (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      onClick={() => {
+                        setAccount(acc.id);
+                        setSelectedAccountLabel(acc.email ? `${acc.fullName} (${acc.email})` : acc.fullName);
+                        setPickerQuery('');
+                        setPickerOpen(false);
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-indigo-500/15 transition flex items-center justify-between gap-2 text-xs cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="qtv-rbac-text-primary font-semibold truncate">{acc.fullName}</div>
+                        <div className="qtv-rbac-text-muted truncate">
+                          {acc.email || shortenUuid(acc.id)} · {acc.status}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1 shrink-0">
+                        {acc.roles.map((r) => (
+                          <span key={r} className="qtv-rbac-badge-custom rounded px-1.5 py-0.5 text-[10px] font-semibold">
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {account.trim() && (
+            <div className="qtv-rbac-card-alt rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span className="qtv-rbac-text-muted">Tài khoản đang chọn: </span>
+                <strong className="qtv-rbac-text-primary">{resolvedAccountLabel}</strong>{' '}
+                <code className="qtv-rbac-text-muted text-[11px]">({shortenUuid(account.trim())})</code>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAccount('');
+                  setSelectedAccountLabel('');
+                }}
+                className="text-xs underline qtv-rbac-text-secondary cursor-pointer"
+              >
+                Bỏ chọn
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {showManualUuidInput ? (
+              <input
+                aria-label="UUID tài khoản"
+                value={account}
+                onChange={(e) => {
+                  setAccount(e.target.value);
+                  setSelectedAccountLabel('');
+                }}
+                placeholder="Dán UUID tài khoản (dự phòng)"
+                className="qtv-rbac-input rounded-lg px-3 py-2 text-sm min-h-[38px] flex-1 min-w-[220px]"
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowManualUuidInput(true)}
+                className="text-xs underline qtv-rbac-text-muted cursor-pointer"
+              >
+                Nhập trực tiếp UUID dự phòng
+              </button>
+            )}
+            <select
+              aria-label="Chọn vai trò gán/gỡ"
+              className="qtv-rbac-input rounded-lg px-3 py-2 text-sm min-h-[38px]"
+              value={targetRole}
+              onChange={(e) => setTargetRole(e.target.value)}
+            >
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.id}{r.is_system ? ' (Hệ thống)' : ' (Tùy chỉnh)'}
+                </option>
+              ))}
+            </select>
+            {SYSTEM_ROLES.has(targetRole) && (
+              <button
+                type="button"
+                disabled={busy || !account.trim()}
+                className="qtv-rbac-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
+                onClick={() =>
+                  setAssignConfirm({
+                    mode: 'replace',
+                    accountId: account.trim(),
+                    accountLabel: resolvedAccountLabel,
+                    targetRole,
+                  })
                 }
-              }}
-            >
-              Chuyển vai trò (Replace)
-            </button>
-          )}
-          {!SYSTEM_ROLES.has(targetRole) && (
+              >
+                Chuyển vai trò (Replace)
+              </button>
+            )}
+            {!SYSTEM_ROLES.has(targetRole) && (
+              <button
+                type="button"
+                disabled={busy || !account.trim()}
+                className="qtv-rbac-btn rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
+                onClick={() =>
+                  setAssignConfirm({
+                    mode: 'grant',
+                    accountId: account.trim(),
+                    accountLabel: resolvedAccountLabel,
+                    targetRole,
+                  })
+                }
+              >
+                Gán vai trò
+              </button>
+            )}
             <button
               type="button"
               disabled={busy || !account.trim()}
-              className="qtv-rbac-btn rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
-              onClick={() => void run(() => rbacApi.changeAssignment(account.trim(), targetRole, 'grant'), `Đã gán vai trò ${targetRole}.`)}
-            >
-              Gán vai trò
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={busy || !account.trim()}
-            className="qtv-rbac-btn rounded-lg bg-rose-700 hover:bg-rose-800 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
-            onClick={() => {
-              if (window.confirm(`Xác nhận gỡ vai trò "${targetRole}" khỏi tài khoản này?`)) {
-                void run(() => rbacApi.changeAssignment(account.trim(), targetRole, 'revoke'), `Đã gỡ vai trò ${targetRole}.`);
+              className="qtv-rbac-btn rounded-lg bg-rose-700 hover:bg-rose-800 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
+              onClick={() =>
+                setAssignConfirm({
+                  mode: 'revoke',
+                  accountId: account.trim(),
+                  accountLabel: resolvedAccountLabel,
+                  targetRole,
+                })
               }
-            }}
-          >
-            Gỡ vai trò
-          </button>
+            >
+              Gỡ vai trò
+            </button>
+          </div>
         </div>
 
         {/* Assignment Search & Filter */}
@@ -527,6 +750,7 @@ function RBACAdminContent() {
                         className="qtv-rbac-btn qtv-rbac-card-alt rounded px-2.5 py-1 text-xs font-semibold cursor-pointer"
                         onClick={() => {
                           setAccount(a.account_id);
+                          setSelectedAccountLabel(a.email ? `${a.full_name} (${a.email})` : a.full_name);
                           setTargetRole(a.role_id);
                         }}
                       >
@@ -576,6 +800,7 @@ function RBACAdminContent() {
                   className="qtv-rbac-btn qtv-rbac-card rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[36px] cursor-pointer"
                   onClick={() => {
                     setAccount(a.account_id);
+                    setSelectedAccountLabel(a.email ? `${a.full_name} (${a.email})` : a.full_name);
                     setTargetRole(a.role_id);
                   }}
                 >
@@ -623,6 +848,151 @@ function RBACAdminContent() {
           </div>
         </div>
       </section>
+
+      {/* Confirmation Modal #1: RBAC Role Permissions Diff */}
+      {permDiffModalOpen && chosenRole && (() => {
+        const summaryCopy = buildRiskyActionSummary({
+          type: 'rbac_permissions',
+          roleId: selected,
+          addedCount: permDiff.added.length,
+          removedCount: permDiff.removed.length,
+          affectedAccounts: chosenRole.account_count,
+        });
+        return (
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 overflow-y-auto">
+            <div className="qtv-rbac-card rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3 border-b border-[var(--rbac-border)] pb-3">
+                <h4 className="qtv-rbac-text-primary font-bold text-base">{summaryCopy.title}</h4>
+                <button
+                  type="button"
+                  onClick={() => setPermDiffModalOpen(false)}
+                  className="qtv-rbac-btn qtv-rbac-card-alt rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="qtv-rbac-alert-info rounded-xl p-3 text-xs leading-relaxed">{summaryCopy.warning}</div>
+
+              {permDiff.added.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-emerald-400">+ Quyền được thêm ({permDiff.added.length}):</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {permDiff.added.map((pid) => (
+                      <span key={pid} className="rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2 py-1 text-[11px] font-semibold">
+                        + {permMap.get(pid)?.description ? `${permMap.get(pid)?.description} (${pid})` : pid}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {permDiff.removed.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-rose-400">- Quyền bị gỡ ({permDiff.removed.length}):</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {permDiff.removed.map((pid) => (
+                      <span key={pid} className="rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-300 px-2 py-1 text-[11px] font-semibold">
+                        - {permMap.get(pid)?.description ? `${permMap.get(pid)?.description} (${pid})` : pid}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-[var(--rbac-border)]">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setPermDiffModalOpen(false)}
+                  className="qtv-rbac-btn qtv-rbac-card-alt rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setPermDiffModalOpen(false);
+                    await run(
+                      () => rbacApi.setPermissions(selected, chosen),
+                      `Đã cập nhật tập quyền cho vai trò ${selected} (+${permDiff.added.length} / -${permDiff.removed.length}).`
+                    );
+                  }}
+                  className="qtv-rbac-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {summaryCopy.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Confirmation Modal #2: Account Role Replace / Grant / Revoke */}
+      {assignConfirm && (() => {
+        const summaryCopy = buildRiskyActionSummary({
+          type: 'rbac_assignment',
+          mode: assignConfirm.mode,
+          targetRole: assignConfirm.targetRole,
+          accountLabel: assignConfirm.accountLabel,
+        });
+        return (
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+            <div className="qtv-rbac-card rounded-2xl w-full max-w-md p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3 border-b border-[var(--rbac-border)] pb-3">
+                <h4 className="qtv-rbac-text-primary font-bold text-base">{summaryCopy.title}</h4>
+                <button
+                  type="button"
+                  onClick={() => setAssignConfirm(null)}
+                  className="qtv-rbac-btn qtv-rbac-card-alt rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 p-3 text-xs leading-relaxed">
+                {summaryCopy.warning}
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-[var(--rbac-border)]">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setAssignConfirm(null)}
+                  className="qtv-rbac-btn qtv-rbac-card-alt rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    const pending = assignConfirm;
+                    setAssignConfirm(null);
+                    const successMsg =
+                      pending.mode === 'replace'
+                        ? `Đã chuyển vai trò hệ thống sang ${pending.targetRole} và thu hồi phiên cũ.`
+                        : pending.mode === 'grant'
+                          ? `Đã gán vai trò ${pending.targetRole} và thu hồi phiên cũ.`
+                          : `Đã gỡ vai trò ${pending.targetRole} và thu hồi phiên cũ.`;
+                    await run(
+                      () => rbacApi.changeAssignment(pending.accountId, pending.targetRole, pending.mode),
+                      successMsg
+                    );
+                  }}
+                  className={`qtv-rbac-btn rounded-lg text-white px-4 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer ${
+                    assignConfirm.mode === 'revoke'
+                      ? 'bg-rose-700 hover:bg-rose-800'
+                      : assignConfirm.mode === 'grant'
+                        ? 'bg-emerald-700 hover:bg-emerald-800'
+                        : 'bg-indigo-600 hover:bg-indigo-700'
+                  }`}
+                >
+                  {summaryCopy.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* D5. Effective Permissions Modal */}
       {effectiveModal && (

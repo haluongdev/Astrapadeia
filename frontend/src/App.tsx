@@ -28,6 +28,7 @@ import { AIAssistantModule } from './components/AIAssistantModule';
 import { ContentAdminModule } from './components/ContentAdminModule';
 import { SystemAdminModule } from './components/SystemAdminModule';
 import { QtndWorkspaceLayout } from './components/admin/QtndWorkspaceLayout';
+import { QtvWorkspaceLayout } from './components/admin/QtvWorkspaceLayout';
 import { QtndDashboardPanel } from './components/admin/QtndDashboardPanel';
 
 // Modals
@@ -423,6 +424,22 @@ const MainAppContent: React.FC = () => {
         </QtndWorkspaceLayout>
         <UserProfileModal isOpen={showProfileModal} onClose={() => setShowProfileModal(false)} />
         <FeedbackModal isOpen={feedbackModalOpen} onClose={closeFeedbackModal} context={feedbackModalContext} />
+        <ScreenNavigatorModal
+          isOpen={isSearchPaletteOpen}
+          onClose={() => setSearchPaletteOpen(false)}
+          onSelectScreen={navigateTo}
+        />
+      </>
+    );
+  }
+
+  if (isQtvRole) {
+    return (
+      <>
+        <QtvWorkspaceLayout onOpenProfileModal={() => setShowProfileModal(true)}>
+          {viewportContent}
+        </QtvWorkspaceLayout>
+        <UserProfileModal isOpen={showProfileModal} onClose={() => setShowProfileModal(false)} />
         <ScreenNavigatorModal
           isOpen={isSearchPaletteOpen}
           onClose={() => setSearchPaletteOpen(false)}
