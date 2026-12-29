@@ -140,7 +140,7 @@ final class ResponseCompatibilityTest extends TestCaseHelper
             $id = $stmt->fetchColumn();
             $stmt->closeCursor();
             $uri = '/api/admin/sys/audit.csv';
-            $header = "\xEF\xBB\xBFid,actor_email,action,target_id,details,created_at";
+            $header = "\xEF\xBB\xBFid,actor_email,action,target_id,details,created_at,actor_name";
             $empty = $this->httpResponse('GET', $uri, ['action' => bin2hex(random_bytes(16))], cookies: $admin['cookies']);
             self::assertSame(200, $empty->getStatusCode());
             self::assertSame($header, $empty->getContent());
@@ -148,7 +148,7 @@ final class ResponseCompatibilityTest extends TestCaseHelper
             self::assertSame(200, $csv->getStatusCode());
             self::assertSame('text/csv; charset=utf-8', $csv->headers->get('Content-Type'));
             self::assertSame('attachment; filename="scholyx-audit-logs.csv"', $csv->headers->get('Content-Disposition'));
-            self::assertSame($header . "\n" . $id . ',' . $admin['email'] . ',"' . str_replace('"', '""', $action) . '",,{},2026-01-02T03:04:05.000Z', $csv->getContent());
+            self::assertSame($header . "\n" . $id . ',' . $admin['email'] . ',"' . str_replace('"', '""', $action) . '",,{},2026-01-02T03:04:05.000Z,Học sinh Kiểm thử SCHOLYX', $csv->getContent());
             self::assertSame(403, $this->httpResponse('GET', $uri, cookies: $student['cookies'])->getStatusCode());
             self::assertSame(401, $this->httpResponse('GET', '/api/profile/export')->getStatusCode());
         } finally {

@@ -104,7 +104,7 @@ final class AdminAccountRepository
     public function recentAudit(int $limit = 100): array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT l.id, l.actor_id, a.email AS actor_email, l.action, l.target_id, l.details, l.created_at
+            'SELECT l.id, l.actor_id, a.full_name AS actor_name, a.email AS actor_email, l.action, l.target_id, l.details, l.created_at
              FROM audit_logs l
              LEFT JOIN accounts a ON a.id = l.actor_id
              ORDER BY l.id DESC

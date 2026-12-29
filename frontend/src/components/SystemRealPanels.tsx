@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { systemDashboardApi, systemSettingsApi, type AuditLogRow } from '../services/adminApi';
+import { formatAuditActor } from '../utils/qtvPhase2Helpers';
 import './QtvSystemPanels.css';
+
+export { formatAuditActor };
 
 type View = 'overview' | 'audit' | 'config';
 
@@ -271,7 +274,7 @@ export function SystemRealPanel({ view }: { view: View }) {
                   {(Array.isArray(data?.items) ? data.items : []).map((a: AuditLogRow) => (
                     <tr key={a.id} className="qtv-sys-table-row">
                       <td className="p-2.5 whitespace-nowrap qtv-sys-text-secondary">{formatDt(a.created_at)}</td>
-                      <td className="p-2.5 break-all qtv-sys-text-primary">{a.actor_email || a.actor_id || 'Hệ thống'}</td>
+                      <td className="p-2.5 break-all qtv-sys-text-primary">{formatAuditActor(a)}</td>
                       <td className="p-2.5">
                         <span className="qtv-sys-badge-info rounded px-2 py-0.5 text-[11px] font-semibold">{a.action}</span>
                       </td>
@@ -307,7 +310,7 @@ export function SystemRealPanel({ view }: { view: View }) {
                     <span className="qtv-sys-text-muted">{formatDt(a.created_at)}</span>
                   </div>
                   <div className="qtv-sys-text-primary font-medium break-all">
-                    Actor: {a.actor_email || a.actor_id || 'Hệ thống'}
+                    Actor: {formatAuditActor(a)}
                   </div>
                   <div className="qtv-sys-text-secondary break-all">Target: {a.target_id || '—'}</div>
                   <button
@@ -375,7 +378,7 @@ export function SystemRealPanel({ view }: { view: View }) {
               <div>
                 <span className="qtv-sys-text-muted font-semibold">Người thực hiện: </span>
                 <span className="qtv-sys-text-primary break-all">
-                  {selectedAudit.actor_email || selectedAudit.actor_id || 'Hệ thống'}
+                  {formatAuditActor(selectedAudit)}
                 </span>
               </div>
               <div>

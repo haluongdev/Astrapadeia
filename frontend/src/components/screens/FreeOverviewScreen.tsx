@@ -28,7 +28,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
   onNavigate,
   onOpenVIPModal
 }) => {
-  const { currentUser, aiDailyUsage, maxAIDailyUsage, mistakeItems, weakTopics, completedLessonIds, subjects, examSubmissions } = useApp();
+  const { currentUser, systemConfig, aiDailyUsage, maxAIDailyUsage, mistakeItems, weakTopics, completedLessonIds, subjects, examSubmissions } = useApp();
 
   const [quotaInfo, setQuotaInfo] = useState<ApiPracticeQuota | null>(null);
 
@@ -52,14 +52,19 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
   const isFree = currentUser.vipTier === 'free';
   const isVip = currentUser.vipTier === 'vip';
   const practiceUsedToday = quotaInfo ? quotaInfo.usedToday : 0;
-  const practiceMaxDaily = quotaInfo ? quotaInfo.dailyLimit : (isVip ? null : 30);
+  const practiceMaxDaily = quotaInfo ? quotaInfo.dailyLimit : (isVip ? null : systemConfig.maxFreePracticeDaily);
+  const mistakeBookMax = quotaInfo ? quotaInfo.mistakeBookLimit : (isVip ? null : systemConfig.maxFreeMistakeBookLimit);
   const practicePct =
     practiceMaxDaily && practiceMaxDaily > 0
       ? Math.min(100, Math.round((practiceUsedToday / practiceMaxDaily) * 100))
       : 0;
-  const safeMaxAI = Math.max(1, maxAIDailyUsage || (isVip ? 50 : 10));
+  const safeMaxAI = Math.max(1, maxAIDailyUsage || (isVip ? systemConfig.maxVIPAIQueriesDaily : systemConfig.maxFreeAIQueriesDaily));
   const aiPct = Math.min(100, Math.round((aiDailyUsage / safeMaxAI) * 100));
   const unresolvedMistakes = mistakeItems.filter(m => !m.resolved);
+  const mistakePct =
+    mistakeBookMax && mistakeBookMax > 0
+      ? Math.min(100, Math.round((unresolvedMistakes.length / mistakeBookMax) * 100))
+      : 0;
   const completedMockExamsCount = examSubmissions.filter(
     (s) => s.examId && !String(s.examId).startsWith('practice') && !String(s.examId).startsWith('BLT_')
   ).length;
@@ -124,7 +129,7 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
               {practiceMaxDaily === null
                 ? 'Đặc quyền gói PRE không giới hạn'
                 : currentUser.id === 'guest'
-                ? 'Đăng nhập để sử dụng 30 câu/ngày miễn phí'
+                ? `Đăng nhập để sử dụng ${systemConfig.maxFreePracticeDaily} câu/ngày miễn phí`
                 : `Còn lại ${Math.max(0, practiceMaxDaily - practiceUsedToday)} câu hôm nay`}
             </p>
           </div>
@@ -168,14 +173,22 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
           </div>
           <div>
             <div className="text-2xl font-black text-rose-400 font-space">
-              {unresolvedMistakes.length} <span className="text-sm font-normal text-slate-400">/ 50 câu</span>
+              {mistakeBookMax === null ? (
+                <span>{unresolvedMistakes.length} <span className="text-sm font-normal text-emerald-300">/ Không giới hạn</span></span>
+              ) : (
+                <span>{unresolvedMistakes.length} <span className="text-sm font-normal text-slate-400">/ {mistakeBookMax} câu</span></span>
+              )}
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">Tối đa 50 câu (PRE không giới hạn)</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {mistakeBookMax === null
+                ? 'Đặc quyền gói PRE không giới hạn sổ câu sai'
+                : `Tối đa ${mistakeBookMax} câu (PRE không giới hạn)`}
+            </p>
           </div>
           <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
             <div
               className="bg-rose-500 h-full rounded-full transition-all duration-500"
-              style={{ width: `${Math.min(100, (unresolvedMistakes.length / 50) * 100)}%` }}
+              style={{ width: `${mistakePct}%` }}
             />
           </div>
         </div>

@@ -29,6 +29,7 @@ final class ScheduledPublishService
      *   publishedLessonRevisions: list<string>,
      *   publishedStandaloneLessons: list<string>,
      *   publishedExams: list<string>,
+     *   pausedActorLocked: list<array{type: string, id: string, actorId: string, actorStatus: string}>,
      *   failed: list<array{type: string, id: string, reason: string}>
      * }
      */
@@ -40,6 +41,7 @@ final class ScheduledPublishService
             'publishedLessonRevisions' => [],
             'publishedStandaloneLessons' => [],
             'publishedExams' => [],
+            'pausedActorLocked' => [],
             'failed' => [],
         ];
 
@@ -55,6 +57,19 @@ final class ScheduledPublishService
         foreach ($dueRevisions as $rev) {
             $lessonId = (string) $rev->lesson_id;
             $actor = self::resolveSafeActor($rev->updated_by ?? null, $rev->created_by ?? null);
+            $actorStatus = self::resolveActorAccountStatus($db, $actor);
+            if ($actor !== null && $actorStatus !== null && $actorStatus !== 'active') {
+                if (!$dryRun) {
+                    $this->pauseScheduledRevisionForLockedActor((string) $rev->id, $lessonId, $actor, $actorStatus);
+                }
+                $summary['pausedActorLocked'][] = [
+                    'type' => 'lesson_revision',
+                    'id' => $lessonId,
+                    'actorId' => $actor,
+                    'actorStatus' => $actorStatus,
+                ];
+                continue;
+            }
             if ($dryRun) {
                 $summary['publishedLessonRevisions'][] = $lessonId;
                 continue;
@@ -94,6 +109,19 @@ final class ScheduledPublishService
         foreach ($dueLessons as $lesson) {
             $lessonId = (string) $lesson->ma_bai_giang;
             $actor = self::resolveSafeActor($lesson->updated_by ?? null, $lesson->created_by ?? null);
+            $actorStatus = self::resolveActorAccountStatus($db, $actor);
+            if ($actor !== null && $actorStatus !== null && $actorStatus !== 'active') {
+                if (!$dryRun) {
+                    $this->pauseScheduledStandaloneLessonForLockedActor($lessonId, $actor, $actorStatus);
+                }
+                $summary['pausedActorLocked'][] = [
+                    'type' => 'lesson',
+                    'id' => $lessonId,
+                    'actorId' => $actor,
+                    'actorStatus' => $actorStatus,
+                ];
+                continue;
+            }
             if ($dryRun) {
                 $summary['publishedStandaloneLessons'][] = $lessonId;
                 continue;
@@ -160,12 +188,25 @@ final class ScheduledPublishService
             ->whereNotNull('scheduled_publish_at')
             ->where('scheduled_publish_at', '<=', $db->raw('NOW()'))
             ->orderBy('scheduled_publish_at')
-            ->get(['ma_de', 'muc_truy_cap', 'created_by']);
+            ->get(['ma_de', 'muc_truy_cap', 'updated_by', 'created_by']);
 
         $examService = new QtndExamService(new QuestionBankService());
         foreach ($dueExams as $exam) {
             $examId = (string) $exam->ma_de;
-            $actor = self::resolveSafeActor($exam->created_by ?? null);
+            $actor = self::resolveSafeActor($exam->updated_by ?? null, $exam->created_by ?? null);
+            $actorStatus = self::resolveActorAccountStatus($db, $actor);
+            if ($actor !== null && $actorStatus !== null && $actorStatus !== 'active') {
+                if (!$dryRun) {
+                    $this->pauseScheduledExamForLockedActor($examId, $actor, $actorStatus);
+                }
+                $summary['pausedActorLocked'][] = [
+                    'type' => 'exam',
+                    'id' => $examId,
+                    'actorId' => $actor,
+                    'actorStatus' => $actorStatus,
+                ];
+                continue;
+            }
             if ($dryRun) {
                 $summary['publishedExams'][] = $examId;
                 continue;
@@ -230,6 +271,94 @@ final class ScheduledPublishService
         }
 
         return $summary;
+    }
+
+    private function pauseScheduledRevisionForLockedActor(string $revisionId, string $lessonId, string $actorId, string $actorStatus): void
+    {
+        try {
+            UnitOfWork::withTransaction(static function (PDO $pdo) use ($revisionId, $lessonId, $actorId, $actorStatus): void {
+                UnitOfWork::acquireAdvisoryLock($pdo, 20261208, UnitOfWork::hashStringToInt($lessonId));
+                DB::connection('pgsql')->table('cms_lesson_revisions')
+                    ->where('id', $revisionId)
+                    ->where('state', 'scheduled')
+                    ->update([
+                        'state' => 'in_review',
+                        'scheduled_publish_at' => null,
+                        'version' => DB::raw('version + 1'),
+                        'updated_at' => now(),
+                    ]);
+                (new AuditLogRepository($pdo))->record($actorId, 'CMS_SCHEDULED_PUBLISH_PAUSED_ACTOR_LOCKED', $lessonId, [
+                    'type' => 'lesson_revision',
+                    'revisionId' => $revisionId,
+                    'lockedActorId' => $actorId,
+                    'actorStatus' => $actorStatus,
+                    'reason' => 'Tài khoản lên lịch không còn hoạt động; tạm dừng xuất bản về trạng thái Chờ duyệt (in_review) để QTND khác kiểm tra.',
+                ]);
+            });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function pauseScheduledStandaloneLessonForLockedActor(string $lessonId, string $actorId, string $actorStatus): void
+    {
+        try {
+            UnitOfWork::withTransaction(static function (PDO $pdo) use ($lessonId, $actorId, $actorStatus): void {
+                UnitOfWork::acquireAdvisoryLock($pdo, 20261208, UnitOfWork::hashStringToInt($lessonId));
+                DB::connection('pgsql')->table('bai_giang')
+                    ->where('ma_bai_giang', $lessonId)
+                    ->where('trang_thai', 'scheduled')
+                    ->update([
+                        'trang_thai' => 'in_review',
+                        'scheduled_publish_at' => null,
+                        'phien_ban' => DB::raw('phien_ban + 1'),
+                        'updated_at' => now(),
+                    ]);
+                (new AuditLogRepository($pdo))->record($actorId, 'CMS_SCHEDULED_PUBLISH_PAUSED_ACTOR_LOCKED', $lessonId, [
+                    'type' => 'lesson',
+                    'lockedActorId' => $actorId,
+                    'actorStatus' => $actorStatus,
+                    'reason' => 'Tài khoản lên lịch không còn hoạt động; tạm dừng xuất bản về trạng thái Chờ duyệt (in_review) để QTND khác kiểm tra.',
+                ]);
+            });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function pauseScheduledExamForLockedActor(string $examId, string $actorId, string $actorStatus): void
+    {
+        try {
+            UnitOfWork::withTransaction(static function (PDO $pdo) use ($examId, $actorId, $actorStatus): void {
+                UnitOfWork::acquireAdvisoryLock($pdo, 20261222, UnitOfWork::hashStringToInt($examId));
+                DB::connection('pgsql')->table('de_thi')
+                    ->where('ma_de', $examId)
+                    ->where('trang_thai', 'scheduled')
+                    ->update([
+                        'trang_thai' => 'in_review',
+                        'scheduled_publish_at' => null,
+                        'phien_ban' => DB::raw('phien_ban + 1'),
+                        'updated_at' => DB::raw('NOW()'),
+                    ]);
+                (new AuditLogRepository($pdo))->record($actorId, 'CMS_SCHEDULED_PUBLISH_PAUSED_ACTOR_LOCKED', $examId, [
+                    'type' => 'exam',
+                    'lockedActorId' => $actorId,
+                    'actorStatus' => $actorStatus,
+                    'reason' => 'Tài khoản lên lịch không còn hoạt động; tạm dừng xuất bản về trạng thái Chờ duyệt (in_review) để QTND khác kiểm tra.',
+                ]);
+            });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    private static function resolveActorAccountStatus(\Illuminate\Database\Connection $db, ?string $actorId): ?string
+    {
+        if ($actorId === null) {
+            return null;
+        }
+        $status = $db->table('accounts')->where('id', $actorId)->value('status');
+        return is_string($status) && $status !== '' ? $status : null;
     }
 
     private function revertFailedScheduledRevision(string $revisionId, string $lessonId, ?string $actor, string $reason): void

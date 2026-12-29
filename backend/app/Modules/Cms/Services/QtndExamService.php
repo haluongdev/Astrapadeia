@@ -374,6 +374,7 @@ final class QtndExamService
                 'meta_title' => $newMetaTitle,
                 'meta_description' => $newMetaDesc,
                 'og_image' => $newOgImage,
+                'updated_by' => \Illuminate\Support\Str::isUuid($actor) ? $actor : null,
                 'phien_ban' => (int) $old->phien_ban + 1,
                 'updated_at' => $db->raw('NOW()'),
             ]);
@@ -849,6 +850,7 @@ final class QtndExamService
                 'trang_thai' => $targetStatus,
                 'scheduled_publish_at' => $scheduledIso,
                 'phien_ban' => (int) $old->phien_ban + 1,
+                'updated_by' => \Illuminate\Support\Str::isUuid($actor) ? $actor : null,
                 'updated_at' => $db->raw('NOW()'),
             ]);
 

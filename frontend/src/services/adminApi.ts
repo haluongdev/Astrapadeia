@@ -33,6 +33,7 @@ export interface AdminAccountsSummary {
 export interface AuditLogRow {
   id: number;
   actor_id: string | null;
+  actor_name?: string | null;
   actor_email?: string | null;
   action: string;
   target_id: string | null;

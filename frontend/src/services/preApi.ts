@@ -14,8 +14,21 @@ export interface DemoEntitlement {
 
 const pre = createScopedClient('/api/pre');
 
+export interface DynamicSystemLimits {
+  freePracticeDailyLimit: number;
+  freeMistakeBookLimit: number;
+  freeAiDailyLimit: number;
+  vipAiDailyLimit: number;
+}
+
 export const preApi = {
-  plans: () => pre.get<{ items: any[]; mode: 'simulation' }>('/plans'),
+  plans: () =>
+    pre.get<{
+      items: any[];
+      mode: 'simulation' | 'production';
+      salesEnabled?: boolean;
+      limits?: DynamicSystemLimits;
+    }>('/plans'),
   myTransactions: () => pre.get<{ items: any[] }>('/transactions'),
   createTransaction: (planId: string) => pre.post<{ transaction: any; mode: 'simulation' }>('/transactions', { planId }),
   simulateTransaction: (id: string) => pre.post<{ transaction: any; note: string }>(`/transactions/${id}/simulate`, {}),

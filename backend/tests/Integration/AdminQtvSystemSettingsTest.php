@@ -27,7 +27,7 @@ final class AdminQtvSystemSettingsTest extends TestCaseHelper
         $this->studentUser = $this->createAuthenticatedUser(['student'], ['fullName' => 'Student Settings Tester']);
 
         $rows = DB::connection('pgsql')->select(
-            "SELECT key, value, updated_by FROM system_settings WHERE key IN ('registration_enabled', 'minimum_password_length', 'session_idle_minutes', 'ai_enabled', 'vip_sales_enabled')"
+            "SELECT key, value, updated_by FROM system_settings WHERE key IN ('registration_enabled', 'minimum_password_length', 'session_idle_minutes', 'ai_enabled', 'vip_sales_enabled', 'free_practice_daily_limit', 'free_mistake_book_limit', 'free_ai_daily_limit', 'vip_ai_daily_limit')"
         );
         foreach ($rows as $row) {
             $this->originalSettings[(string)$row->key] = [
@@ -90,7 +90,7 @@ final class AdminQtvSystemSettingsTest extends TestCaseHelper
                 $this->assertTrue($item['applied']);
             }
             if ($item['key'] === 'vip_sales_enabled') {
-                $this->assertFalse($item['applied']);
+                $this->assertTrue($item['applied']);
             }
         }
     }

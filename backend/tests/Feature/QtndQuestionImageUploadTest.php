@@ -10,6 +10,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Scholyx\Modules\Cms\Services\CmsStorage;
 use Scholyx\Modules\Cms\Services\QuestionImageService;
 use Scholyx\Tests\TestCaseHelper;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -31,6 +32,8 @@ final class QtndQuestionImageUploadTest extends TestCaseHelper
     private array $tempFiles = [];
     /** @var string[] */
     private array $storedFilenames = [];
+    /** @var string[] */
+    private array $createdAssetIds = [];
     /** @var string[] */
     private array $createdBanks = [];
     /** @var string[] */
@@ -59,6 +62,20 @@ final class QtndQuestionImageUploadTest extends TestCaseHelper
         }
 
         $db = DB::connection('pgsql');
+        if ($this->createdAssetIds !== []) {
+            $assets = $db->table('cms_assets')
+                ->whereIn('id', $this->createdAssetIds)
+                ->get(['id', 'duong_dan', 'storage_disk']);
+            foreach ($assets as $asset) {
+                try {
+                    if (is_string($asset->duong_dan) && $asset->duong_dan !== '') {
+                        CmsStorage::deleteSafely($asset->duong_dan, is_string($asset->storage_disk) ? $asset->storage_disk : null);
+                    }
+                } catch (\Throwable) {
+                }
+            }
+            $db->table('cms_assets')->whereIn('id', $this->createdAssetIds)->delete();
+        }
         if ($this->createdQuestions !== []) {
             $db->table('cau_hoi')->whereIn('ma_cau_hoi', $this->createdQuestions)->delete();
         }
@@ -190,11 +207,23 @@ final class QtndQuestionImageUploadTest extends TestCaseHelper
 
         $filename = (string) $payload['filename'];
         $imageUrl = (string) $payload['url'];
+        $assetId = (string) ($payload['assetId'] ?? '');
         $this->storedFilenames[] = $filename;
+        if ($assetId !== '') {
+            $this->createdAssetIds[] = $assetId;
+        }
 
-        self::assertSame('/api/media/questions/' . $filename, $imageUrl);
+        // Unified CMS Media (CMS Phase 3): uploaded question images are stored in `cms_assets`
+        // and served cleanly via `/api/media/cms-images/{assetId}` (legacy `/api/media/questions/{filename}` remains supported).
+        self::assertTrue(Str::isUuid($assetId), 'Expected valid UUID assetId in upload payload');
+        self::assertSame(QuestionImageService::CMS_IMAGE_URL_PREFIX . $assetId, $imageUrl);
         self::assertMatchesRegularExpression('/\A[a-f0-9-]{36}\.png\z/i', $filename);
-        self::assertTrue(Storage::disk('public')->exists(QuestionImageService::PUBLIC_SUBDIR . '/' . $filename));
+        $assetRow = DB::connection('pgsql')->table('cms_assets')->where('id', $assetId)->first();
+        self::assertNotNull($assetRow, 'Uploaded question image must be persisted in cms_assets');
+        self::assertTrue(
+            CmsStorage::disk(is_string($assetRow->storage_disk ?? null) ? $assetRow->storage_disk : null)
+                ->exists((string) $assetRow->duong_dan)
+        );
 
         // 4. Valid GIF upload also succeeds
         $gifBytes = $this->validGifBytes();
@@ -207,6 +236,9 @@ final class QtndQuestionImageUploadTest extends TestCaseHelper
         self::assertSame(201, $gifRes->getStatusCode(), (string) $gifRes->getContent());
         $gifPayload = json_decode((string) $gifRes->getContent(), true);
         $this->storedFilenames[] = (string) ($gifPayload['filename'] ?? '');
+        if (!empty($gifPayload['assetId'])) {
+            $this->createdAssetIds[] = (string) $gifPayload['assetId'];
+        }
         self::assertSame('image/gif', $gifPayload['mimeType'] ?? null);
 
         // 5. Public GET /api/media/questions/{filename} serves the image without auth + immutable cache

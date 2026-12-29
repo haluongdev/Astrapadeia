@@ -7,6 +7,7 @@ namespace Scholyx\Modules\Practice\Repositories;
 use PDO;
 use Scholyx\Modules\Progress\Mastery;
 use Scholyx\Modules\Question\Repositories\QuestionRepository;
+use Scholyx\Modules\System\Repositories\SystemRepository;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Exceptions\BadRequestException;
 use Scholyx\Shared\Exceptions\ForbiddenException;
@@ -194,6 +195,13 @@ final class PracticeRepository
             } elseif ($lRow['khoa_quyen'] === 'so_cau_sai_toi_da') {
                 $mistakeBookLimit = $numVal;
             }
+        }
+
+        // Dynamic QTV `system_settings` takes precedence for Free accounts (safe fallback to quyen_loi_cap / 30 / 50)
+        if (!$isVip) {
+            $dynLimits = SystemRepository::getDynamicLimits($this->pdo);
+            $dailyLimit = $dynLimits['freePracticeDailyLimit'];
+            $mistakeBookLimit = $dynLimits['freeMistakeBookLimit'];
         }
 
         $usageStmt = $this->pdo->prepare(

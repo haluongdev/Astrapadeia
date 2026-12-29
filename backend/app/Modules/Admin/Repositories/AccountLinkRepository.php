@@ -47,11 +47,11 @@ final class AccountLinkRepository
     }
 
     /**
-     * @return array{id: string, email: string|null, status: string}|null
+     * @return array{id: string, full_name: string|null, email: string|null, status: string}|null
      */
     public function findAccountForUpdate(string $id): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT id, email, status FROM accounts WHERE id = :id FOR UPDATE');
+        $stmt = $this->pdo->prepare('SELECT id, full_name, email, status FROM accounts WHERE id = :id FOR UPDATE');
         $stmt->execute([':id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;

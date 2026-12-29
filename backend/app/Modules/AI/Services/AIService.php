@@ -8,6 +8,7 @@ use App\Jobs\IndexRagDocumentJob;
 use App\Jobs\RecordRagQueryLogJob;
 use App\Jobs\ReindexRagBatchJob;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Testing\Fakes\QueueFake;
@@ -19,6 +20,7 @@ use Scholyx\Modules\Cms\Services\AssetUpload;
 use Scholyx\Modules\Cms\Services\CmsStorage;
 use Scholyx\Modules\Cms\Services\QuestionBankService;
 use Scholyx\Modules\Course\Validators\CourseValidator;
+use Scholyx\Modules\System\Repositories\SystemRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Config\Env;
 use Scholyx\Shared\Database\DatabaseConnection;
@@ -259,6 +261,49 @@ final class AIService
     }
 
     /**
+     * Đồng bộ xóa RAM cache cục bộ (`_LOCAL_CACHE` & `vector_store`) trên Python AI Service
+     * theo đúng danh sách `doc_ids` (`POST /index/cache/clear`).
+     * Luôn chạy NGOÀI DB transaction, timeout ngắn (3s), fail-safe tuyệt đối.
+     *
+     * @param string[] $docIds
+     */
+    public static function invalidatePythonRagCacheForDocs(array $docIds, int $timeoutSeconds = 3): bool
+    {
+        $cleanIds = array_values(array_unique(array_filter(
+            array_map(static fn($id): string => trim((string)$id), $docIds),
+            static fn(string $id): bool => $id !== ''
+        )));
+        if ($cleanIds === []) {
+            return false;
+        }
+
+        $baseUrl = rtrim(trim((string)(Env::get('AI_SERVICE_URL', '') ?? '')), '/');
+        if ($baseUrl === '') {
+            return false;
+        }
+
+        $internalKey = trim((string)(Env::get('AI_INTERNAL_KEY', '') ?? ''));
+        $headers = ['Accept' => 'application/json'];
+        if ($internalKey !== '') {
+            $headers['X-Internal-Key'] = $internalKey;
+            $headers['X-Internal-Service-Key'] = $internalKey;
+        }
+
+        try {
+            $resp = Http::connectTimeout(2)
+                ->timeout(max(1, $timeoutSeconds))
+                ->withHeaders($headers)
+                ->post($baseUrl . '/index/cache/clear', [
+                    'scope' => 'doc_ids',
+                    'doc_ids' => $cleanIds,
+                ]);
+            return $resp->successful();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * @param array<string, mixed> $payload
      */
     public static function analyzeRoadmapSummary(array $payload): ?string
@@ -350,6 +395,7 @@ final class AIService
             'mode' => $mode,
             'approvedDocumentsCount' => $approvedDocsCount,
             'quota' => $quota,
+            'limits' => SystemRepository::getDynamicLimits($pdo),
             'notice' => $notice,
         ];
     }
@@ -2495,6 +2541,7 @@ final class AIService
             ];
         }
         (new AIRepository(DatabaseConnection::getInstance()))->invalidateSemanticCacheForDoc($docId);
+        self::invalidatePythonRagCacheForDocs([$docId]);
 
         return ['document' => $doc, 'index' => $indexResult];
     }
@@ -2621,6 +2668,7 @@ final class AIService
             'to' => $status,
         ]);
         $repo->invalidateSemanticCacheForDoc($docId);
+        self::invalidatePythonRagCacheForDocs([$docId]);
 
         if ($status === 'approved' && (int)($updated['so_doan'] ?? 0) === 0) {
             $idx = $this->enqueueRagIndexing($docId);

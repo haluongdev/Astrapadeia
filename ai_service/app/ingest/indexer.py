@@ -95,7 +95,7 @@ class ReindexAllRequest(BaseModel):
 
 
 class ClearCacheRequest(BaseModel):
-    scope: Literal["all", "expired", "mismatched_model"] = "all"
+    scope: Literal["all", "expired", "mismatched_model", "doc_ids"] = "all"
     doc_ids: Optional[List[str]] = None
 
 

@@ -255,7 +255,16 @@ final class LessonRagSyncService
             'index_error' => null,
         ];
 
-        // Pha 2 (NGOÀI DB Transaction, non-fatal): lập chỉ mục (hàng đợi bất đồng bộ hoặc sync) khi cần
+        // Pha 2 (NGOÀI DB Transaction, non-fatal): đồng bộ xóa cache RAM Python AI khi thu hồi/cập nhật bài giảng
+        if (
+            in_array((string)$syncState['action'], ['revoked', 'updated'], true)
+            && is_string($syncState['ma_tai_lieu'])
+            && $syncState['ma_tai_lieu'] !== ''
+        ) {
+            AIService::invalidatePythonRagCacheForDocs([$syncState['ma_tai_lieu']]);
+        }
+
+        // Pha 2b (NGOÀI DB Transaction, non-fatal): lập chỉ mục (hàng đợi bất đồng bộ hoặc sync) khi cần
         if ($triggerIndexing && !empty($syncState['needs_indexing']) && is_string($syncState['ma_tai_lieu'])) {
             try {
                 $idx = (new AIService())->enqueueRagIndexing($syncState['ma_tai_lieu']);

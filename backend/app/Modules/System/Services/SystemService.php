@@ -26,6 +26,11 @@ final class SystemService
         'minimum_password_length',
         'session_idle_minutes',
         'ai_enabled',
+        'vip_sales_enabled',
+        'free_practice_daily_limit',
+        'free_mistake_book_limit',
+        'free_ai_daily_limit',
+        'vip_ai_daily_limit',
     ];
 
     public const SETTING_META = [
@@ -51,8 +56,28 @@ final class SystemService
         ],
         'vip_sales_enabled' => [
             'group' => 'billing',
-            'description' => 'Cờ cấu hình bán gói PRE (chưa enforce ở StudentBillingService — chờ duyệt)',
-            'defaultValue' => false,
+            'description' => 'Cho phép mở bán và khởi tạo giao dịch nâng cấp gói PRE/VIP',
+            'defaultValue' => true,
+        ],
+        'free_practice_daily_limit' => [
+            'group' => 'quotas',
+            'description' => 'Hạn mức câu hỏi luyện tập mỗi ngày của gói Miễn phí (1–500 câu)',
+            'defaultValue' => 30,
+        ],
+        'free_mistake_book_limit' => [
+            'group' => 'quotas',
+            'description' => 'Số câu sai lưu tối đa trong Sổ câu sai gói Miễn phí (1–1000 câu)',
+            'defaultValue' => 50,
+        ],
+        'free_ai_daily_limit' => [
+            'group' => 'quotas',
+            'description' => 'Hạn mức lượt hỏi Trợ lý AI mỗi ngày của gói Miễn phí (1–200 lượt)',
+            'defaultValue' => 10,
+        ],
+        'vip_ai_daily_limit' => [
+            'group' => 'quotas',
+            'description' => 'Hạn mức lượt hỏi Trợ lý AI mỗi ngày của gói PRE/VIP (1–500 lượt)',
+            'defaultValue' => 50,
         ],
     ];
 
@@ -177,7 +202,7 @@ final class SystemService
             return $str;
         };
 
-        $lines = ['id,actor_email,action,target_id,details,created_at'];
+        $lines = ['id,actor_email,action,target_id,details,created_at,actor_name'];
         foreach ($rows as $r) {
             $details = is_string($r['details']) ? $r['details'] : json_encode($r['details'] ?? new \stdClass());
             $ts = strtotime((string)$r['created_at']);
@@ -189,6 +214,7 @@ final class SystemService
                 $escape($r['target_id']),
                 $escape($details),
                 $escape($iso),
+                $escape($r['actor_name'] ?? ''),
             ]);
         }
 
@@ -262,7 +288,7 @@ final class SystemService
         return [
             'items' => $items,
             'history' => $repo->listSettingsHistory(30),
-            'note' => 'Các tham số registration_enabled, minimum_password_length, session_idle_minutes và ai_enabled được áp dụng trực tiếp trên máy chủ.',
+            'note' => 'Toàn bộ các tham số hệ thống, cờ đăng ký/mở bán PRE và hạn mức luyện tập/AI đều được áp dụng trực tiếp trên máy chủ.',
         ];
     }
 
@@ -275,6 +301,10 @@ final class SystemService
             'registration_enabled', 'ai_enabled', 'vip_sales_enabled' => is_bool($value),
             'minimum_password_length' => is_int($value) && $value >= 8 && $value <= 128,
             'session_idle_minutes' => is_int($value) && $value >= 5 && $value <= 240,
+            'free_practice_daily_limit' => is_int($value) && $value >= 1 && $value <= 500,
+            'free_mistake_book_limit' => is_int($value) && $value >= 1 && $value <= 1000,
+            'free_ai_daily_limit' => is_int($value) && $value >= 1 && $value <= 200,
+            'vip_ai_daily_limit' => is_int($value) && $value >= 1 && $value <= 500,
             default => false,
         };
 
@@ -286,6 +316,11 @@ final class SystemService
             $repo = new SystemRepository($pdo);
             $oldVal = $repo->getSettingForUpdate($key);
             $repo->upsertSetting($key, $value, $actorId);
+            if ($key === 'free_practice_daily_limit' && is_int($value)) {
+                $repo->syncFreeQuotaBenefit('luyen_tap_cau_ngay', $value, $actorId);
+            } elseif ($key === 'free_mistake_book_limit' && is_int($value)) {
+                $repo->syncFreeQuotaBenefit('so_cau_sai_toi_da', $value, $actorId);
+            }
             (new AuditLogRepository($pdo))->record($actorId, 'SYSTEM_SETTING_UPDATE', $key, [
                 'old' => $oldVal,
                 'new' => $value,

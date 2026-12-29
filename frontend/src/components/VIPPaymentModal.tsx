@@ -27,6 +27,7 @@ import { canInitiateStudentVipCheckout } from '../context/session/useServerSessi
 import { MOCK_PAYMENT_CONFIG } from '../data/mockData';
 import { preApi } from '../services/preApi';
 import { mapApiPlanToVipCard, type VipPlanCard } from '../utils/studentPhase2Helpers';
+import { evaluateVipCheckoutGate, formatVipCheckoutError } from '../utils/qtvPhase2Helpers';
 import { Transaction } from '../types';
 import confetti from 'canvas-confetti';
 
@@ -38,6 +39,7 @@ interface VIPPaymentModalProps {
 export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClose }) => {
   const {
     currentUser,
+    systemConfig,
     transactions,
     createPendingQRTransaction,
     simulateScanAndPay,
@@ -49,6 +51,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
   const isGuestOrNonStudent = !canInitiateStudentVipCheckout(currentUser);
 
   const [plans, setPlans] = useState<VipPlanCard[]>([]);
+  const [salesEnabled, setSalesEnabled] = useState<boolean>(systemConfig.enableVIPSale !== false);
   const [plansLoading, setPlansLoading] = useState<boolean>(false);
   const [plansError, setPlansError] = useState<string | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState<string>('');
@@ -65,6 +68,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
       .plans()
       .then((res) => {
         if (!alive) return;
+        setSalesEnabled(res.salesEnabled !== false);
         const mapped = Array.isArray(res.items) ? res.items.map(mapApiPlanToVipCard) : [];
         setPlans(mapped);
         if (mapped.length > 0) {
@@ -119,23 +123,26 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
   const currentPlan =
     plans.find(p => p.code === selectedPlanId || p.id === selectedPlanId) || plans[0] || null;
 
+  const checkoutGate = evaluateVipCheckoutGate({
+    salesEnabled,
+    isGuestOrNonStudent,
+    hasSelectedPlan: Boolean(currentPlan),
+  });
+
   // Launch QR Code Checkout
   const handleStartQRCheckout = async () => {
-    if (isGuestOrNonStudent) {
-      setModalNotice('Vui lòng đăng nhập tài khoản học sinh trước khi đăng ký gói PRE.');
+    if (!checkoutGate.allowed) {
+      setModalNotice(checkoutGate.message || 'Không thể khởi tạo thanh toán gói PRE lúc này.');
       return;
     }
-    if (!currentPlan) {
-      setModalNotice('Hiện chưa có gói PRE nào đang mở bán.');
-      return;
-    }
+    if (!currentPlan) return;
     try {
       const txn = await createPendingQRTransaction(currentPlan.code, paymentMethod);
       setActiveQRTransaction(txn);
       setTimeLeftSeconds(900);
       setActiveTab('qr_checkout');
-    } catch(error) {
-      setModalNotice(error instanceof Error ? error.message : 'Không tạo được giao dịch mô phỏng');
+    } catch (error) {
+      setModalNotice(formatVipCheckoutError(error, 'Không tạo được giao dịch mô phỏng'));
     }
   };
 
@@ -168,7 +175,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     } catch (error) {
       setIsScanningSimulation(false);
       setScanStep(0);
-      setModalNotice(error instanceof Error ? error.message : 'Không xử lý được giao dịch');
+      setModalNotice(formatVipCheckoutError(error, 'Không xử lý được giao dịch'));
     }
   };
 
@@ -289,6 +296,20 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
         {/* TAB 1: PLANS SELECTION */}
         {activeTab === 'plans' && (
           <div className="space-y-6">
+            {!salesEnabled && (
+              <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-500/40 flex items-start gap-3 text-left">
+                <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
+                <div className="text-xs text-rose-100 leading-relaxed space-y-1">
+                  <p className="font-bold text-rose-300 uppercase tracking-wide">
+                    Tạm ngưng mở bán gói PRE/VIP (Bảo trì cấu hình)
+                  </p>
+                  <p>
+                    Quản trị viên hiện đang tạm tắt chức năng đăng ký mới/gia hạn gói PRE. Quyền lợi PRE hiện có (nếu bạn đã kích hoạt trước đó) vẫn được giữ nguyên và sử dụng bình thường.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {isGuestOrNonStudent && (
               <div className="p-4 rounded-2xl bg-indigo-500/15 border border-indigo-400/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-xs text-slate-200 space-y-1">
@@ -517,12 +538,12 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
 
                 <div className="flex items-center gap-3 w-full sm:w-auto">
                   <button
-                    disabled={!currentPlan || isGuestOrNonStudent}
+                    disabled={!checkoutGate.allowed}
                     onClick={handleStartQRCheckout}
                     className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-400/20 hover:brightness-110 transition interactive-bounce disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <QrCode className="w-4 h-4" />
-                    <span>Tạo Mã QR & Thanh Toán Ngay</span>
+                    <span>{salesEnabled ? 'Tạo Mã QR & Thanh Toán Ngay' : 'Đang tạm ngưng mở bán'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>

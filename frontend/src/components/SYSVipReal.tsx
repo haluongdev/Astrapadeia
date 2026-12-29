@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { systemSettingsApi, vipManagementApi } from '../services/adminApi';
 import { aiApi } from '../services/aiApi';
+import { formatAuditActor } from '../utils/qtvPhase2Helpers';
 import './QtvSystemPanels.css';
 
 const money = (x: unknown) => Number(x || 0).toLocaleString('vi-VN') + ' ₫';
@@ -17,15 +18,32 @@ const SETTING_GROUPS: Record<string, string> = {
   session_idle_minutes: 'Bảo mật & Phiên',
   ai_enabled: 'Trí tuệ nhân tạo (AI)',
   vip_sales_enabled: 'Gói dịch vụ PRE/VIP',
+  free_practice_daily_limit: 'Hạn mức Học tập & AI',
+  free_mistake_book_limit: 'Hạn mức Học tập & AI',
+  free_ai_daily_limit: 'Hạn mức Học tập & AI',
+  vip_ai_daily_limit: 'Hạn mức Học tập & AI',
 };
 
 const SETTING_LABELS: Record<string, string> = {
   registration_enabled: 'Cho phép đăng ký tài khoản mới',
   minimum_password_length: 'Độ dài mật khẩu tối thiểu (8–128)',
   ai_enabled: 'Bật Trợ lý AI toàn hệ thống',
-  vip_sales_enabled: 'Bật cờ bán gói PRE',
+  vip_sales_enabled: 'Cho phép mở bán gói PRE/VIP',
   session_idle_minutes: 'Thời gian tự hết hạn phiên (5–240 phút)',
+  free_practice_daily_limit: 'Hạn mức câu luyện tập/ngày (Miễn phí · 1–500)',
+  free_mistake_book_limit: 'Sổ câu sai tối đa (Miễn phí · 1–1000)',
+  free_ai_daily_limit: 'Hạn mức lượt hỏi AI/ngày (Miễn phí · 1–200)',
+  vip_ai_daily_limit: 'Hạn mức lượt hỏi AI/ngày (PRE/VIP · 1–500)',
 };
+
+function formatActorLabel(actorName?: string | null, actorEmail?: string | null, actorId?: string | null): string {
+  const name = (actorName || '').trim();
+  const email = (actorEmail || '').trim();
+  if (name && email) return `${name} (${email})`;
+  if (name) return name;
+  if (email) return email;
+  return actorId || 'Hệ thống';
+}
 
 export function SYSSettingsReal() {
   const [items, setItems] = useState<any[]>([]);
@@ -90,9 +108,7 @@ export function SYSSettingsReal() {
     }
   }
 
-  const HIDDEN_SETTINGS = ['registration_enabled', 'vip_sales_enabled'];
   const filteredItems = items.filter((r) => {
-    if (HIDDEN_SETTINGS.includes(r.key)) return false;
     const kw = search.trim().toLowerCase();
     if (!kw) return true;
     const label = (SETTING_LABELS[r.key] || r.key).toLowerCase();
@@ -107,7 +123,7 @@ export function SYSSettingsReal() {
           <div>
             <h3 className="qtv-sys-text-primary font-bold text-base">Cấu hình tham số hệ thống</h3>
             <p className="qtv-sys-text-muted text-xs mt-0.5">
-              Các tham số <code>minimum_password_length</code>, <code>session_idle_minutes</code> và <code>ai_enabled</code> đang được áp dụng trực tiếp trên backend.
+              Toàn bộ cấu hình đăng ký, mở bán PRE/VIP, bảo mật phiên và hạn mức luyện tập/AI được áp dụng trực tiếp trên máy chủ.
             </p>
           </div>
           <input
@@ -273,7 +289,7 @@ export function SYSSettingsReal() {
                   </span>
                 </div>
                 <div className="qtv-sys-text-muted">
-                  {h.actor_email || h.actor_id} · {formatDt(h.created_at)}
+                  {formatActorLabel(h.actor_name, h.actor_email, h.actor_id)} · {formatDt(h.created_at)}
                 </div>
               </div>
             ))}
@@ -771,7 +787,7 @@ export function SYSVipReal() {
                     <strong className="qtv-sys-text-primary">{h.action}</strong>
                     <span className="qtv-sys-text-muted">{formatDt(h.created_at)}</span>
                   </div>
-                  <div className="qtv-sys-text-secondary">Actor: {h.actor_email || h.actor_id}</div>
+                  <div className="qtv-sys-text-secondary">Người thực hiện: {formatAuditActor(h)}</div>
                 </div>
               ))}
               {planHistoryModal.items.length === 0 && <p className="qtv-sys-text-muted">Chưa có lịch sử thay đổi trong Audit Log.</p>}

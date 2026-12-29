@@ -7,6 +7,7 @@ namespace Scholyx\Modules\Billing\Services;
 use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Modules\Billing\Repositories\StudentBillingRepository;
+use Scholyx\Modules\System\Repositories\SystemRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
@@ -38,15 +39,33 @@ final class StudentBillingService
         }
     }
 
+    public static function isVipSalesEnabled(PDO $pdo): bool
+    {
+        return SystemRepository::getBoolSetting($pdo, 'vip_sales_enabled', true);
+    }
+
+    private static function assertVipSalesEnabled(PDO $pdo): void
+    {
+        if (!self::isVipSalesEnabled($pdo)) {
+            throw new ForbiddenException(
+                'Hệ thống đang tạm dừng mở bán gói PRE/VIP để bảo trì. Vui lòng quay lại sau.',
+                'VIP_SALES_DISABLED'
+            );
+        }
+    }
+
     /**
-     * @return array{items: array<int, array<string, mixed>>, mode: string}
+     * @return array{items: array<int, array<string, mixed>>, mode: string, salesEnabled: bool, limits: array<string, int>}
      */
     public function listPlans(): array
     {
-        $repo = new StudentBillingRepository(DatabaseConnection::getInstance());
+        $pdo = DatabaseConnection::getInstance();
+        $repo = new StudentBillingRepository($pdo);
         return [
             'items' => $repo->listActivePlans(),
             'mode' => VipEntitlementService::isSimulationEnabled() ? 'simulation' : 'production',
+            'salesEnabled' => self::isVipSalesEnabled($pdo),
+            'limits' => SystemRepository::getDynamicLimits($pdo),
         ];
     }
 
@@ -64,6 +83,8 @@ final class StudentBillingService
      */
     public function createTransaction(string $accountId, mixed $planId): array
     {
+        self::assertVipSalesEnabled(DatabaseConnection::getInstance());
+
         if (!ScholyxFormat::matches($planId, ScholyxFormat::UUID)) {
             throw new BadRequestException('Gói PRE không hợp lệ');
         }
@@ -89,6 +110,7 @@ final class StudentBillingService
     public function simulateTransaction(string $accountId, string $id): array
     {
         self::assertSimulationEnabled();
+        self::assertVipSalesEnabled(DatabaseConnection::getInstance());
 
         if (!ScholyxFormat::matches($id, ScholyxFormat::UUID)) {
             throw new BadRequestException('Mã giao dịch không hợp lệ');
@@ -142,6 +164,7 @@ final class StudentBillingService
     public function createDemo(string $accountId, array $body): array
     {
         self::assertSimulationEnabled();
+        self::assertVipSalesEnabled(DatabaseConnection::getInstance());
 
         $clientReference = $body['clientReference'] ?? null;
         $planCode = $body['planCode'] ?? null;
@@ -192,6 +215,7 @@ final class StudentBillingService
     public function completeDemo(string $accountId, string $reference): array
     {
         self::assertSimulationEnabled();
+        self::assertVipSalesEnabled(DatabaseConnection::getInstance());
 
         if (!preg_match('/^TXN-[0-9]{6}$/', $reference)) {
             throw new BadRequestException('Mã giao dịch không hợp lệ');

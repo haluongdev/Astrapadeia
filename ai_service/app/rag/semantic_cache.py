@@ -1093,7 +1093,7 @@ def clear_cache(
     current_model: Optional[str] = None,
     doc_ids: Optional[Sequence[str]] = None,
 ) -> int:
-    """Dọn Semantic Cache theo phạm vi (`all` | `expired` | `mismatched_model`) trên cả RAM cục bộ & PostgreSQL."""
+    """Dọn Semantic Cache theo phạm vi (`all` | `expired` | `mismatched_model` | `doc_ids`) trên cả RAM cục bộ & PostgreSQL."""
     clean_scope = str(scope or "all").strip().lower()
     eff_model = str(current_model or MODEL_NAME)
     clean_docs = [str(d).strip() for d in (doc_ids or []) if str(d).strip()]
@@ -1117,8 +1117,9 @@ def clear_cache(
     if clean_docs:
         doc_set = set(clean_docs)
         for k in list(_LOCAL_CACHE.keys()):
-            prov = (_LOCAL_CACHE.get(k) or {}).get("provenance") or []
-            if any(str(p.get("ma_tai_lieu") or "") in doc_set for p in prov):
+            ent = _LOCAL_CACHE.get(k) or {}
+            prov = ent.get("provenance") or []
+            if (not ent.get("grounded")) or any(str(p.get("ma_tai_lieu") or "") in doc_set for p in prov):
                 _LOCAL_CACHE.pop(k, None)
                 removed_local += 1
 

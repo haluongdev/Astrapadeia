@@ -8,6 +8,7 @@ import {
   normalizeServerSubjectId,
 } from '../utils/loadLearningResource';
 import { DEFAULT_SYSTEM_LIMITS } from '../utils/studentPhase2Helpers';
+import { mergeDynamicLimitsIntoSystemConfig } from '../utils/qtvPhase2Helpers';
 import {
   GAMIFICATION_SCOPED_KEYS,
   type FeedbackContext,
@@ -97,6 +98,7 @@ interface SystemConfig {
   enableAI: boolean;
   enableVIPSale: boolean;
   maxFreePracticeDaily: number;
+  maxFreeMistakeBookLimit: number;
   maxFreeAIQueriesDaily: number;
   maxVIPAIQueriesDaily: number;
 }
@@ -504,7 +506,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [currentUser.id, currentUser.role]);
 
-  // System Config (đồng bộ đúng hạn mức Backend: 30 câu/ngày Free, 10 AI Free, 50 AI VIP)
+  // System Config (đồng bộ động từ `system_settings` qua GET /api/pre/plans & GET /api/ai/status)
   const [systemConfig, setSystemConfig] = useState<SystemConfig>({
     minPasswordLength: 8,
     sessionTimeoutMinutes: 30,
@@ -512,6 +514,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     enableAI: true,
     enableVIPSale: true,
     maxFreePracticeDaily: DEFAULT_SYSTEM_LIMITS.maxFreePracticeDaily,
+    maxFreeMistakeBookLimit: 50,
     maxFreeAIQueriesDaily: DEFAULT_SYSTEM_LIMITS.maxFreeAIQueriesDaily,
     maxVIPAIQueriesDaily: DEFAULT_SYSTEM_LIMITS.maxVIPAIQueriesDaily,
   });
@@ -763,6 +766,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         },
       ),
+      load(
+        'prePlans',
+        () => preApi.plans(),
+        (plansRes) => {
+          setSystemConfig((prev) =>
+            mergeDynamicLimitsIntoSystemConfig(prev, {
+              salesEnabled: plansRes?.salesEnabled,
+              limits: plansRes?.limits,
+            })
+          );
+        },
+      ),
     ];
 
     if (learningRole === 'student' && learningUserId !== 'guest') {
@@ -771,6 +786,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           'aiStatus',
           () => aiApi.status(),
           (aiStatusRes) => {
+            setSystemConfig((prev) =>
+              mergeDynamicLimitsIntoSystemConfig(prev, {
+                aiEnabled: typeof aiStatusRes?.enabled === 'boolean' ? aiStatusRes.enabled : undefined,
+                limits: aiStatusRes?.limits,
+              })
+            );
             if (aiStatusRes?.quota) {
               setAiDailyUsage(Number(aiStatusRes.quota.usedToday ?? 0));
               if (typeof aiStatusRes.quota.dailyLimit === 'number' && aiStatusRes.quota.dailyLimit > 0) {

@@ -6,6 +6,7 @@ namespace Scholyx\Modules\AI\Repositories;
 
 use PDO;
 use Scholyx\Modules\Progress\Mastery;
+use Scholyx\Modules\System\Repositories\SystemRepository;
 use Scholyx\Shared\Database\DatabaseConnection;
 
 /**
@@ -59,7 +60,8 @@ final class AIRepository
     public function getQuota(string $accountId): array
     {
         $isVip = $this->hasActiveVip($accountId);
-        $dailyLimit = $isVip ? self::VIP_DAILY_LIMIT : self::FREE_DAILY_LIMIT;
+        $limits = SystemRepository::getDynamicLimits($this->pdo);
+        $dailyLimit = $isVip ? $limits['vipAiDailyLimit'] : $limits['freeAiDailyLimit'];
 
         $stmt = $this->pdo->prepare(
             'SELECT so_luot FROM han_muc_ai_ngay WHERE ma_tai_khoan = :acc AND ngay = ' . self::VN_TODAY_SQL

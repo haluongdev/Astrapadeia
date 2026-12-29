@@ -7,6 +7,7 @@
 """
 
 import json
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List
@@ -524,3 +525,49 @@ def test_postgres_live_shared_semantic_cache_upsert_provenance_and_mismatched_re
             db.execute(text("DELETE FROM tai_lieu_tri_thuc_doan WHERE ma_tai_lieu = :id"), {"id": doc_id})
             db.execute(text("DELETE FROM tai_lieu_tri_thuc WHERE ma_tai_lieu = :id"), {"id": doc_id})
             db.commit()
+
+
+def test_clear_cache_doc_ids_scope_evicts_only_target_doc_and_resets_vector_store(monkeypatch):
+    """POST /index/cache/clear với scope='doc_ids' chỉ xóa cache RAM liên quan doc_ids và reset vector_store."""
+    semantic_cache._LOCAL_CACHE.clear()
+    reset_calls = {"count": 0}
+
+    def fake_reset_caches():
+        reset_calls["count"] += 1
+
+    monkeypatch.setattr(indexer.vector_store, "reset_caches", fake_reset_caches)
+    monkeypatch.setattr(semantic_cache, "_is_postgres_db", lambda _db: False)
+
+    now = time.time()
+    semantic_cache._LOCAL_CACHE["k_doc_a"] = {
+        "query_hash": "k_doc_a",
+        "grounded": True,
+        "provenance": [{"ma_tai_lieu": "TL_DOC_A", "chunk_id": 1, "rag_version": 1}],
+        "partition": {"embedding_model": indexer.MODEL_NAME},
+        "expires_at": now + 600,
+    }
+    semantic_cache._LOCAL_CACHE["k_doc_b"] = {
+        "query_hash": "k_doc_b",
+        "grounded": True,
+        "provenance": [{"ma_tai_lieu": "TL_DOC_B", "chunk_id": 2, "rag_version": 1}],
+        "partition": {"embedding_model": indexer.MODEL_NAME},
+        "expires_at": now + 600,
+    }
+    semantic_cache._LOCAL_CACHE["k_idk"] = {
+        "query_hash": "k_idk",
+        "grounded": False,
+        "provenance": [],
+        "partition": {"embedding_model": indexer.MODEL_NAME},
+        "expires_at": now + 600,
+    }
+
+    try:
+        res = indexer.clear_rag_caches(indexer.ClearCacheRequest(scope="doc_ids", doc_ids=["TL_DOC_A"]))
+        assert res["ok"] is True
+        assert res["scope"] == "doc_ids"
+        assert reset_calls["count"] == 1
+        assert "k_doc_a" not in semantic_cache._LOCAL_CACHE
+        assert "k_idk" not in semantic_cache._LOCAL_CACHE
+        assert "k_doc_b" in semantic_cache._LOCAL_CACHE
+    finally:
+        semantic_cache._LOCAL_CACHE.clear()

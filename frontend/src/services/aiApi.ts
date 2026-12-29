@@ -1,5 +1,6 @@
 /** Trợ lý AI, Vector RAG, Giải thích lỗi sai & AI Sinh Câu Hỏi / Đề Thi — /api/ai/* */
 import { createScopedClient } from './http/apiClient';
+import type { DynamicSystemLimits } from './preApi';
 
 export interface AIStatusResponse {
   enabled: boolean;
@@ -16,6 +17,7 @@ export interface AIStatusResponse {
     dailyLimit: number;
     remainingToday: number;
   } | null;
+  limits?: DynamicSystemLimits;
   notice: string;
 }
 

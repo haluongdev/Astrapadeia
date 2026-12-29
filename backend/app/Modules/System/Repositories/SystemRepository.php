@@ -232,7 +232,7 @@ final class SystemRepository
         ];
 
         $stmt = $this->pdo->prepare(
-            "SELECT l.id, l.actor_id, a.email AS actor_email, l.action, l.target_id, l.details, l.created_at
+            "SELECT l.id, l.actor_id, a.full_name AS actor_name, a.email AS actor_email, l.action, l.target_id, l.details, l.created_at
              FROM audit_logs l LEFT JOIN accounts a ON a.id = l.actor_id
              {$where}
              ORDER BY l.id DESC
@@ -289,7 +289,7 @@ final class SystemRepository
         ];
 
         $stmt = $this->pdo->prepare(
-            "SELECT l.id, l.actor_id, a.email AS actor_email, l.action, l.target_id, l.details, l.created_at
+            "SELECT l.id, l.actor_id, a.full_name AS actor_name, a.email AS actor_email, l.action, l.target_id, l.details, l.created_at
              FROM audit_logs l LEFT JOIN accounts a ON a.id = l.actor_id
              {$where}
              ORDER BY l.id DESC
@@ -318,7 +318,7 @@ final class SystemRepository
         $offset = ($page - 1) * $limit;
         $stmt = $this->pdo->prepare(
             "SELECT d.id, d.account_id, d.status, d.reason, d.handled_by, d.created_at, d.handled_at,
-                    a.email, a.full_name, h.email AS handled_by_email,
+                    a.email, a.full_name, h.full_name AS handled_by_name, h.email AS handled_by_email,
                     COUNT(*) OVER()::int AS total
              FROM deletion_requests d
              LEFT JOIN accounts a ON a.id = d.account_id
@@ -408,7 +408,7 @@ final class SystemRepository
     public function listSettingsHistory(int $limit = 30): array
     {
         $stmt = $this->pdo->prepare(
-            "SELECT l.id, l.actor_id, a.email AS actor_email, l.target_id AS key, l.details, l.created_at
+            "SELECT l.id, l.actor_id, a.full_name AS actor_name, a.email AS actor_email, l.target_id AS key, l.details, l.created_at
              FROM audit_logs l
              LEFT JOIN accounts a ON a.id = l.actor_id
              WHERE l.action = 'SYSTEM_SETTING_UPDATE'
@@ -461,6 +461,125 @@ final class SystemRepository
             ':val' => json_encode($value),
             ':actor' => $actorId,
         ]);
+    }
+
+    /**
+     * Keep `quyen_loi_cap` (`cap = 'mien_phi'`) synchronized when QTV updates dynamic free limits.
+     */
+    public function syncFreeQuotaBenefit(string $khoaQuyen, int $value, string $actorId): void
+    {
+        try {
+            $stmt = $this->pdo->prepare(
+                "INSERT INTO quyen_loi_cap(cap, khoa_quyen, gia_tri, mo_ta, updated_by, updated_at)
+                 VALUES ('mien_phi', :k, CAST(:v AS jsonb), :desc, :actor, NOW())
+                 ON CONFLICT (cap, khoa_quyen) DO UPDATE SET
+                   gia_tri = EXCLUDED.gia_tri,
+                   updated_by = EXCLUDED.updated_by,
+                   updated_at = NOW()"
+            );
+            $desc = $khoaQuyen === 'luyen_tap_cau_ngay'
+                ? 'Hạn mức số câu luyện tập mỗi ngày (Gói Miễn phí)'
+                : 'Hạn mức lưu trữ tối đa Sổ câu sai (Gói Miễn phí)';
+            $stmt->execute([
+                ':k' => $khoaQuyen,
+                ':v' => json_encode($value),
+                ':desc' => $desc,
+                ':actor' => $actorId,
+            ]);
+        } catch (\Throwable) {
+            // Non-fatal if quyen_loi_cap is unavailable in an isolated schema
+        }
+    }
+
+    public static function getSettingValue(PDO $pdo, string $key, mixed $default = null): mixed
+    {
+        try {
+            $stmt = $pdo->prepare('SELECT value FROM system_settings WHERE key = :key LIMIT 1');
+            $stmt->execute([':key' => $key]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                return $default;
+            }
+            return DatabaseConnection::decodeJson($row['value'], $default);
+        } catch (\Throwable) {
+            return $default;
+        }
+    }
+
+    public static function getBoolSetting(PDO $pdo, string $key, bool $default): bool
+    {
+        $val = self::getSettingValue($pdo, $key, $default);
+        if (is_bool($val)) {
+            return $val;
+        }
+        return $default;
+    }
+
+    public static function getIntSetting(PDO $pdo, string $key, int $default, int $min, int $max): int
+    {
+        $val = self::getSettingValue($pdo, $key, $default);
+        if (is_int($val) || (is_numeric($val) && !is_bool($val))) {
+            $n = (int)$val;
+            if ($n >= $min && $n <= $max) {
+                return $n;
+            }
+        }
+        return $default;
+    }
+
+    /**
+     * Loads the 4 dynamic system quota limits in a single query with safe defaults (30/50/10/50).
+     *
+     * @return array{
+     *   freePracticeDailyLimit: int,
+     *   freeMistakeBookLimit: int,
+     *   freeAiDailyLimit: int,
+     *   vipAiDailyLimit: int
+     * }
+     */
+    public static function getDynamicLimits(PDO $pdo): array
+    {
+        $defaults = [
+            'free_practice_daily_limit' => ['default' => 30, 'min' => 1, 'max' => 500],
+            'free_mistake_book_limit' => ['default' => 50, 'min' => 1, 'max' => 1000],
+            'free_ai_daily_limit' => ['default' => 10, 'min' => 1, 'max' => 200],
+            'vip_ai_daily_limit' => ['default' => 50, 'min' => 1, 'max' => 500],
+        ];
+        $resolved = [
+            'free_practice_daily_limit' => 30,
+            'free_mistake_book_limit' => 50,
+            'free_ai_daily_limit' => 10,
+            'vip_ai_daily_limit' => 50,
+        ];
+
+        try {
+            $stmt = $pdo->query(
+                "SELECT key, value FROM system_settings
+                 WHERE key IN ('free_practice_daily_limit', 'free_mistake_book_limit', 'free_ai_daily_limit', 'vip_ai_daily_limit')"
+            );
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $k = (string)($row['key'] ?? '');
+                if (!isset($defaults[$k])) {
+                    continue;
+                }
+                $val = DatabaseConnection::decodeJson($row['value'] ?? null, null);
+                if (is_int($val) || (is_numeric($val) && !is_bool($val))) {
+                    $n = (int)$val;
+                    if ($n >= $defaults[$k]['min'] && $n <= $defaults[$k]['max']) {
+                        $resolved[$k] = $n;
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // Safe fallback defaults when table is unavailable
+        }
+
+        return [
+            'freePracticeDailyLimit' => $resolved['free_practice_daily_limit'],
+            'freeMistakeBookLimit' => $resolved['free_mistake_book_limit'],
+            'freeAiDailyLimit' => $resolved['free_ai_daily_limit'],
+            'vipAiDailyLimit' => $resolved['vip_ai_daily_limit'],
+        ];
     }
 
     /**
