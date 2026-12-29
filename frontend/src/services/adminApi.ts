@@ -154,6 +154,51 @@ export interface DeletionRequestQuery {
   limit?: number;
 }
 
+export interface OverviewContentHealth {
+  lessons: {
+    total: number;
+    published: number;
+    inReview: number;
+    scheduled: number;
+    draft: number;
+  };
+  questions: {
+    total: number;
+    published: number;
+    draft: number;
+  };
+  exams: {
+    total: number;
+    published: number;
+    inReview: number;
+    scheduled: number;
+    draft: number;
+  };
+}
+
+export interface OverviewRagAndFeedbackHealth {
+  rag: {
+    total: number;
+    approved: number;
+    pending: number;
+    indexIssues: number;
+    lessonSynced: number;
+  };
+  feedback: {
+    contentPending: number;
+    contentInProgress: number;
+    aiPending: number;
+  };
+}
+
+export interface ManualVipGrantPayload {
+  accountId?: string;
+  email?: string;
+  planCode: string;
+  durationDays?: number;
+  reason: string;
+}
+
 const sys = createScopedClient('/api/admin/sys');
 
 export const systemDashboardApi = {
@@ -199,6 +244,16 @@ export const vipManagementApi = {
   planHistory: (id: string) => management.get<{ plan: any; items: any[] }>(`/vip/plans/${id}/history`),
   subscriptions: (query?: { status?: string; q?: string; page?: number; limit?: number }) =>
     management.get<{ items: any[]; total: number; page: number; limit: number; summary?: Record<string, number> }>('/vip/subscriptions', { query }),
+  manualGrantSubscription: (body: ManualVipGrantPayload) =>
+    management.post<{ ok: boolean; subscription: any; account: { id: string; email: string | null; fullName: string | null } }>(
+      '/vip/subscriptions/manual-grant',
+      body
+    ),
+  revokeSubscription: (subscriptionId: string, reason: string) =>
+    management.post<{ ok: boolean; subscription: any }>(
+      `/vip/subscriptions/${encodeURIComponent(subscriptionId)}/revoke`,
+      { reason }
+    ),
 
   transactions: (status?: string) => management.get<{ items: any[]; note: string }>('/vip/transactions', { query: { status } }),
   transactionsDetailed: (query: { status?: string; account?: string; days?: number; page?: number; limit?: number }) =>

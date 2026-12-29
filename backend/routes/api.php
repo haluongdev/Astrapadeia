@@ -120,10 +120,14 @@ Route::prefix('admin')->middleware('auth:scholyx')->group(static function (): vo
                 Route::patch('/plans/{id}', [BillingApiController::class, 'updatePlan']);
                 Route::put('/plans/{id}/benefits', [BillingApiController::class, 'updatePlanBenefits']);
                 Route::get('/plans/{id}/history', [BillingApiController::class, 'planHistory']);
-                Route::get('/subscriptions', [BillingApiController::class, 'subscriptions']);
             });
 
+            Route::get('/subscriptions', [BillingApiController::class, 'subscriptions'])
+                ->middleware('scholyx.permission:vip.plans,vip.transactions');
+
             Route::middleware('scholyx.permission:vip.transactions')->group(static function (): void {
+                Route::post('/subscriptions/manual-grant', [BillingApiController::class, 'manualGrantSubscription']);
+                Route::post('/subscriptions/{id}/revoke', [BillingApiController::class, 'revokeSubscription']);
                 Route::get('/transactions', [BillingApiController::class, 'transactions']);
                 Route::get('/transactions-detailed', [BillingApiController::class, 'transactionsDetailed']);
                 Route::get('/transactions/{id}', [BillingApiController::class, 'transactionDetail']);

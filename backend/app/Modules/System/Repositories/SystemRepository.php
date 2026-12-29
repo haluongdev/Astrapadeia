@@ -180,6 +180,54 @@ final class SystemRepository
             'transactions' => (int)$r['transactions'],
         ], $dailyRevStmt->fetchAll(PDO::FETCH_ASSOC));
 
+        // Một truy vấn tổng hợp duy nhất (0 N+1, chỉ đọc) cho sức khỏe học liệu, RAG và phản hồi.
+        // Đếm DISTINCT bài giảng (b.ma_bai_giang là PK) khi gộp trạng thái in_review/scheduled từ cms_lesson_revisions.
+        $opsHealth = $this->pdo->query(
+            "SELECT
+               (SELECT count(*)::int FROM bai_giang) AS lessons_total,
+               (SELECT count(*)::int FROM bai_giang WHERE trang_thai = 'published') AS lessons_published,
+               (SELECT count(*)::int FROM bai_giang b
+                WHERE b.trang_thai = 'in_review'
+                   OR EXISTS (
+                     SELECT 1 FROM cms_lesson_revisions r
+                     WHERE r.lesson_id = b.ma_bai_giang AND r.state = 'in_review'
+                   )
+               ) AS lessons_in_review,
+               (SELECT count(*)::int FROM bai_giang b
+                WHERE b.trang_thai = 'scheduled'
+                   OR EXISTS (
+                     SELECT 1 FROM cms_lesson_revisions r
+                     WHERE r.lesson_id = b.ma_bai_giang AND r.state = 'scheduled'
+                   )
+               ) AS lessons_scheduled,
+               (SELECT count(*)::int FROM bai_giang WHERE trang_thai = 'draft') AS lessons_draft,
+               (SELECT count(*)::int FROM cau_hoi) AS questions_total,
+               (SELECT count(*)::int FROM cau_hoi WHERE trang_thai = 'published' AND da_duyet = true) AS questions_published,
+               (SELECT count(*)::int FROM cau_hoi WHERE trang_thai = 'draft') AS questions_draft,
+               (SELECT count(*)::int FROM de_thi) AS exams_total,
+               (SELECT count(*)::int FROM de_thi WHERE trang_thai = 'published') AS exams_published,
+               (SELECT count(*)::int FROM de_thi WHERE trang_thai = 'in_review') AS exams_in_review,
+               (SELECT count(*)::int FROM de_thi WHERE trang_thai = 'scheduled') AS exams_scheduled,
+               (SELECT count(*)::int FROM de_thi WHERE trang_thai = 'draft') AS exams_draft,
+               (SELECT count(*)::int FROM tai_lieu_tri_thuc) AS rag_total,
+               (SELECT count(*)::int FROM tai_lieu_tri_thuc WHERE trang_thai = 'approved' AND da_duyet = true) AS rag_approved,
+               (SELECT count(*)::int FROM tai_lieu_tri_thuc WHERE trang_thai IN ('draft', 'processing')) AS rag_pending,
+               (SELECT count(*)::int FROM tai_lieu_tri_thuc
+                WHERE trang_thai = 'approved' AND da_duyet = true
+                  AND (COALESCE(so_doan, 0) = 0 OR rag_job_state IN ('stale', 'failed'))
+               ) AS rag_index_issues,
+               (SELECT count(*)::int FROM tai_lieu_tri_thuc
+                WHERE nguon_loai = 'lesson_sync' AND trang_thai = 'approved' AND da_duyet = true
+               ) AS rag_lesson_synced,
+               (SELECT count(*)::int FROM phan_hoi WHERE trang_thai = 'moi') AS feedback_content_pending,
+               (SELECT count(*)::int FROM phan_hoi WHERE trang_thai = 'dang_xu_ly') AS feedback_content_in_progress,
+               (SELECT count(*)::int FROM tin_nhan_ai
+                WHERE ben_gui = 'ai'
+                  AND (huu_ich = false OR bao_cao_sai IS NOT NULL)
+                  AND COALESCE(xu_ly_trang_thai, 'open') IN ('open', 'in_progress')
+               ) AS feedback_ai_pending"
+        )->fetch(PDO::FETCH_ASSOC) ?: [];
+
         return [
             'accounts' => $accounts,
             'roles' => $roles,
@@ -188,7 +236,7 @@ final class SystemRepository
             'learningAttempts' => (int)($activity['learning'] ?? 0),
             'examAttempts' => (int)($activity['exam'] ?? 0),
             'aiQuestions' => (int)($activity['ai'] ?? 0),
-            'metricsNote' => 'Thống kê tổng hợp trực tiếp từ bảng hoat_dong_hoc_tap, bai_lam, giao_dich, dang_ky_pre và sessions (Asia/Ho_Chi_Minh).',
+            'metricsNote' => 'Thống kê tổng hợp trực tiếp từ bảng hoat_dong_hoc_tap, bai_lam, giao_dich, dang_ky_pre, sessions, học liệu CMS và kho RAG (Asia/Ho_Chi_Minh).',
             'range' => $range,
             'revenue' => [
                 'paidVnd' => (int)($revRow['paid_vnd'] ?? 0),
@@ -204,6 +252,41 @@ final class SystemRepository
             ],
             'dailyActivity' => $dailyActivity,
             'dailyRevenue' => $dailyRevenue,
+            'contentHealth' => [
+                'lessons' => [
+                    'total' => (int)($opsHealth['lessons_total'] ?? 0),
+                    'published' => (int)($opsHealth['lessons_published'] ?? 0),
+                    'inReview' => (int)($opsHealth['lessons_in_review'] ?? 0),
+                    'scheduled' => (int)($opsHealth['lessons_scheduled'] ?? 0),
+                    'draft' => (int)($opsHealth['lessons_draft'] ?? 0),
+                ],
+                'questions' => [
+                    'total' => (int)($opsHealth['questions_total'] ?? 0),
+                    'published' => (int)($opsHealth['questions_published'] ?? 0),
+                    'draft' => (int)($opsHealth['questions_draft'] ?? 0),
+                ],
+                'exams' => [
+                    'total' => (int)($opsHealth['exams_total'] ?? 0),
+                    'published' => (int)($opsHealth['exams_published'] ?? 0),
+                    'inReview' => (int)($opsHealth['exams_in_review'] ?? 0),
+                    'scheduled' => (int)($opsHealth['exams_scheduled'] ?? 0),
+                    'draft' => (int)($opsHealth['exams_draft'] ?? 0),
+                ],
+            ],
+            'ragAndFeedbackHealth' => [
+                'rag' => [
+                    'total' => (int)($opsHealth['rag_total'] ?? 0),
+                    'approved' => (int)($opsHealth['rag_approved'] ?? 0),
+                    'pending' => (int)($opsHealth['rag_pending'] ?? 0),
+                    'indexIssues' => (int)($opsHealth['rag_index_issues'] ?? 0),
+                    'lessonSynced' => (int)($opsHealth['rag_lesson_synced'] ?? 0),
+                ],
+                'feedback' => [
+                    'contentPending' => (int)($opsHealth['feedback_content_pending'] ?? 0),
+                    'contentInProgress' => (int)($opsHealth['feedback_content_in_progress'] ?? 0),
+                    'aiPending' => (int)($opsHealth['feedback_ai_pending'] ?? 0),
+                ],
+            ],
         ];
     }
 

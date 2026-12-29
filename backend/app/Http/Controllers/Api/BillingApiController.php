@@ -53,6 +53,16 @@ final class BillingApiController
         return $this->adminCtrl->subscriptions($request);
     }
 
+    public function manualGrantSubscription(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->manualGrantSubscription($request);
+    }
+
+    public function revokeSubscription(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->revokeSubscription($request);
+    }
+
     public function transactions(Request $request): JsonResponse
     {
         return $this->adminCtrl->transactions($request);

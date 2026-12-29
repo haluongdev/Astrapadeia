@@ -51,6 +51,24 @@ final class BillingAdminController
         return ScholyxJsonResponse::noStore($this->service->subscriptions($req->query()));
     }
 
+    public function manualGrantSubscription(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore(
+            $this->service->manualGrantSubscription(ScholyxRequestInput::actorId($req), ScholyxRequestInput::body($req))
+        );
+    }
+
+    public function revokeSubscription(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore(
+            $this->service->revokeSubscription(
+                ScholyxRequestInput::actorId($req),
+                (string)ScholyxRequestInput::route($req, 'id', ''),
+                ScholyxRequestInput::body($req)
+            )
+        );
+    }
+
     public function transactions(Request $req): JsonResponse
     {
         return ScholyxJsonResponse::noStore($this->service->transactions($req->query('status')));

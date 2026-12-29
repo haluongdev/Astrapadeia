@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { systemDashboardApi, systemSettingsApi, type AuditLogRow } from '../services/adminApi';
 import { formatAuditActor } from '../utils/qtvPhase2Helpers';
+import { summarizeOverviewOpsHealth } from '../utils/qtvPhase3Helpers';
 import './QtvSystemPanels.css';
 
 export { formatAuditActor };
@@ -142,6 +143,82 @@ export function SystemRealPanel({ view }: { view: View }) {
                 </span>
               )}
             </div>
+
+            {(() => {
+              const ops = summarizeOverviewOpsHealth(data);
+              if (!ops.hasData) return null;
+              return (
+                <div className="space-y-3 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="qtv-sys-text-primary font-bold text-sm">
+                      Sức khỏe Học liệu, Kho tri thức RAG &amp; Phản hồi (Chỉ đọc)
+                    </h4>
+                    <span className="qtv-sys-text-muted text-[11px]">
+                      Tổng hợp từ PostgreSQL — tách bạch nghiệp vụ biên tập với QTND
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    <div className="qtv-sys-card-alt p-3.5 rounded-xl border-l-4 border-l-cyan-500 space-y-1">
+                      <p className="qtv-sys-text-muted text-xs font-semibold">Bài giảng (Published)</p>
+                      <strong className="qtv-sys-text-primary text-xl font-bold block">
+                        {ops.content.lessons.published}
+                        <span className="qtv-sys-text-muted text-xs font-normal"> / {ops.content.lessons.total}</span>
+                      </strong>
+                      <p className="qtv-sys-text-secondary text-[11px]">
+                        Chờ duyệt: {ops.content.lessons.inReview} · Hẹn giờ: {ops.content.lessons.scheduled} · Nháp: {ops.content.lessons.draft}
+                      </p>
+                    </div>
+
+                    <div className="qtv-sys-card-alt p-3.5 rounded-xl border-l-4 border-l-emerald-500 space-y-1">
+                      <p className="qtv-sys-text-muted text-xs font-semibold">Câu hỏi đã xuất bản</p>
+                      <strong className="qtv-sys-text-primary text-xl font-bold block">
+                        {ops.content.questions.published}
+                        <span className="qtv-sys-text-muted text-xs font-normal"> / {ops.content.questions.total}</span>
+                      </strong>
+                      <p className="qtv-sys-text-secondary text-[11px]">
+                        Nháp/chưa duyệt: {ops.content.questions.draft}
+                      </p>
+                    </div>
+
+                    <div className="qtv-sys-card-alt p-3.5 rounded-xl border-l-4 border-l-violet-500 space-y-1">
+                      <p className="qtv-sys-text-muted text-xs font-semibold">Đề thi đã xuất bản</p>
+                      <strong className="qtv-sys-text-primary text-xl font-bold block">
+                        {ops.content.exams.published}
+                        <span className="qtv-sys-text-muted text-xs font-normal"> / {ops.content.exams.total}</span>
+                      </strong>
+                      <p className="qtv-sys-text-secondary text-[11px]">
+                        Chờ duyệt: {ops.content.exams.inReview} · Hẹn giờ: {ops.content.exams.scheduled}
+                      </p>
+                    </div>
+
+                    <div className="qtv-sys-card-alt p-3.5 rounded-xl border-l-4 border-l-amber-500 space-y-1">
+                      <p className="qtv-sys-text-muted text-xs font-semibold">Kho tri thức RAG</p>
+                      <strong className="qtv-sys-text-primary text-xl font-bold block">
+                        {ops.ragAndFeedback.rag.approved}
+                        <span className="qtv-sys-text-muted text-xs font-normal"> đã duyệt</span>
+                      </strong>
+                      <p className="qtv-sys-text-secondary text-[11px]">
+                        Chờ duyệt: {ops.ragAndFeedback.rag.pending} · Lỗi/thiếu index:{' '}
+                        <span className={ops.ragAndFeedback.rag.indexIssues > 0 ? 'text-rose-400 font-bold' : ''}>
+                          {ops.ragAndFeedback.rag.indexIssues}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="qtv-sys-card-alt p-3.5 rounded-xl border-l-4 border-l-rose-500 space-y-1">
+                      <p className="qtv-sys-text-muted text-xs font-semibold">Phản hồi chờ xử lý</p>
+                      <strong className="qtv-sys-text-primary text-xl font-bold block">
+                        {ops.totalPendingFeedback}
+                        <span className="qtv-sys-text-muted text-xs font-normal"> mục mở</span>
+                      </strong>
+                      <p className="qtv-sys-text-secondary text-[11px]">
+                        Học liệu: {ops.ragAndFeedback.feedback.contentPending + ops.ragAndFeedback.feedback.contentInProgress} · AI: {ops.ragAndFeedback.feedback.aiPending}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="qtv-sys-alert-warning rounded-xl p-3 text-xs font-medium">{data.metricsNote}</div>
 

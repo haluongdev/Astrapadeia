@@ -1,7 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { systemSettingsApi, vipManagementApi } from '../services/adminApi';
+import {
+  adminAccountsApi,
+  systemSettingsApi,
+  vipManagementApi,
+  type AdminAccountRow,
+} from '../services/adminApi';
 import { aiApi } from '../services/aiApi';
+import { useApp } from '../context/AppContext';
+import { hasPermission } from '../routes/screenRegistry';
 import { formatAuditActor } from '../utils/qtvPhase2Helpers';
+import {
+  canManageManualVip,
+  canSearchAccountsForManualVip,
+  validateManualVipGrantInput,
+  validateVipRevokeInput,
+} from '../utils/qtvPhase3Helpers';
 import './QtvSystemPanels.css';
 
 const money = (x: unknown) => Number(x || 0).toLocaleString('vi-VN') + ' ₫';
@@ -301,8 +314,17 @@ export function SYSSettingsReal() {
 }
 
 export function SYSVipReal() {
+  const { currentUser } = useApp();
+  const permsHydrated = Array.isArray(currentUser.permissions);
+  const canViewPlans = !permsHydrated || hasPermission(currentUser, 'vip.plans');
+  const canViewTx = !permsHydrated || hasPermission(currentUser, 'vip.transactions');
+  const canViewRevenue = !permsHydrated || hasPermission(currentUser, 'vip.revenue');
+  const canManualVip = canManageManualVip(currentUser);
+  const canSearchAccounts = canSearchAccountsForManualVip(currentUser);
+
   const [plans, setPlans] = useState<any[]>([]);
   const [subscriptions, setSubscriptions] = useState<any[]>([]);
+  const [subSummary, setSubSummary] = useState<Record<string, number> | null>(null);
   const [subTotal, setSubTotal] = useState(0);
   const [subPage, setSubPage] = useState(1);
   const [subStatus, setSubStatus] = useState('');
@@ -337,18 +359,41 @@ export function SYSVipReal() {
   const [planHistoryModal, setPlanHistoryModal] = useState<{ plan: any; items: any[] } | null>(null);
   const [txDetailModal, setTxDetailModal] = useState<any | null>(null);
 
+  // Manual VIP Grant / Extend Modal state
+  const [grantModalOpen, setGrantModalOpen] = useState(false);
+  const [grantTarget, setGrantTarget] = useState('');
+  const [grantPlanCode, setGrantPlanCode] = useState('');
+  const [grantDurationDays, setGrantDurationDays] = useState('');
+  const [grantReason, setGrantReason] = useState('');
+  const [grantBusy, setGrantBusy] = useState(false);
+  const [grantErr, setGrantErr] = useState('');
+  const [studentQuery, setStudentQuery] = useState('');
+  const [studentResults, setStudentResults] = useState<AdminAccountRow[]>([]);
+  const [studentSearching, setStudentSearching] = useState(false);
+
+  // Revoke VIP Modal state
+  const [revokeTarget, setRevokeTarget] = useState<any | null>(null);
+  const [revokeReason, setRevokeReason] = useState('');
+  const [revokeBusy, setRevokeBusy] = useState(false);
+  const [revokeErr, setRevokeErr] = useState('');
+
   const reload = useCallback(async () => {
     try {
       const [p, sub, t, r, q, d] = await Promise.all([
-        vipManagementApi.listPlans(),
-        vipManagementApi.subscriptions({ status: subStatus, q: subSearch.trim(), page: subPage, limit: 15 }),
-        vipManagementApi.transactionsDetailed({ status, account: search.trim(), days: reportDays, page: txPage, limit: 20 }),
-        vipManagementApi.reportFull(reportDays),
-        vipManagementApi.reconciliation(),
-        vipManagementApi.demoTransactions(),
+        canViewPlans ? vipManagementApi.listPlans() : Promise.resolve({ items: [] }),
+        canViewPlans || canViewTx
+          ? vipManagementApi.subscriptions({ status: subStatus, q: subSearch.trim(), page: subPage, limit: 15 })
+          : Promise.resolve({ items: [], total: 0, page: 1, limit: 15, summary: undefined }),
+        canViewTx
+          ? vipManagementApi.transactionsDetailed({ status, account: search.trim(), days: reportDays, page: txPage, limit: 20 })
+          : Promise.resolve({ items: [], total: 0, page: 1, limit: 20, providerConfigured: false, note: '' }),
+        canViewRevenue ? vipManagementApi.reportFull(reportDays) : Promise.resolve(null),
+        canViewTx ? vipManagementApi.reconciliation() : Promise.resolve({ items: [], requiresProviderConnection: true, note: '' }),
+        canViewTx ? vipManagementApi.demoTransactions() : Promise.resolve({ items: [], simulation: true }),
       ]);
       setPlans(p.items || []);
       setSubscriptions(sub.items || []);
+      setSubSummary(sub.summary || null);
       setSubTotal(Number(sub.total ?? 0));
       setTx(t.items || []);
       setTxTotal(Number(t.total ?? t.items?.length ?? 0));
@@ -359,11 +404,106 @@ export function SYSVipReal() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [status, search, txPage, reportDays, subStatus, subSearch, subPage]);
+  }, [canViewPlans, canViewTx, canViewRevenue, status, search, txPage, reportDays, subStatus, subSearch, subPage]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // Gợi ý chọn nhanh học sinh chỉ gọi `/api/admin/accounts` khi người dùng có quyền `admin.accounts`
+  useEffect(() => {
+    if (!grantModalOpen || !canSearchAccounts) {
+      setStudentResults([]);
+      return;
+    }
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      setStudentSearching(true);
+      void adminAccountsApi
+        .list({ q: studentQuery.trim(), role: 'student', status: 'active', page: 1, limit: 8 })
+        .then((res) => {
+          if (alive) setStudentResults(Array.isArray(res.items) ? res.items : []);
+        })
+        .catch(() => {
+          if (alive) setStudentResults([]);
+        })
+        .finally(() => {
+          if (alive) setStudentSearching(false);
+        });
+    }, 220);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [grantModalOpen, canSearchAccounts, studentQuery]);
+
+  const openGrantModal = () => {
+    const defaultPlan = plans.find((pl) => pl.active) || plans[0];
+    setGrantTarget('');
+    setGrantPlanCode(defaultPlan ? String(defaultPlan.code || defaultPlan.id) : 'PRE_30');
+    setGrantDurationDays(defaultPlan ? String(defaultPlan.duration_days ?? 30) : '30');
+    setGrantReason('');
+    setGrantErr('');
+    setStudentQuery('');
+    setGrantModalOpen(true);
+  };
+
+  const submitManualGrant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGrantErr('');
+    const check = validateManualVipGrantInput({
+      target: grantTarget,
+      planCode: grantPlanCode,
+      durationDays: grantDurationDays,
+      reason: grantReason,
+    });
+    if (!check.valid || !check.payload) {
+      setGrantErr(check.error || 'Dữ liệu cấp/gia hạn VIP không hợp lệ.');
+      return;
+    }
+    setGrantBusy(true);
+    try {
+      const res = await vipManagementApi.manualGrantSubscription(check.payload);
+      const actionText = res.subscription?.isRenewal ? 'Đã gia hạn VIP thành công' : 'Đã cấp gói VIP thành công';
+      setMsg(
+        `${actionText} cho ${res.account?.email || res.account?.fullName || check.payload.email || check.payload.accountId} (hạn tới ${formatDt(res.subscription?.expiresAt || res.subscription?.ngay_het_han)}).`
+      );
+      setGrantModalOpen(false);
+      await reload();
+    } catch (err) {
+      setGrantErr(err instanceof Error ? err.message : 'Không thể cấp/gia hạn VIP thủ công.');
+    } finally {
+      setGrantBusy(false);
+    }
+  };
+
+  const submitRevoke = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!revokeTarget) return;
+    setRevokeErr('');
+    const check = validateVipRevokeInput({
+      subscriptionId: String(revokeTarget.ma_dang_ky || ''),
+      reason: revokeReason,
+    });
+    if (!check.valid || !check.subscriptionId || !check.reason) {
+      setRevokeErr(check.error || 'Vui lòng nhập lý do thu hồi hợp lệ.');
+      return;
+    }
+    setRevokeBusy(true);
+    try {
+      await vipManagementApi.revokeSubscription(check.subscriptionId, check.reason);
+      setMsg(
+        `Đã thu hồi thuê bao ${check.subscriptionId} (${revokeTarget.email || revokeTarget.full_name}). Tài khoản học sinh đã chuyển về Free ngay lập tức và vẫn giữ nguyên lịch sử học tập.`
+      );
+      setRevokeTarget(null);
+      setRevokeReason('');
+      await reload();
+    } catch (err) {
+      setRevokeErr(err instanceof Error ? err.message : 'Không thể thu hồi gói VIP.');
+    } finally {
+      setRevokeBusy(false);
+    }
+  };
 
   const run = async (action: () => Promise<any>, success: string) => {
     setError('');
@@ -417,7 +557,7 @@ export function SYSVipReal() {
         </div>
 
         <div className="qtv-sys-alert-warning rounded-xl p-3 text-xs font-medium">
-          Cấp/thu hồi VIP thủ công, hoàn tiền thủ công và đối soát ghi dữ liệu đang bị khóa. Giao dịch mô phỏng không cộng vào doanh thu thật.
+          Cấp / gia hạn / thu hồi VIP thủ công yêu cầu quyền <code className="font-mono">vip.transactions</code>, bắt buộc nhập lý do và ghi nhật ký kiểm toán đầy đủ. Giao dịch mô phỏng được tách riêng và không cộng vào doanh thu thật.
         </div>
 
         {error && <p role="alert" className="qtv-sys-alert-error rounded-xl p-3 text-sm font-medium">{error}</p>}
@@ -518,11 +658,30 @@ export function SYSVipReal() {
         </div>
       </section>
 
-      {/* 2. Subscriptions (`dang_ky_pre` — Read-only) */}
+      {/* 2. Subscriptions (`dang_ky_pre` + QTV Manual Grant / Revoke) */}
       <section className="qtv-sys-card rounded-2xl p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="qtv-sys-text-primary font-bold text-sm">2. Danh sách Subscriptions PRE ({subTotal})</h4>
-          <div className="flex flex-wrap gap-2">
+          <div className="space-y-1">
+            <h4 className="qtv-sys-text-primary font-bold text-sm">2. Danh sách Subscriptions PRE ({subTotal})</h4>
+            {subSummary && (
+              <div className="flex flex-wrap gap-1.5 text-[11px]">
+                <span className="qtv-sys-badge-ok rounded-full px-2 py-0.5 font-semibold">Active: {subSummary.active ?? 0}</span>
+                <span className="qtv-sys-badge-info rounded-full px-2 py-0.5 font-semibold">Expired: {subSummary.expired ?? 0}</span>
+                <span className="qtv-sys-badge-warn rounded-full px-2 py-0.5 font-semibold">Revoked: {subSummary.revoked ?? 0}</span>
+                <span className="qtv-sys-card-alt rounded-full px-2 py-0.5 font-semibold qtv-sys-text-secondary">Refunded: {subSummary.refunded ?? 0}</span>
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canManualVip && (
+              <button
+                type="button"
+                onClick={openGrantModal}
+                className="qtv-sys-btn rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-semibold min-h-[34px] cursor-pointer"
+              >
+                + Cấp / Gia hạn VIP thủ công
+              </button>
+            )}
             <input
               aria-label="Tìm subscription"
               placeholder="Tìm email, tên, mã đăng ký..."
@@ -556,26 +715,61 @@ export function SYSVipReal() {
               <tr>
                 <th className="p-2 font-bold">Mã đăng ký</th>
                 <th className="p-2 font-bold">Tài khoản</th>
-                <th className="p-2 font-bold">Gói</th>
+                <th className="p-2 font-bold">Gói / Nguồn</th>
                 <th className="p-2 font-bold">Hết hạn</th>
                 <th className="p-2 font-bold">Trạng thái</th>
+                {canManualVip && <th className="p-2 font-bold text-right">Thao tác</th>}
               </tr>
             </thead>
             <tbody>
               {subscriptions.map((s) => (
                 <tr key={s.ma_dang_ky} className="qtv-sys-table-row">
                   <td className="p-2 font-semibold qtv-sys-text-primary">{s.ma_dang_ky}</td>
-                  <td className="p-2 qtv-sys-text-secondary break-all">{s.email || s.full_name}</td>
-                  <td className="p-2 qtv-sys-text-secondary">{s.plan_name || s.ma_goi}</td>
+                  <td className="p-2 qtv-sys-text-secondary break-all">
+                    {s.full_name ? `${s.full_name} (${s.email || s.account_id})` : s.email || s.account_id}
+                  </td>
+                  <td className="p-2 qtv-sys-text-secondary">
+                    <div>{s.plan_name || s.ma_goi}</div>
+                    <span className="qtv-sys-text-muted text-[10px]">Nguồn: {s.nguon_kich_hoat || '—'}</span>
+                  </td>
                   <td className="p-2 whitespace-nowrap qtv-sys-text-secondary">{formatDt(s.ngay_het_han)}</td>
                   <td className="p-2">
-                    <span className="qtv-sys-badge-info rounded-full px-2 py-0.5 text-[11px] font-semibold">{s.status}</span>
+                    <span
+                      className={`${
+                        s.status === 'active'
+                          ? 'qtv-sys-badge-ok'
+                          : s.status === 'revoked'
+                          ? 'qtv-sys-badge-warn'
+                          : 'qtv-sys-badge-info'
+                      } rounded-full px-2 py-0.5 text-[11px] font-semibold`}
+                    >
+                      {s.status}
+                    </span>
                   </td>
+                  {canManualVip && (
+                    <td className="p-2 text-right whitespace-nowrap">
+                      {s.status === 'active' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRevokeTarget(s);
+                            setRevokeReason('');
+                            setRevokeErr('');
+                          }}
+                          className="qtv-sys-btn rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Thu hồi
+                        </button>
+                      ) : (
+                        <span className="qtv-sys-text-muted text-[11px]">—</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
               {subscriptions.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="p-3 text-center qtv-sys-text-muted">
+                  <td colSpan={canManualVip ? 6 : 5} className="p-3 text-center qtv-sys-text-muted">
                     Chưa có bản ghi đăng ký PRE phù hợp.
                   </td>
                 </tr>
@@ -793,6 +987,245 @@ export function SYSVipReal() {
               {planHistoryModal.items.length === 0 && <p className="qtv-sys-text-muted">Chưa có lịch sử thay đổi trong Audit Log.</p>}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Manual VIP Grant / Extend Modal */}
+      {grantModalOpen && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <form onSubmit={submitManualGrant} className="qtv-sys-card rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4">
+            <div className="flex justify-between items-center border-b border-[var(--sys-border)] pb-2">
+              <h5 className="qtv-sys-text-primary font-bold text-sm">Cấp / Gia hạn gói PRE/VIP thủ công</h5>
+              <button
+                type="button"
+                onClick={() => setGrantModalOpen(false)}
+                className="qtv-sys-btn qtv-sys-card-alt rounded px-2 py-1 text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {grantErr && (
+              <div role="alert" className="qtv-sys-alert-error rounded-xl p-2.5 text-xs font-medium">
+                {grantErr}
+              </div>
+            )}
+
+            {canSearchAccounts && (
+              <div className="qtv-sys-card-alt rounded-xl p-3 space-y-2">
+                <label className="text-xs font-semibold qtv-sys-text-primary block">
+                  Tìm nhanh tài khoản học sinh đang hoạt động
+                </label>
+                <input
+                  type="text"
+                  placeholder="Gõ họ tên hoặc email học sinh để chọn nhanh..."
+                  value={studentQuery}
+                  onChange={(e) => setStudentQuery(e.target.value)}
+                  className="qtv-sys-input w-full rounded-lg px-3 py-1.5 text-xs"
+                />
+                {studentSearching ? (
+                  <p className="qtv-sys-text-muted text-[11px]">Đang tìm học sinh...</p>
+                ) : studentResults.length > 0 ? (
+                  <div className="max-h-36 overflow-y-auto space-y-1">
+                    {studentResults.map((acc) => (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => setGrantTarget(acc.email || acc.id)}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-indigo-500/15 transition flex items-center justify-between gap-2 text-xs cursor-pointer"
+                      >
+                        <span className="qtv-sys-text-primary font-medium truncate">
+                          {acc.full_name} ({acc.email || acc.id})
+                        </span>
+                        <span className="qtv-sys-badge-info rounded px-1.5 py-0.5 text-[10px] shrink-0">Chọn</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="qtv-sys-text-muted text-[11px]">Không tìm thấy học sinh phù hợp.</p>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold qtv-sys-text-primary block">
+                Email hoặc UUID tài khoản học sinh *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="vd: hocsinh@astrapeidia.vn hoặc UUID tài khoản"
+                value={grantTarget}
+                onChange={(e) => setGrantTarget(e.target.value)}
+                className="qtv-sys-input w-full rounded-lg px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold qtv-sys-text-primary block">Gói PRE áp dụng *</label>
+                {plans.length > 0 ? (
+                  <select
+                    aria-label="Chọn gói PRE"
+                    value={grantPlanCode}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      setGrantPlanCode(code);
+                      const found = plans.find((p) => String(p.code || p.id) === code);
+                      if (found) setGrantDurationDays(String(found.duration_days ?? 30));
+                    }}
+                    className="qtv-sys-input w-full rounded-lg px-3 py-2 text-xs"
+                  >
+                    {plans.map((p) => (
+                      <option key={p.id} value={String(p.code || p.id)}>
+                        {p.name} ({p.duration_days} ngày)
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    placeholder="Mã gói (vd: PRE_30)"
+                    value={grantPlanCode}
+                    onChange={(e) => setGrantPlanCode(e.target.value)}
+                    className="qtv-sys-input w-full rounded-lg px-3 py-2 text-xs"
+                  />
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold qtv-sys-text-primary block">
+                  Số ngày cấp / cộng thêm (1–3650)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={grantDurationDays}
+                  onChange={(e) => setGrantDurationDays(e.target.value)}
+                  className="qtv-sys-input w-full rounded-lg px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold qtv-sys-text-primary block">
+                Lý do cấp / gia hạn (bắt buộc, tối thiểu 5 ký tự) *
+              </label>
+              <textarea
+                rows={3}
+                required
+                minLength={5}
+                maxLength={500}
+                placeholder="Ghi rõ căn cứ cấp/gia hạn VIP (học bổng, hỗ trợ kỹ thuật, khuyến mãi...)"
+                value={grantReason}
+                onChange={(e) => setGrantReason(e.target.value)}
+                className="qtv-sys-input w-full rounded-lg p-2.5 text-xs"
+              />
+            </div>
+
+            <p className="qtv-sys-text-muted text-[11px]">
+              Nếu học sinh đang có gói PRE còn hạn, hệ thống sẽ tự cộng dồn thêm ngày vào kỳ hạn hiện tại (không tạo dòng trùng).
+            </p>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--sys-border)]">
+              <button
+                type="button"
+                disabled={grantBusy}
+                onClick={() => setGrantModalOpen(false)}
+                className="qtv-sys-btn qtv-sys-card-alt rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={grantBusy}
+                className="qtv-sys-btn rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {grantBusy ? 'Đang xử lý...' : 'Xác nhận cấp / gia hạn VIP'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Revoke VIP Confirmation Modal */}
+      {revokeTarget && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <form onSubmit={submitRevoke} className="qtv-sys-card rounded-2xl w-full max-w-md p-5 space-y-4">
+            <div className="flex justify-between items-center border-b border-[var(--sys-border)] pb-2">
+              <h5 className="qtv-sys-text-primary font-bold text-sm">Xác nhận thu hồi gói PRE/VIP</h5>
+              <button
+                type="button"
+                onClick={() => setRevokeTarget(null)}
+                className="qtv-sys-btn qtv-sys-card-alt rounded px-2 py-1 text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {revokeErr && (
+              <div role="alert" className="qtv-sys-alert-error rounded-xl p-2.5 text-xs font-medium">
+                {revokeErr}
+              </div>
+            )}
+
+            <div className="qtv-sys-card-alt rounded-xl p-3 text-xs space-y-1">
+              <div>
+                <span className="qtv-sys-text-muted font-semibold">Mã thuê bao: </span>
+                <strong className="qtv-sys-text-primary">{revokeTarget.ma_dang_ky}</strong>
+              </div>
+              <div>
+                <span className="qtv-sys-text-muted font-semibold">Học sinh: </span>
+                <span className="qtv-sys-text-primary">{revokeTarget.full_name || revokeTarget.email}</span>
+              </div>
+              <div>
+                <span className="qtv-sys-text-muted font-semibold">Gói / Hạn hiện tại: </span>
+                <span className="qtv-sys-text-secondary">
+                  {revokeTarget.plan_name || revokeTarget.ma_goi} · đến {formatDt(revokeTarget.ngay_het_han)}
+                </span>
+              </div>
+            </div>
+
+            <div className="qtv-sys-alert-warning rounded-xl p-2.5 text-[11px] font-medium">
+              Tài khoản học sinh sẽ hạ về hạng Miễn phí (Free) ngay lập tức. Toàn bộ lịch sử bài làm, điểm thi và Sổ câu sai cũ vẫn được giữ nguyên.
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold qtv-sys-text-primary block">
+                Lý do thu hồi (bắt buộc, tối thiểu 5 ký tự) *
+              </label>
+              <textarea
+                rows={3}
+                required
+                minLength={5}
+                maxLength={500}
+                placeholder="Nhập lý do thu hồi gói PRE/VIP..."
+                value={revokeReason}
+                onChange={(e) => setRevokeReason(e.target.value)}
+                className="qtv-sys-input w-full rounded-lg p-2.5 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--sys-border)]">
+              <button
+                type="button"
+                disabled={revokeBusy}
+                onClick={() => setRevokeTarget(null)}
+                className="qtv-sys-btn qtv-sys-card-alt rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={revokeBusy}
+                className="qtv-sys-btn rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-4 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {revokeBusy ? 'Đang thu hồi...' : 'Xác nhận thu hồi VIP'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

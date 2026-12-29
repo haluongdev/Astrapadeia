@@ -11,6 +11,7 @@ use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
 use Scholyx\Shared\Exceptions\BadRequestException;
+use Scholyx\Shared\Exceptions\ConflictException;
 use Scholyx\Shared\Exceptions\NotFoundException;
 use Scholyx\Shared\Validation\Guards;
 
@@ -29,7 +30,7 @@ final class BillingAdminService
         'report' => 'Doanh thu chỉ từ giao dịch paid có chứng từ; chưa kết nối cổng thanh toán, dữ liệu có thể trống.',
         'detailed' => 'Đối soát trạng thái từ dữ liệu đã ghi nhận. Chưa kết nối cổng thanh toán để tự truy vấn lại.',
         'reconciliation' => 'Danh sách cần đối soát từ cổng thanh toán; hệ thống chưa tự xác nhận thay nhà cung cấp.',
-        'reporting' => 'Doanh thu chỉ tính bản ghi paid. Thời hạn gói thanh toán được ước tính từ paid_at hoặc kỳ hạn dang_ky_pre.',
+        'reporting' => 'Doanh thu chỉ tính bản ghi paid (không gồm giao dịch demo). Tỷ lệ chuyển đổi PRE đồng bộ trực tiếp từ dang_ky_pre đang hoạt động.',
     ];
 
     /**
@@ -290,6 +291,153 @@ final class BillingAdminService
 
         $repo = new BillingAdminRepository(DatabaseConnection::getInstance());
         return $repo->listSubscriptions($status, $q, $pagination['page'], $pagination['limit']);
+    }
+
+    /**
+     * QTV manual VIP/PRE grant or extension (`vip.transactions`).
+     * Uses `VipEntitlementService::activateOrExtendSubscription(..., 'cap_tay')` to maintain a single active row.
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    public function manualGrantSubscription(string $actorId, array $body): array
+    {
+        $rawTarget = trim((string)($body['accountId'] ?? $body['email'] ?? $body['identifier'] ?? ''));
+        $planCode = trim((string)($body['planCode'] ?? $body['planId'] ?? ''));
+        $reason = isset($body['reason']) && is_string($body['reason']) ? trim($body['reason']) : '';
+        $hasCustomDays = array_key_exists('durationDays', $body) && $body['durationDays'] !== null && $body['durationDays'] !== '';
+
+        if ($rawTarget === '' || mb_strlen($rawTarget) > 150) {
+            throw new BadRequestException('Vui lòng chọn hoặc nhập email / UUID tài khoản học sinh');
+        }
+        if ($planCode === '' || mb_strlen($planCode) > 120) {
+            throw new BadRequestException('Vui lòng chọn gói PRE hợp lệ');
+        }
+        if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
+            throw new BadRequestException('Cần nhập lý do cấp/gia hạn VIP (5–500 ký tự)');
+        }
+
+        $customDays = null;
+        if ($hasCustomDays) {
+            if (is_int($body['durationDays'])) {
+                $customDays = $body['durationDays'];
+            } elseif (is_string($body['durationDays']) && preg_match('/^\d+$/', trim($body['durationDays']))) {
+                $customDays = (int)trim($body['durationDays']);
+            } else {
+                throw new BadRequestException('Số ngày gia hạn phải là số nguyên từ 1 đến ' . self::MAX_PLAN_DURATION_DAYS);
+            }
+            if ($customDays < 1 || $customDays > self::MAX_PLAN_DURATION_DAYS) {
+                throw new BadRequestException('Số ngày gia hạn phải nằm trong khoảng 1–' . self::MAX_PLAN_DURATION_DAYS);
+            }
+        }
+
+        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $rawTarget, $planCode, $customDays, $reason): array {
+            $repo = new BillingAdminRepository($pdo);
+            $account = $repo->findStudentAccountForManualVip($rawTarget);
+            if ($account === null) {
+                throw new NotFoundException('Không tìm thấy tài khoản tương ứng');
+            }
+            if ($account['status'] !== 'active') {
+                throw new BadRequestException('Chỉ có thể cấp/gia hạn VIP cho tài khoản đang hoạt động (active)');
+            }
+            if (!$account['is_student']) {
+                throw new BadRequestException('Chỉ tài khoản học sinh (student) mới được cấp gói PRE/VIP');
+            }
+
+            $plan = VipEntitlementService::resolvePlan($pdo, $planCode, false);
+            if ($plan === null) {
+                throw new NotFoundException('Không tìm thấy gói PRE trong danh mục');
+            }
+
+            $effectiveDays = $customDays ?? $plan['so_ngay'];
+            $sub = VipEntitlementService::activateOrExtendSubscription(
+                $pdo,
+                $account['id'],
+                $plan['ma_goi'],
+                $effectiveDays,
+                'cap_tay',
+                null
+            );
+            $repo->stampManualGrantActor($sub['ma_dang_ky'], $actorId);
+
+            (new AuditLogRepository($pdo))->record($actorId, 'VIP_MANUAL_GRANT', $sub['ma_dang_ky'], [
+                'accountId' => $account['id'],
+                'accountEmail' => $account['email'],
+                'accountName' => $account['full_name'],
+                'planCode' => $plan['ma_goi'],
+                'planName' => $plan['ten_goi'],
+                'durationDays' => $effectiveDays,
+                'isRenewal' => $sub['isRenewal'],
+                'expiresAt' => $sub['expiresAt'],
+                'reason' => $reason,
+            ]);
+
+            return [
+                'ok' => true,
+                'subscription' => array_merge($sub, [
+                    'account_id' => $account['id'],
+                    'plan_name' => $plan['ten_goi'],
+                    'status' => 'active',
+                    'nguon_kich_hoat' => 'cap_tay',
+                    'duration_days_applied' => $effectiveDays,
+                ]),
+                'account' => [
+                    'id' => $account['id'],
+                    'email' => $account['email'],
+                    'fullName' => $account['full_name'],
+                ],
+            ];
+        });
+    }
+
+    /**
+     * QTV revokes an active VIP/PRE subscription (`dang_ky_pre.trang_thai = 'revoked'`).
+     * Immediately downgrades the student to Free while preserving all study/exam/mistake history.
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    public function revokeSubscription(string $actorId, string $subscriptionId, array $body): array
+    {
+        $cleanId = trim($subscriptionId);
+        $reason = isset($body['reason']) && is_string($body['reason']) ? trim($body['reason']) : '';
+
+        if ($cleanId === '' || mb_strlen($cleanId) > 120) {
+            throw new BadRequestException('Mã đăng ký PRE không hợp lệ');
+        }
+        if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
+            throw new BadRequestException('Cần nhập lý do thu hồi VIP (5–500 ký tự)');
+        }
+
+        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $cleanId, $reason): array {
+            $repo = new BillingAdminRepository($pdo);
+            $existing = $repo->findSubscriptionForUpdate($cleanId);
+            if ($existing === null) {
+                throw new NotFoundException('Không tìm thấy bản ghi đăng ký PRE');
+            }
+            if ((string)$existing['trang_thai'] !== 'active') {
+                throw new ConflictException('Chỉ có thể thu hồi gói PRE đang ở trạng thái hoạt động (active)');
+            }
+
+            $accountId = (string)$existing['ma_tai_khoan'];
+            UnitOfWork::acquireAdvisoryLock($pdo, 20261203, UnitOfWork::hashUuidToInt($accountId));
+
+            $revoked = $repo->markSubscriptionRevoked($cleanId);
+            (new AuditLogRepository($pdo))->record($actorId, 'VIP_SUBSCRIPTION_REVOKED', $cleanId, [
+                'accountId' => $accountId,
+                'accountEmail' => $existing['email'],
+                'accountName' => $existing['full_name'],
+                'planCode' => $existing['ma_goi'],
+                'previousStatus' => $existing['trang_thai'],
+                'previousExpiresAt' => $existing['ngay_het_han'],
+                'reason' => $reason,
+            ]);
+
+            return [
+                'ok' => true,
+                'subscription' => $revoked,
+            ];
+        });
     }
 
     /**

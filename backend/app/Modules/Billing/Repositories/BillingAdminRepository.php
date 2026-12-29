@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Scholyx\Modules\Billing\Repositories;
 
+use App\Validation\ScholyxFormat;
 use PDO;
 use Scholyx\Shared\Database\DatabaseConnection;
 
@@ -134,6 +135,101 @@ final class BillingAdminRepository
     }
 
     /**
+     * Looks up a target account by UUID or email for QTV manual VIP grant/extension.
+     *
+     * @return array{id: string, email: string|null, full_name: string|null, status: string, is_student: bool}|null
+     */
+    public function findStudentAccountForManualVip(string $accountIdOrEmail): ?array
+    {
+        $clean = trim($accountIdOrEmail);
+        if ($clean === '') {
+            return null;
+        }
+
+        if (ScholyxFormat::matches($clean, ScholyxFormat::UUID)) {
+            $stmt = $this->pdo->prepare(
+                "SELECT a.id::text AS id, a.email, a.full_name, a.status,
+                        EXISTS (
+                          SELECT 1 FROM account_roles ar
+                          WHERE ar.account_id = a.id AND ar.role_id = 'student'
+                        ) AS is_student
+                 FROM accounts a
+                 WHERE a.id = CAST(:id AS uuid)
+                 LIMIT 1"
+            );
+            $stmt->execute([':id' => $clean]);
+        } else {
+            $stmt = $this->pdo->prepare(
+                "SELECT a.id::text AS id, a.email, a.full_name, a.status,
+                        EXISTS (
+                          SELECT 1 FROM account_roles ar
+                          WHERE ar.account_id = a.id AND ar.role_id = 'student'
+                        ) AS is_student
+                 FROM accounts a
+                 WHERE lower(a.email) = lower(:email)
+                 LIMIT 1"
+            );
+            $stmt->execute([':email' => $clean]);
+        }
+
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return null;
+        }
+        $row['is_student'] = (bool)($row['is_student'] ?? false);
+        return $row;
+    }
+
+    public function stampManualGrantActor(string $maDangKy, string $actorId): void
+    {
+        if (!ScholyxFormat::matches($actorId, ScholyxFormat::UUID)) {
+            return;
+        }
+        $stmt = $this->pdo->prepare(
+            'UPDATE dang_ky_pre SET ma_cap_tay = CAST(:actor AS uuid) WHERE ma_dang_ky = :id'
+        );
+        $stmt->execute([
+            ':actor' => $actorId,
+            ':id' => $maDangKy,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findSubscriptionForUpdate(string $maDangKy): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT dk.ma_dang_ky, dk.ma_tai_khoan::text AS ma_tai_khoan, dk.ma_goi,
+                    dk.ngay_bat_dau, dk.ngay_het_han, dk.trang_thai, dk.nguon_kich_hoat, dk.huy_luc,
+                    a.email, a.full_name
+             FROM dang_ky_pre dk
+             JOIN accounts a ON a.id = dk.ma_tai_khoan
+             WHERE dk.ma_dang_ky = :id
+             FOR UPDATE OF dk'
+        );
+        $stmt->execute([':id' => $maDangKy]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function markSubscriptionRevoked(string $maDangKy): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            "UPDATE dang_ky_pre
+             SET trang_thai = 'revoked', huy_luc = NOW()
+             WHERE ma_dang_ky = :id
+             RETURNING ma_dang_ky, ma_tai_khoan::text AS account_id, ma_goi, ngay_bat_dau, ngay_het_han, trang_thai AS status, nguon_kich_hoat, huy_luc"
+        );
+        $stmt->execute([':id' => $maDangKy]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
      * @param array{name: string, durationDays: int, priceVnd: int, description: string, benefitsJson: string} $input
      * @return array<string, mixed>
      */
@@ -217,7 +313,7 @@ final class BillingAdminRepository
              FROM giao_dich t
              JOIN accounts a ON a.id = t.ma_tai_khoan
              LEFT JOIN goi_pre p ON p.id = t.goi_id
-             WHERE t.ma_tham_chieu_client IS NULL AND (CAST(:status_empty AS text) = \'\' OR t.trang_thai = :status)
+             WHERE t.ma_tham_chieu_client IS NULL AND NOT t.la_demo AND (CAST(:status_empty AS text) = \'\' OR t.trang_thai = :status)
              ORDER BY t.created_at DESC LIMIT :lim'
         );
         $stmt->bindValue(':status_empty', $status);
@@ -396,18 +492,20 @@ final class BillingAdminRepository
     {
         $row = $this->pdo->query(
             "WITH registered AS (
-               SELECT count(*)::int AS n FROM accounts a
-               JOIN account_roles ar ON ar.account_id = a.id AND ar.role_id = 'student' WHERE a.status = 'active'
+               SELECT count(DISTINCT a.id)::int AS n FROM accounts a
+               JOIN account_roles ar ON ar.account_id = a.id AND ar.role_id = 'student'
+               WHERE a.status = 'active'
              ),
              vip AS (
                SELECT count(DISTINCT a.id)::int AS n FROM accounts a
                JOIN account_roles ar ON ar.account_id = a.id AND ar.role_id = 'student'
-               WHERE a.status = 'active' AND (
-                 EXISTS (SELECT 1 FROM dang_ky_pre dk WHERE dk.ma_tai_khoan = a.id AND dk.trang_thai = 'active' AND dk.ngay_het_han > now())
-                 OR EXISTS (SELECT 1 FROM giao_dich t LEFT JOIN goi_pre p ON p.id = t.goi_id
-                            WHERE t.ma_tai_khoan = a.id AND NOT t.la_demo AND t.trang_thai IN ('paid','thanh_cong') AND t.paid_at IS NOT NULL
-                              AND t.paid_at + (p.so_ngay * interval '1 day') > now())
-               )
+               WHERE a.status = 'active'
+                 AND EXISTS (
+                   SELECT 1 FROM dang_ky_pre dk
+                   WHERE dk.ma_tai_khoan = a.id
+                     AND dk.trang_thai = 'active'
+                     AND dk.ngay_het_han > now()
+                 )
              )
              SELECT registered.n AS total_students, vip.n AS active_pre,
                     CASE WHEN registered.n = 0 THEN 0 ELSE round(100.0 * vip.n / registered.n, 2) END AS conversion_pct
@@ -423,9 +521,14 @@ final class BillingAdminRepository
     public function demoTransactions(int $limit = 200): array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT t.id, t.ma_tham_chieu_client AS client_reference, t.ten_goi AS plan_name, t.so_tien_vnd AS amount_vnd, t.phuong_thuc AS payment_method, t.trang_thai AS status, t.created_at, t.completed_at, a.email
-             FROM giao_dich t JOIN accounts a ON a.id = t.ma_tai_khoan
-             WHERE t.la_demo AND t.ma_tham_chieu_client IS NOT NULL
+            'SELECT t.id, COALESCE(t.ma_tham_chieu_client, t.ma_giao_dich) AS client_reference,
+                    COALESCE(t.ten_goi, p.ten_goi) AS plan_name,
+                    t.so_tien_vnd AS amount_vnd, t.phuong_thuc AS payment_method, t.trang_thai AS status,
+                    t.created_at, t.completed_at, a.email
+             FROM giao_dich t
+             JOIN accounts a ON a.id = t.ma_tai_khoan
+             LEFT JOIN goi_pre p ON p.id = t.goi_id
+             WHERE t.la_demo
              ORDER BY t.created_at DESC LIMIT :lim'
         );
         $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
