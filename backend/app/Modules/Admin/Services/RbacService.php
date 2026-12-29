@@ -37,9 +37,68 @@ final class RbacService
         'public',
         'guest',
     ];
-    public const QTV_CORE_PERMISSIONS = ['rbac.manage', 'admin.accounts', 'system.config'];
+    public const QTV_CORE_PERMISSIONS = [
+        'rbac.manage',
+        'admin.accounts',
+        'system.config',
+        'system.audit',
+        'system.stats',
+        'system.deletions',
+        'vip.plans',
+        'vip.transactions',
+        'vip.revenue',
+    ];
+
+    /**
+     * Separation-of-Duties (SoD) cross-domain restrictions applied strictly to the 3 system roles.
+     * Custom roles remain flexible for delegated/composite operational profiles.
+     *
+     * @var array<string, array{prefixes: string[], exact: string[]}>
+     */
+    public const SYSTEM_ROLE_SOD_FORBIDDEN = [
+        'qtv' => [
+            'prefixes' => ['cms.', 'study.'],
+            'exact' => ['feedback.manage', 'feedback.send', 'ai.self', 'vip.self', 'public.try'],
+        ],
+        'qtnd' => [
+            'prefixes' => ['admin.', 'rbac.', 'system.', 'vip.', 'study.'],
+            'exact' => ['ai.self', 'public.try'],
+        ],
+        'student' => [
+            'prefixes' => ['admin.', 'rbac.', 'system.', 'cms.'],
+            'exact' => ['feedback.manage', 'vip.plans', 'vip.transactions', 'vip.revenue'],
+        ],
+    ];
     public const MAX_ROLE_DESCRIPTION = 300;
     public const MAX_PERMISSIONS_PER_ROLE = 200;
+
+    /**
+     * Return any permission IDs that violate Separation of Duties for a system role.
+     *
+     * @param string[] $permissions
+     * @return string[]
+     */
+    public static function violatingSodPermissions(string $roleId, array $permissions): array
+    {
+        if (!isset(self::SYSTEM_ROLE_SOD_FORBIDDEN[$roleId])) {
+            return [];
+        }
+        $rules = self::SYSTEM_ROLE_SOD_FORBIDDEN[$roleId];
+        $violations = [];
+        foreach ($permissions as $perm) {
+            if (in_array($perm, $rules['exact'], true)) {
+                $violations[] = $perm;
+                continue;
+            }
+            foreach ($rules['prefixes'] as $prefix) {
+                if (str_starts_with($perm, $prefix)) {
+                    $violations[] = $perm;
+                    break;
+                }
+            }
+        }
+        return array_values(array_unique($violations));
+    }
 
     /**
      * @param array<string, mixed> $query
@@ -95,8 +154,11 @@ final class RbacService
         $id = is_string($rawId) ? strtolower(trim($rawId)) : '';
         $description = Guards::optionalString($rawDescription, self::MAX_ROLE_DESCRIPTION);
 
-        if (!ScholyxFormat::matches($id, ScholyxFormat::ROLE_ID) || in_array($id, self::RESERVED_ROLE_IDS, true) || mb_strlen($description) < 2) {
-            throw new BadRequestException('Mã vai trò (a-z0-9_-) hoặc mô tả không hợp lệ hoặc thuộc danh sách bảo lưu');
+        if (!ScholyxFormat::matches($id, ScholyxFormat::ROLE_ID) || mb_strlen($description) < 2) {
+            throw new BadRequestException('Mã vai trò (a-z0-9_-) hoặc mô tả không hợp lệ');
+        }
+        if (in_array($id, self::RESERVED_ROLE_IDS, true)) {
+            throw new BadRequestException('Mã vai trò thuộc danh sách bảo lưu hệ thống');
         }
 
         UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $id, $description): void {
@@ -183,22 +245,11 @@ final class RbacService
             static fn($x): bool => ScholyxFormat::isNonEmptyString($x, 80)
         )));
 
-        if ($roleId === 'qtv') {
-            foreach (self::QTV_CORE_PERMISSIONS as $p) {
-                if (!in_array($p, $permissions, true)) {
-                    throw new BadRequestException("Vai trò {$roleId} bắt buộc giữ quyền {$p}");
-                }
-            }
-        }
-
         UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $roleId, $permissions): void {
             $repo = new RbacRepository($pdo);
             $role = $repo->findRoleForUpdate($roleId);
             if ($role === null) {
                 throw new NotFoundException('Không tìm thấy vai trò');
-            }
-            if ($repo->countKnownPermissions($permissions) !== count($permissions)) {
-                throw new BadRequestException('Có mã quyền không tồn tại');
             }
 
             $oldPerms = $repo->rolePermissions($roleId);
@@ -217,6 +268,26 @@ final class RbacService
                 }
             }
 
+            if ($repo->countKnownPermissions($permissions) !== count($permissions)) {
+                throw new BadRequestException('Có mã quyền không tồn tại');
+            }
+
+            if ($roleId === 'qtv') {
+                foreach (self::QTV_CORE_PERMISSIONS as $p) {
+                    if (!in_array($p, $permissions, true)) {
+                        throw new BadRequestException("Vai trò {$roleId} bắt buộc giữ quyền {$p}");
+                    }
+                }
+            }
+
+            $sodViolations = self::violatingSodPermissions($roleId, $permissions);
+            if ($sodViolations !== []) {
+                throw new ConflictException(
+                    "Vi phạm tách bạch vai trò (SoD): vai trò {$roleId} không được phép sở hữu quyền " . implode(', ', $sodViolations),
+                    'SOD_PERMISSION_CONFLICT'
+                );
+            }
+
             $repo->replaceRolePermissions($roleId, $permissions);
             (new AuditLogRepository($pdo))->record($actorId, 'RBAC_ROLE_PERMISSIONS_SET', $roleId, [
                 'before' => $oldPerms,
@@ -232,8 +303,9 @@ final class RbacService
     /**
      * Supports both `POST /api/admin/rbac/accounts/:accountId/role` (`{ role, mode }`)
      * and `POST /api/admin/rbac/assign` (`{ accountId, roleId, action }`).
+     * Modes: `grant` (custom roles or initial role), `revoke`, `replace` (atomic system role switch).
      *
-     * @return array{ok: bool}
+     * @return array{ok: bool, roles?: string[]}
      */
     public function changeAssignment(string $actorId, mixed $rawAccountId, mixed $rawRole, mixed $rawMode): array
     {
@@ -241,14 +313,18 @@ final class RbacService
         $roleId = is_string($rawRole) ? trim($rawRole) : '';
         $action = is_string($rawMode) ? trim($rawMode) : '';
 
-        if (!ScholyxFormat::matches($accountId, ScholyxFormat::UUID) || !ScholyxFormat::matches($roleId, ScholyxFormat::ROLE_ID) || !in_array($action, ['grant', 'revoke'], true)) {
+        if (!ScholyxFormat::matches($accountId, ScholyxFormat::UUID) || !ScholyxFormat::matches($roleId, ScholyxFormat::ROLE_ID) || !in_array($action, ['grant', 'revoke', 'replace'], true)) {
             throw new BadRequestException('Thông tin gán vai trò không hợp lệ');
+        }
+        if ($action === 'replace' && !in_array($roleId, self::LOCKED_ROLES, true)) {
+            throw new BadRequestException('Chế độ chuyển vai trò (replace) chỉ áp dụng cho vai trò hệ thống (student, qtnd, qtv)');
         }
         if ($accountId === $actorId && $roleId === 'qtv' && $action === 'revoke') {
             throw new BadRequestException('Không thể tự gỡ vai trò QTV của chính mình');
         }
 
-        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $accountId, $roleId, $action): void {
+        $updatedRoles = [];
+        UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $accountId, $roleId, $action, &$updatedRoles): void {
             $repo = new RbacRepository($pdo);
             $account = $repo->findAccountForUpdate($accountId);
             if ($account === null) {
@@ -265,7 +341,16 @@ final class RbacService
             if ($accountId === $actorId && $action === 'grant') {
                 throw new ForbiddenException('Không thể tự gán thêm vai trò cho chính mình');
             }
+            if ($accountId === $actorId && $action === 'replace') {
+                if (in_array('qtv', $oldRoles, true) && $roleId !== 'qtv') {
+                    throw new BadRequestException('Không thể tự gỡ vai trò QTV của chính mình');
+                }
+                throw new ForbiddenException('Không thể tự chuyển đổi vai trò hệ thống của chính mình');
+            }
             if (!$actorIsQtv) {
+                if ($action === 'replace') {
+                    throw new ForbiddenException('Chỉ QTV mới có quyền chuyển đổi vai trò hệ thống');
+                }
                 if ($roleId === 'qtv') {
                     throw new ForbiddenException('Chỉ QTV mới có quyền gán hoặc gỡ vai trò QTV');
                 }
@@ -283,7 +368,29 @@ final class RbacService
                 if (in_array($roleId, $oldRoles, true)) {
                     throw new ConflictException('Tài khoản đã có vai trò này');
                 }
+                if (in_array($roleId, self::LOCKED_ROLES, true)) {
+                    $existingSystemRoles = array_values(array_intersect($oldRoles, self::LOCKED_ROLES));
+                    if ($existingSystemRoles !== []) {
+                        throw new ConflictException(
+                            'Vi phạm tách bạch vai trò (SoD): tài khoản đang giữ vai trò hệ thống (' . implode(', ', $existingSystemRoles) . '). Vui lòng dùng chế độ chuyển vai trò (replace) thay vì gán chồng.',
+                            'SOD_SYSTEM_ROLE_CONFLICT'
+                        );
+                    }
+                }
                 $repo->grantRole($accountId, $roleId);
+                $updatedRoles = $repo->accountRoles($accountId);
+                $auditAction = 'RBAC_ROLE_GRANT';
+            } elseif ($action === 'replace') {
+                $existingSystemRoles = array_values(array_intersect($oldRoles, self::LOCKED_ROLES));
+                if ($existingSystemRoles === [$roleId]) {
+                    throw new ConflictException('Tài khoản đã đang giữ vai trò hệ thống này');
+                }
+                if (in_array('qtv', $oldRoles, true) && $roleId !== 'qtv' && $account['status'] === 'active' && $repo->countActiveQtv() <= 1) {
+                    throw new BadRequestException('Không thể gỡ QTV khỏi quản trị viên hoạt động cuối cùng');
+                }
+                $repo->replaceSystemRole($accountId, $roleId, self::LOCKED_ROLES);
+                $updatedRoles = $repo->accountRoles($accountId);
+                $auditAction = 'RBAC_ROLE_REPLACE';
             } else {
                 if (!in_array($roleId, $oldRoles, true)) {
                     throw new BadRequestException('Tài khoản chưa có vai trò này');
@@ -295,26 +402,27 @@ final class RbacService
                     throw new BadRequestException('Tài khoản phải giữ ít nhất một vai trò');
                 }
                 $repo->revokeRole($accountId, $roleId);
+                $updatedRoles = $repo->accountRoles($accountId);
+                $auditAction = 'RBAC_ROLE_REVOKE';
             }
 
             // Revoke live sessions so role changes take effect immediately
             (new SessionRepository($pdo))->revokeAllForAccount($accountId);
             (new AuditLogRepository($pdo))->record(
                 $actorId,
-                $action === 'grant' ? 'RBAC_ROLE_GRANT' : 'RBAC_ROLE_REVOKE',
+                $auditAction,
                 $accountId,
                 [
                     'role' => $roleId,
                     'roleId' => $roleId,
+                    'mode' => $action,
                     'before' => $oldRoles,
                     'oldRoles' => $oldRoles,
-                    'after' => $action === 'grant'
-                        ? array_values(array_unique(array_merge($oldRoles, [$roleId])))
-                        : array_values(array_filter($oldRoles, static fn($r): bool => $r !== $roleId)),
+                    'after' => $updatedRoles,
                 ]
             );
         }, UnitOfWork::LOCK_ACCOUNT_STATE);
 
-        return ['ok' => true];
+        return ['ok' => true, 'roles' => $updatedRoles];
     }
 }

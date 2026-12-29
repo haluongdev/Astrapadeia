@@ -9,6 +9,8 @@ export type ApiUser = {
   grade: 10 | 11 | 12;
   status: 'pending' | 'active' | 'locked' | 'disabled';
   role: 'student' | 'qtnd' | 'qtv';
+  roles?: string[];
+  permissions?: string[];
   vipTier?: 'free' | 'vip';
   vipExpiresAt?: string | null;
 };
@@ -73,7 +75,11 @@ export const authApi = {
   login: (identifier: string, password: string, timeoutMs?: number) =>
     request<{ user: ApiUser }>('/api/auth/login', { method: 'POST', body: { identifier, password }, timeoutMs }),
 
-  me: (timeoutMs?: number) => request<{ user: ApiUser }>('/api/auth/me', { timeoutMs }),
+  me: (timeoutMs?: number, options?: { skipUnauthorizedHandler?: boolean }) =>
+    request<{ user: ApiUser }>('/api/auth/me', {
+      timeoutMs,
+      skipUnauthorizedHandler: options?.skipUnauthorizedHandler,
+    }),
 
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST', body: {} }),
 

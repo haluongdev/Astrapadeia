@@ -6,6 +6,7 @@ namespace Scholyx\Modules\Auth\Services;
 
 use App\Validation\ScholyxFormat;
 use PDO;
+use Scholyx\Modules\Admin\Repositories\RbacRepository;
 use Scholyx\Modules\Auth\Repositories\AccountRepository;
 use Scholyx\Modules\Auth\Repositories\OneTimeCodeRepository;
 use Scholyx\Modules\Auth\Repositories\SessionRepository;
@@ -64,10 +65,12 @@ final class AuthService
     {
         $pdo = DatabaseConnection::getInstance();
         $accountId = (string)$account['id'];
-        $roles = (new AccountRepository($pdo))->systemRoles($accountId);
-        $role = in_array('qtv', $roles, true)
+        $rbacRepo = new RbacRepository($pdo);
+        $allRoles = $rbacRepo->accountRoles($accountId);
+        $permissions = $rbacRepo->effectivePermissions($accountId);
+        $role = in_array('qtv', $allRoles, true)
             ? 'qtv'
-            : (in_array('qtnd', $roles, true) ? 'qtnd' : 'student');
+            : (in_array('qtnd', $allRoles, true) ? 'qtnd' : 'student');
         $vip = \Scholyx\Modules\Billing\Services\VipEntitlementService::userVipSummary($pdo, $accountId, $role);
 
         return [
@@ -78,6 +81,8 @@ final class AuthService
             'grade' => isset($account['grade']) && $account['grade'] !== null ? (int)$account['grade'] : null,
             'status' => $account['status'],
             'role' => $role,
+            'roles' => $allRoles,
+            'permissions' => $permissions,
             'vipTier' => $vip['vipTier'],
             'vipExpiresAt' => $vip['vipExpiresAt'],
         ];

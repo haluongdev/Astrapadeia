@@ -233,23 +233,32 @@ final class ResponseCompatibilityTest extends TestCaseHelper
             } finally {
                 ob_end_flush();
             }
-            self::assertGreaterThan(2, count($writes));
+            $rawStream = implode('', $writes);
+            $frames = array_values(array_filter(
+                explode("\n\n", str_replace("\r\n", "\n", trim($rawStream))),
+                static fn(string $chunk): bool => trim($chunk) !== ''
+            ));
+            self::assertGreaterThanOrEqual(3, count($frames));
             $tokens = '';
-            foreach ($writes as $index => $frame) {
-                $last = $index === array_key_last($writes);
-                self::assertSame(1, preg_match('/\Aevent: ' . ($last ? 'done' : 'token') . '\ndata: (.+)\n\n\z/', $frame, $match));
-                $event = json_decode($match[1], true, 512, JSON_THROW_ON_ERROR);
-                if ($last) {
+            $seenEvents = [];
+            foreach ($frames as $frame) {
+                self::assertSame(1, preg_match('/\Aevent: ([a-z_]+)\ndata: (.+)\z/s', trim($frame), $match));
+                $eventName = $match[1];
+                $event = json_decode($match[2], true, 512, JSON_THROW_ON_ERROR);
+                $seenEvents[] = $eventName;
+                if ($eventName === 'delta' || $eventName === 'token') {
+                    self::assertSame(['text'], array_keys($event));
+                    self::assertIsString($event['text']);
+                    $tokens .= $event['text'];
+                } elseif ($eventName === 'done') {
                     self::assertSame($tokens, $event['reply']);
                     self::assertSame('scope_guardrail', $event['mode']);
                     self::assertFalse($event['providerConfigured']);
                     self::assertStringContainsString('hỗ trợ học tập', $tokens);
-                } else {
-                    self::assertSame(['text'], array_keys($event));
-                    self::assertIsString($event['text']);
-                    $tokens .= $event['text'];
                 }
             }
+            self::assertSame('citations', $seenEvents[0]);
+            self::assertSame('done', $seenEvents[array_key_last($seenEvents)]);
         } finally {
             config(['scholyx.legacy.GEMINI_API_KEY' => $key]);
             $this->cleanupTestAccount($student['accountId']);

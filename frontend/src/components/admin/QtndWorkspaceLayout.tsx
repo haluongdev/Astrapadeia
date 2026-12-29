@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ScreenId } from '../../types';
-import { getScreenMetadata } from '../../routes/screenRegistry';
+import { canAccessScreen, getScreenMetadata } from '../../routes/screenRegistry';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { StarfieldBackground } from '../StarfieldBackground';
 import { notificationsApi } from '../../services/adminApi';
@@ -130,7 +130,7 @@ export const QtndWorkspaceLayout: React.FC<QtndWorkspaceLayoutProps> = ({
 
   const unreadNotifCount = notifications.filter((n) => n.unread).length;
 
-  const navGroups: NavGroup[] = [
+  const rawNavGroups: NavGroup[] = [
     {
       groupLabel: 'Tổng quan',
       items: [
@@ -205,6 +205,14 @@ export const QtndWorkspaceLayout: React.FC<QtndWorkspaceLayoutProps> = ({
       ],
     },
   ];
+
+  // Dynamic RBAC filter: hide screens whose server-side permission was revoked by QTV
+  const navGroups: NavGroup[] = rawNavGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => canAccessScreen(currentUser, item.id).allowed),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const activeMeta = getScreenMetadata(activeScreenId);
   const currentBreadcrumbTitle =

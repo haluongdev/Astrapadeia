@@ -42,6 +42,7 @@ import {
   getScreenMetadata,
   SCREEN_REGISTRY,
   canAccessScreen,
+  hasAnyPermission,
 } from "../routes/screenRegistry";
 import { ThemeToggle } from "./common/ThemeToggle";
 
@@ -215,6 +216,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       screen: "admin-config-audit" as ScreenId,
       params: { tab: "config" },
       icon: Sliders,
+      requiredPermissions: ["system.config"],
     },
     {
       label: "Audit Log",
@@ -222,8 +224,13 @@ export const Navbar: React.FC<NavbarProps> = ({
       screen: "admin-config-audit" as ScreenId,
       params: { tab: "audit" },
       icon: FileText,
+      requiredPermissions: ["system.audit", "system.deletions"],
     },
-  ];
+  ].filter(
+    (sub) =>
+      !Array.isArray(currentUser.permissions) ||
+      hasAnyPermission(currentUser, sub.requiredPermissions),
+  );
 
   const unresolvedMistakesCount = mistakeItems.filter(
     (m) => !m.resolved,
@@ -237,6 +244,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       icon: React.ElementType;
       isAura?: boolean;
       params?: Record<string, any>;
+      requiredPermissions?: string[];
     }>;
     more: Array<{
       id: ScreenId;
@@ -245,37 +253,51 @@ export const Navbar: React.FC<NavbarProps> = ({
       badge?: string;
       desc: string;
       params?: Record<string, any>;
+      requiredPermissions?: string[];
     }>;
   } => {
     // 1. Quản trị viên (QTV)
     if (currentUser.role === "qtv") {
       return {
         primary: [
-          { id: "home", label: "Tổng Quan", icon: LayoutDashboard },
+          {
+            id: "home",
+            label: "Tổng Quan",
+            icon: LayoutDashboard,
+          },
           {
             id: "admin-overview",
             label: "Tài Khoản",
             icon: Users,
             params: { tab: "accounts" },
+            requiredPermissions: ["admin.accounts"],
           },
-          { id: "admin-roles", label: "Phân Quyền RBAC", icon: ShieldCheck },
+          {
+            id: "admin-roles",
+            label: "Phân Quyền RBAC",
+            icon: ShieldCheck,
+            requiredPermissions: ["rbac.manage"],
+          },
           {
             id: "admin-config-audit",
             label: "Audit Log & Cấu Hình",
             icon: Sliders,
             params: { tab: "config" },
+            requiredPermissions: ["system.config", "system.audit", "system.deletions"],
           },
           {
             id: "admin-overview",
             label: "AI & RAG",
             icon: Bot,
             params: { tab: "ai_observability" },
+            requiredPermissions: ["system.stats", "system.config"],
           },
           {
             id: "admin-overview",
             label: "Gói PRE & Giao dịch",
             icon: Crown,
             params: { tab: "revenue" },
+            requiredPermissions: ["vip.plans", "vip.transactions", "vip.revenue"],
           },
         ],
         more: [],
@@ -380,8 +402,16 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { primary: rawPrimaryNavItems, more: rawMoreNavItems } =
     getRoleBasedNavItems();
 
-  const isMenuEntryAllowed = (screenId: ScreenId) => {
+  const isMenuEntryAllowed = (screenId: ScreenId, requiredPermissions?: string[]) => {
     if (!canAccessScreen(currentUser, screenId).allowed) return false;
+    if (
+      requiredPermissions &&
+      requiredPermissions.length > 0 &&
+      Array.isArray(currentUser.permissions) &&
+      !hasAnyPermission(currentUser, requiredPermissions)
+    ) {
+      return false;
+    }
     // Học sinh VIP không cần hiển thị mục "Tổng Quan Gói FREE"
     if (
       currentUser.role === "student" &&
@@ -394,10 +424,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   const primaryNavItems = rawPrimaryNavItems.filter((item) =>
-    isMenuEntryAllowed(item.id),
+    isMenuEntryAllowed(item.id, item.requiredPermissions),
   );
   const moreNavItems = rawMoreNavItems.filter((item) =>
-    isMenuEntryAllowed(item.id),
+    isMenuEntryAllowed(item.id, item.requiredPermissions),
   );
   const visiblePracticeItems = practiceMenuItems.filter((entry) =>
     canAccessScreen(currentUser, entry.screen).allowed,

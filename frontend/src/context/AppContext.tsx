@@ -335,8 +335,15 @@ const VIP_USER_SEEDS = {
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Current user & role
   const makeGuest = (): UserProfile => ({
-    ...INITIAL_USERS[0], id: 'guest', role: 'guest', name: 'Khách Tham Quan',
-    email: 'guest@scholyx.vn', vipTier: 'free', status: 'active'
+    ...INITIAL_USERS[0],
+    id: 'guest',
+    role: 'guest',
+    roles: ['guest'],
+    permissions: [],
+    name: 'Khách Tham Quan',
+    email: 'guest@scholyx.vn',
+    vipTier: 'free',
+    status: 'active',
   });
   const fromApiUser = (u: ApiUser): UserProfile => {
     const serverVip = resolveServerVipStatus(u);
@@ -348,6 +355,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       phone: u.phone || undefined,
       grade: u.grade || 12,
       role: u.role,
+      roles: Array.isArray(u.roles) ? u.roles : [u.role],
+      permissions: Array.isArray(u.permissions) ? u.permissions : undefined,
       vipTier: serverVip.vipTier,
       vipExpiresAt: serverVip.vipExpiresAt,
       status: u.status || 'active',
@@ -357,8 +366,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const pendingRegistrationPasswordRef = useRef<string | null>(null);
   // SCHOLYX_REAL_LOGIN_V1: never trust saved localStorage as authentication.
   const [currentUser, setCurrentUser] = useState<UserProfile>(makeGuest);
-  // Server-authoritative session: identity resolution, revocation polling, profile & PRE demo hydration.
-  useServerSession(currentUser, setCurrentUser, { makeGuest, fromApiUser });
 
   const [users, setUsers] = useState<UserProfile[]>(() => loadJson(STORAGE_KEYS.allUsers, INITIAL_USERS));
 
@@ -554,6 +561,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, []);
+
+  // Server-authoritative session: identity resolution, global 401 guard, visibility RBAC sync & VIP expiry.
+  useServerSession(currentUser, setCurrentUser, {
+    makeGuest,
+    fromApiUser,
+    activeScreenId,
+    onSessionExpired: (message) => {
+      navigateTo('auth-login', { sessionExpiredMessage: message });
+    },
+  });
 
   // Sync hash changes from browser history
   useEffect(() => {

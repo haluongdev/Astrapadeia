@@ -91,15 +91,19 @@ Route::prefix('admin')->middleware('auth:scholyx')->group(static function (): vo
         Route::post('/assign', [AdminApiController::class, 'changeAccountRole']);
     });
 
-    // System Overview & Audit (`role:qtv`)
-    Route::prefix('sys')->middleware('scholyx.role:qtv')->group(static function (): void {
-        Route::get('/overview', [SystemApiController::class, 'overview']);
-        Route::get('/audit', [SystemApiController::class, 'audit']);
-        Route::get('/audit.csv', [SystemApiController::class, 'auditCsv']);
-        Route::get('/deletion-requests', [SystemApiController::class, 'deletionRequests']);
+    // System Overview, Audit & Deletions (permission-based RBAC)
+    Route::prefix('sys')->group(static function (): void {
+        Route::get('/overview', [SystemApiController::class, 'overview'])
+            ->middleware('scholyx.permission:system.stats');
+        Route::get('/audit', [SystemApiController::class, 'audit'])
+            ->middleware('scholyx.permission:system.audit');
+        Route::get('/audit.csv', [SystemApiController::class, 'auditCsv'])
+            ->middleware('scholyx.permission:system.audit');
+        Route::get('/deletion-requests', [SystemApiController::class, 'deletionRequests'])
+            ->middleware('scholyx.permission:system.deletions');
     });
 
-    // Management Settings, Deletions & VIP (`system.config`, `system.deletions`, `vip.plans`, `vip.transactions`)
+    // Management Settings, Deletions & VIP (`system.config`, `system.deletions`, `vip.plans`, `vip.transactions`, `vip.revenue`)
     Route::prefix('management')->group(static function (): void {
         Route::get('/settings', [SystemApiController::class, 'listSettings'])
             ->middleware('scholyx.permission:system.config');
@@ -125,10 +129,13 @@ Route::prefix('admin')->middleware('auth:scholyx')->group(static function (): vo
                 Route::get('/transactions/{id}', [BillingApiController::class, 'transactionDetail']);
                 Route::get('/reconciliation', [BillingApiController::class, 'reconciliation']);
                 Route::post('/transactions/reconcile', [BillingApiController::class, 'reconcileAction']);
+                Route::get('/demo-transactions', [BillingApiController::class, 'demoTransactions']);
+            });
+
+            Route::middleware('scholyx.permission:vip.revenue')->group(static function (): void {
                 Route::get('/report', [BillingApiController::class, 'report']);
                 Route::get('/report-full', [BillingApiController::class, 'reporting']);
                 Route::get('/reports', [BillingApiController::class, 'reporting']);
-                Route::get('/demo-transactions', [BillingApiController::class, 'demoTransactions']);
             });
         });
     });
@@ -150,36 +157,43 @@ Route::post('/payments/webhooks/{provider}', [PaymentWebhookApiController::class
 
 // 7. CMS Content Management (`/api/cms/*`)
 Route::prefix('cms')->middleware('auth:scholyx')->group(static function (): void {
-    Route::prefix('qtnd')->middleware('scholyx.permission:cms.questions')->group(static function (): void {
+    Route::prefix('qtnd')->group(static function (): void {
         $api = \App\Http\Controllers\Api\QtndDomainApiController::class;
-        Route::get('/banks/{id?}', [$api, 'banks']);
-        Route::post('/banks', [$api, 'saveBank']);
-        Route::put('/banks/{id}', [$api, 'saveBank']);
-        Route::patch('/banks/{id}/status', [$api, 'updateBankStatus']);
-        Route::post('/questions/import/preview', [$api, 'previewImport']);
-        Route::post('/questions/import', [$api, 'import']);
-        Route::post('/questions/upload-image', [$api, 'uploadQuestionImage']);
-        Route::get('/questions/{id?}', [$api, 'questions']);
-        Route::post('/questions', [$api, 'saveQuestion']);
-        Route::put('/questions/{id}', [$api, 'saveQuestion']);
-        Route::patch('/questions/{id}/status', [$api, 'updateQuestionStatus']);
-        Route::post('/questions/{id}/clone', [$api, 'cloneQuestion']);
-        Route::get('/matrices/{id?}', [$api, 'matrices']);
-        Route::post('/matrices', [$api, 'saveMatrix']);
-        Route::put('/matrices/{id}', [$api, 'saveMatrix']);
-        Route::patch('/matrices/{id}/status', [$api, 'updateMatrixStatus']);
-        Route::post('/matrices/{id}/generate', [$api, 'generate']);
-        Route::get('/exams/{id}/replacement-candidates', [$api, 'examReplacementCandidates']);
-        Route::post('/exams/{id}/questions/{questionId}/swap', [$api, 'swapExamQuestion']);
-        Route::put('/exams/{id}/questions', [$api, 'updateExamQuestions']);
-        Route::get('/exams/{id?}', [$api, 'exams']);
-        Route::patch('/exams/{id}', [$api, 'updateExam']);
-        Route::patch('/exams/{id}/status', [$api, 'updateExamStatus']);
+
+        Route::middleware('scholyx.permission:cms.questions')->group(static function () use ($api): void {
+            Route::get('/banks/{id?}', [$api, 'banks']);
+            Route::post('/banks', [$api, 'saveBank']);
+            Route::put('/banks/{id}', [$api, 'saveBank']);
+            Route::patch('/banks/{id}/status', [$api, 'updateBankStatus']);
+            Route::post('/questions/import/preview', [$api, 'previewImport']);
+            Route::post('/questions/import', [$api, 'import']);
+            Route::post('/questions/upload-image', [$api, 'uploadQuestionImage']);
+            Route::get('/questions/{id?}', [$api, 'questions']);
+            Route::post('/questions', [$api, 'saveQuestion']);
+            Route::put('/questions/{id}', [$api, 'saveQuestion']);
+            Route::patch('/questions/{id}/status', [$api, 'updateQuestionStatus']);
+            Route::post('/questions/{id}/clone', [$api, 'cloneQuestion']);
+            Route::get('/exams/{id}/replacement-candidates', [$api, 'examReplacementCandidates']);
+            Route::post('/exams/{id}/questions/{questionId}/swap', [$api, 'swapExamQuestion']);
+            Route::put('/exams/{id}/questions', [$api, 'updateExamQuestions']);
+            Route::get('/exams/{id?}', [$api, 'exams']);
+            Route::patch('/exams/{id}', [$api, 'updateExam']);
+            Route::patch('/exams/{id}/status', [$api, 'updateExamStatus']);
+        });
+
+        // Exam Matrix & Rules (`cms.rules` / `cms.questions`)
+        Route::middleware('scholyx.permission:cms.questions,cms.rules')->group(static function () use ($api): void {
+            Route::get('/matrices/{id?}', [$api, 'matrices']);
+            Route::post('/matrices', [$api, 'saveMatrix']);
+            Route::put('/matrices/{id}', [$api, 'saveMatrix']);
+            Route::patch('/matrices/{id}/status', [$api, 'updateMatrixStatus']);
+            Route::post('/matrices/{id}/generate', [$api, 'generate']);
+        });
     });
     Route::get('/assets', [CmsAssetApiController::class, 'index'])
         ->middleware('scholyx.permission:cms.lessons,cms.questions');
     Route::get('/audit', [CmsAuditApiController::class, 'index'])
-        ->middleware('scholyx.permission:cms.lessons,cms.questions,cms.rag,cms.grading');
+        ->middleware('scholyx.permission:cms.lessons,cms.questions,cms.rag,cms.grading,cms.reports');
     Route::middleware('scholyx.permission:cms.lessons')->group(static function (): void {
         Route::prefix('curriculum')->group(static function (): void {
             Route::get('/tree', [CmsCurriculumTreeApiController::class, 'tree']);
@@ -252,13 +266,17 @@ Route::prefix('ai')->group(static function (): void {
             Route::post('/rag/index/{docId}', [AIApiController::class, 'indexRagDocument']);
         });
 
-        // QTND AI Draft Question Generation, Approval & Exam Matrix Assembly
+        // QTND AI Draft Question Generation & Approval
         Route::middleware('scholyx.permission:cms.questions')->group(static function (): void {
             Route::post('/quiz/generate', [AIApiController::class, 'generateDraftQuestions']);
             Route::get('/quiz/drafts', [AIApiController::class, 'listDraftQuestions']);
             Route::put('/quiz/drafts/{questionId}', [AIApiController::class, 'updateDraftQuestion']);
             Route::post('/quiz/drafts/{questionId}/approve', [AIApiController::class, 'approveDraftQuestion']);
             Route::delete('/quiz/drafts/{questionId}', [AIApiController::class, 'rejectDraftQuestion']);
+        });
+
+        // QTND Exam Matrix Availability & Quick Generation (`cms.rules` / `cms.questions`)
+        Route::middleware('scholyx.permission:cms.questions,cms.rules')->group(static function (): void {
             Route::get('/exam/availability', [AIApiController::class, 'getQuickMatrixAvailability']);
             Route::post('/exam/generate-matrix', [AIApiController::class, 'generateExamFromMatrix']);
         });
@@ -272,7 +290,7 @@ Route::prefix('ai')->group(static function (): void {
 
         // Observability, Token Accounting, Feedback Loop, Semantic Cache & Auto-Reindex (QTND + QTV)
         Route::prefix('observability')->group(static function (): void {
-            Route::middleware('scholyx.permission:cms.rag,system.stats')->group(static function (): void {
+            Route::middleware('scholyx.permission:cms.rag,cms.reports,system.stats')->group(static function (): void {
                 Route::get('/summary', [AIApiController::class, 'observabilitySummary']);
                 Route::get('/logs', [AIApiController::class, 'observabilityLogs']);
                 Route::get('/rag-health', [AIApiController::class, 'ragHealth']);
@@ -282,12 +300,15 @@ Route::prefix('ai')->group(static function (): void {
                 Route::post('/cache/clear', [AIApiController::class, 'clearSemanticCache']);
                 Route::post('/reindex', [AIApiController::class, 'triggerRagReindex']);
             });
-            Route::middleware('scholyx.permission:cms.rag,feedback.manage,system.stats')->group(static function (): void {
+            // Read-only AI feedback monitoring & JSONL export (QTND editorial + QTV monitoring)
+            Route::middleware('scholyx.permission:cms.rag,feedback.manage,cms.reports,system.stats')->group(static function (): void {
                 Route::get('/feedback', [AIApiController::class, 'observabilityFeedback']);
                 // Route tĩnh `export.jsonl` BẮT BUỘC khai báo trước route tham số `{messageId}`
                 Route::get('/feedback/export.jsonl', [AIApiController::class, 'exportObservabilityFeedbackJsonl']);
-                Route::patch('/feedback/{messageId}', [AIApiController::class, 'resolveObservabilityFeedback']);
             });
+            // Editorial triage mutation strictly isolated to QTND permissions (SoD: QTV read-only)
+            Route::patch('/feedback/{messageId}', [AIApiController::class, 'resolveObservabilityFeedback'])
+                ->middleware('scholyx.permission:cms.rag,feedback.manage');
         });
     });
 });

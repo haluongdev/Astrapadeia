@@ -109,6 +109,71 @@ type QueryValue = string | number | boolean | undefined | null;
 /** Accepts plain records and typed filter objects (no index signature required). */
 type Query = Record<string, QueryValue> | object;
 
+export interface UnauthorizedEvent {
+  path: string;
+  status: 401;
+  code?: string;
+  message: string;
+}
+
+export type UnauthorizedHandler = (event: UnauthorizedEvent) => void;
+
+const AUTH_401_EXCLUDED_PATHS = new Set<string>([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/activate',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+  '/api/auth/resend-otp',
+  '/api/auth/logout',
+  '/api/auth/dev-otp',
+]);
+
+let globalUnauthorizedHandler: UnauthorizedHandler | null = null;
+
+/**
+ * Registers a single app-level handler invoked when any non-auth API request returns HTTP 401.
+ * Returns a disposer function suitable for React `useEffect` cleanup.
+ */
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): () => void {
+  globalUnauthorizedHandler = handler;
+  return () => {
+    if (globalUnauthorizedHandler === handler) {
+      globalUnauthorizedHandler = null;
+    }
+  };
+}
+
+/**
+ * Determines whether a 401 response for `path` should notify the global session-expiration handler.
+ * Public auth endpoints (login/register/activate/reset/otp) and explicit opt-outs are excluded.
+ */
+export function shouldNotifyUnauthorized(path: string, skipUnauthorizedHandler?: boolean): boolean {
+  if (skipUnauthorizedHandler) return false;
+  let pathname = path.trim();
+  try {
+    pathname = new URL(pathname, API_BASE_URL).pathname;
+  } catch {
+    pathname = pathname.split('?')[0] ?? pathname;
+  }
+  return !AUTH_401_EXCLUDED_PATHS.has(pathname);
+}
+
+function notifyUnauthorized(path: string, error: ApiError, skipUnauthorizedHandler?: boolean): void {
+  if (error.status !== 401 || !globalUnauthorizedHandler) return;
+  if (!shouldNotifyUnauthorized(path, skipUnauthorizedHandler)) return;
+  try {
+    globalUnauthorizedHandler({
+      path,
+      status: 401,
+      code: error.code,
+      message: error.message,
+    });
+  } catch {
+    // Handler failures must never mask the original ApiError.
+  }
+}
+
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** JSON-serialised payload or FormData for multipart/form-data upload. */
@@ -120,6 +185,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Optional request timeout in milliseconds. */
   timeoutMs?: number;
+  /** Opt out of notifying the global 401 unauthorized handler (e.g. silent guest session probe). */
+  skipUnauthorizedHandler?: boolean;
 }
 
 function buildUrl(path: string, query?: Query): string {
@@ -153,7 +220,7 @@ async function parseJsonSafe(response: Response): Promise<Record<string, unknown
 
 /** Performs a JSON or multipart FormData request and returns parsed JSON, throwing ApiError on non-2xx. */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, query, headers = {}, cache, signal, timeoutMs } = options;
+  const { method = 'GET', body, query, headers = {}, cache, signal, timeoutMs, skipUnauthorizedHandler } = options;
 
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const requestHeaders =
@@ -213,18 +280,23 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       (typeof payload.error === 'string' && payload.error) ||
       DEFAULT_STATUS_MESSAGES[response.status] ||
       `HTTP ${response.status}`;
-    throw new ApiError(
+    const apiError = new ApiError(
       rawMsg,
       response.status,
       typeof payload.code === 'string' ? payload.code : undefined,
       payload.details,
     );
+    notifyUnauthorized(path, apiError, skipUnauthorizedHandler);
+    throw apiError;
   }
   return payload as T;
 }
 
 /** Downloads a binary/text resource (e.g. CSV export) as a Blob. */
-export async function requestBlob(path: string, options: Pick<RequestOptions, 'query' | 'signal'> = {}): Promise<Blob> {
+export async function requestBlob(
+  path: string,
+  options: Pick<RequestOptions, 'query' | 'signal' | 'skipUnauthorizedHandler'> = {},
+): Promise<Blob> {
   const response = await fetch(buildUrl(path, options.query), { credentials: 'include', signal: options.signal });
   if (!response.ok) {
     const payload = await parseJsonSafe(response);
@@ -233,12 +305,14 @@ export async function requestBlob(path: string, options: Pick<RequestOptions, 'q
       (typeof payload.error === 'string' && payload.error) ||
       DEFAULT_STATUS_MESSAGES[response.status] ||
       `HTTP ${response.status}`;
-    throw new ApiError(
+    const apiError = new ApiError(
       msg,
       response.status,
       typeof payload.code === 'string' ? payload.code : undefined,
       payload.details,
     );
+    notifyUnauthorized(path, apiError, options.skipUnauthorizedHandler);
+    throw apiError;
   }
   return response.blob();
 }
@@ -266,10 +340,10 @@ function dispatchRawSseFrame(rawFrame: string, onEvent: (event: string, data: st
  */
 export async function requestSse(
   path: string,
-  options: Pick<RequestOptions, 'body' | 'query' | 'headers' | 'signal'>,
+  options: Pick<RequestOptions, 'body' | 'query' | 'headers' | 'signal' | 'skipUnauthorizedHandler'>,
   onEvent: (event: string, data: string) => void,
 ): Promise<void> {
-  const { body, query, headers = {}, signal } = options;
+  const { body, query, headers = {}, signal, skipUnauthorizedHandler } = options;
   const response = await fetch(buildUrl(path, query), {
     method: 'POST',
     credentials: 'include',
@@ -289,12 +363,14 @@ export async function requestSse(
       (typeof payload.error === 'string' && payload.error) ||
       DEFAULT_STATUS_MESSAGES[response.status] ||
       `HTTP ${response.status}`;
-    throw new ApiError(
+    const apiError = new ApiError(
       msg,
       response.status,
       typeof payload.code === 'string' ? payload.code : undefined,
       payload.details,
     );
+    notifyUnauthorized(path, apiError, skipUnauthorizedHandler);
+    throw apiError;
   }
 
   if (!response.body) {

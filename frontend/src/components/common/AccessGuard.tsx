@@ -117,22 +117,40 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
         </>
       )}
 
-      {/* Case C: Role Restricted (RBAC 403) */}
-      {accessResult.reason === 'role_restricted' && (
+      {/* Case C: Role or Dynamic Permission Restricted (RBAC 403) */}
+      {(accessResult.reason === 'role_restricted' || accessResult.reason === 'permission_restricted') && (
         <>
+          <div className="w-14 h-14 rounded-2xl bg-rose-500/15 text-rose-400 border border-rose-500/35 flex items-center justify-center mx-auto">
+            <ShieldCheck className="w-7 h-7" />
+          </div>
           <div className="text-xs uppercase font-bold text-rose-400 tracking-wider">
-            Phân Quyền RBAC • Giới Hạn Quyền Truy Cập
+            {accessResult.reason === 'permission_restricted'
+              ? 'Phân Quyền RBAC Động • Quyền Chưa Được Cấp Hoặc Đã Thu Hồi'
+              : 'Phân Quyền RBAC • Giới Hạn Quyền Truy Cập'}
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-white font-space">
             Không Có Quyền Truy Cập Màn Hình Này
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-lg mx-auto">
-            Màn hình <span className="font-bold text-white">[{screenMeta?.title || activeScreenId}]</span> yêu cầu vai trò <span className="font-bold text-cyan-300">[{screenMeta?.allowedRoles.join(', ')}]</span> theo quy định phân quyền.
+            {accessResult.reason === 'permission_restricted' ? (
+              <>
+                Màn hình <span className="font-bold text-white">[{screenMeta?.title || activeScreenId}]</span> yêu cầu quyền{' '}
+                <span className="font-mono font-bold text-amber-300">
+                  [{(accessResult.requiredPermissions ?? screenMeta?.requiredPermissions ?? []).join(' hoặc ')}]
+                </span>
+                .
+              </>
+            ) : (
+              <>
+                Màn hình <span className="font-bold text-white">[{screenMeta?.title || activeScreenId}]</span> yêu cầu vai trò{' '}
+                <span className="font-bold text-cyan-300">[{screenMeta?.allowedRoles.join(', ')}]</span> theo quy định phân quyền.
+              </>
+            )}
           </p>
-          <div className="p-3 bg-white/5 rounded-xl text-xs text-slate-400 max-w-md mx-auto">Vui lòng đăng nhập bằng tài khoản có vai trò được cấp quyền để truy cập màn hình này.</div>
+          <div className="p-3 bg-white/5 rounded-xl text-xs text-slate-400 max-w-md mx-auto">
+            {accessResult.message || 'Vui lòng liên hệ Quản trị viên hệ thống (QTV) nếu bạn cần được cấp lại quyền này.'}
+          </div>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-
-
             <button
               onClick={() => navigateTo('home')}
               className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition interactive-bounce"

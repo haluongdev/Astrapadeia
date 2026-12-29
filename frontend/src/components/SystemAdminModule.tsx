@@ -24,17 +24,41 @@ import {
   Check
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { hasAnyPermission } from '../routes/screenRegistry';
+
+type SystemAdminTab =
+  | 'overview'
+  | 'accounts'
+  | 'roles'
+  | 'config'
+  | 'audit'
+  | 'revenue'
+  | 'ai_observability';
+
+const TAB_REQUIRED_PERMISSIONS: Record<SystemAdminTab, string[]> = {
+  overview: ['system.stats'],
+  accounts: ['admin.accounts'],
+  roles: ['rbac.manage'],
+  config: ['system.config'],
+  audit: ['system.audit', 'system.deletions'],
+  revenue: ['vip.plans', 'vip.transactions', 'vip.revenue'],
+  ai_observability: ['system.stats', 'system.config'],
+};
 
 interface SystemAdminModuleProps {
-  initialTab?: 'overview' | 'accounts' | 'roles' | 'config' | 'audit' | 'revenue' | 'ai_observability';
+  initialTab?: SystemAdminTab;
 }
 
 export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab = 'overview' }) => {
   const {
+    currentUser,
     lockUnlockUser,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'accounts' | 'roles' | 'config' | 'audit' | 'revenue' | 'ai_observability'>(initialTab);
+  const [activeTab, setActiveTab] = useState<SystemAdminTab>(initialTab);
+  const tabRequiredPerms = TAB_REQUIRED_PERMISSIONS[activeTab];
+  const hasTabPermission =
+    !Array.isArray(currentUser.permissions) || hasAnyPermission(currentUser, tabRequiredPerms);
 
   React.useEffect(() => {
     if (initialTab) {
@@ -78,24 +102,40 @@ export const SystemAdminModule: React.FC<SystemAdminModuleProps> = ({ initialTab
         </div>
       )}
 
-      {/* SYS real data: overview */}
-      {activeTab === 'overview' && <SystemRealPanel view="overview" />}
+      {!hasTabPermission ? (
+        <div
+          role="alert"
+          className="p-8 rounded-2xl cosmic-card border border-rose-500/30 text-center space-y-3 max-w-xl mx-auto my-8"
+        >
+          <ShieldCheck className="w-8 h-8 text-rose-400 mx-auto" />
+          <h3 className="text-lg font-bold text-white">Không đủ quyền truy cập phân mục này</h3>
+          <p className="text-xs text-slate-300">
+            Mục này yêu cầu quyền{' '}
+            <code className="font-mono text-amber-300">{tabRequiredPerms.join(' hoặc ')}</code> theo phân quyền RBAC động.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* SYS real data: overview */}
+          {activeTab === 'overview' && <SystemRealPanel view="overview" />}
 
-      {/* Tab 2: Account Management (FR-ADM-01..08) */}
-      {activeTab === 'accounts' && <AdminAccountsReal />}
+          {/* Tab 2: Account Management (FR-ADM-01..08) */}
+          {activeTab === 'accounts' && <AdminAccountsReal />}
 
-      {/* Tab 3: Database-backed RBAC */}
-      {activeTab === 'roles' && <RBACAdminReal />}
+          {/* Tab 3: Database-backed RBAC */}
+          {activeTab === 'roles' && <RBACAdminReal />}
 
-      {/* SYS real data: config */}
-      {activeTab === 'config' && <SYSSettingsReal />}
+          {/* SYS real data: config */}
+          {activeTab === 'config' && <SYSSettingsReal />}
 
-      {/* SYS real data: audit */}
-      {activeTab === 'audit' && <SystemRealPanel view="audit" />}
+          {/* SYS real data: audit */}
+          {activeTab === 'audit' && <SystemRealPanel view="audit" />}
 
-      {activeTab === 'revenue' && <SYSVipReal />}
+          {activeTab === 'revenue' && <SYSVipReal />}
 
-      {activeTab === 'ai_observability' && <AiObservabilityPanel />}
+          {activeTab === 'ai_observability' && <AiObservabilityPanel />}
+        </>
+      )}
 
       {/* Lock/Unlock Dialog */}
       {selectedUserIdForAction && (

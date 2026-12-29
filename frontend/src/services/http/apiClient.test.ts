@@ -11,13 +11,18 @@ import {
   isUnauthorized,
   isValidationError,
   request,
+  requestBlob,
   resolveApiUrl,
+  setUnauthorizedHandler,
+  shouldNotifyUnauthorized,
+  type UnauthorizedEvent,
 } from './apiClient';
 
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  setUnauthorizedHandler(null);
 });
 
 describe('G3.1 apiClient — JSON, FormData, credentials & error normalisation', () => {
@@ -144,5 +149,57 @@ describe('G3.1 apiClient — JSON, FormData, credentials & error normalisation',
     assert.equal(resolveApiUrl(internal), new URL(internal, API_BASE_URL).toString());
     assert.equal(resolveApiUrl('https://cdn.example.com/a.png'), 'https://cdn.example.com/a.png');
     assert.equal(resolveApiUrl('   '), '');
+  });
+
+  it('notifies global unauthorized handler on protected 401 responses while excluding public auth paths and opt-outs', async () => {
+    // Path exclusion guard
+    assert.equal(shouldNotifyUnauthorized('/api/auth/login'), false);
+    assert.equal(shouldNotifyUnauthorized('/api/auth/register'), false);
+    assert.equal(shouldNotifyUnauthorized('/api/auth/activate'), false);
+    assert.equal(shouldNotifyUnauthorized('/api/auth/forgot-password'), false);
+    assert.equal(shouldNotifyUnauthorized('/api/auth/reset-password'), false);
+    assert.equal(shouldNotifyUnauthorized('/api/cms/lessons', true), false);
+    assert.equal(shouldNotifyUnauthorized('/api/cms/lessons'), true);
+    assert.equal(shouldNotifyUnauthorized('/api/admin/sys/overview?page=1'), true);
+
+    const events: UnauthorizedEvent[] = [];
+    const dispose = setUnauthorizedHandler((ev) => events.push(ev));
+
+    try {
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: 'Phiên bị thu hồi', code: 'UNAUTHORIZED' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch;
+
+      // Protected endpoint triggers handler
+      await assert.rejects(() => request('/api/cms/lessons'));
+      assert.equal(events.length, 1);
+      assert.equal(events[0].path, '/api/cms/lessons');
+      assert.equal(events[0].status, 401);
+
+      // Blob endpoint also triggers handler on 401
+      await assert.rejects(() => requestBlob('/api/admin/sys/audit.csv'));
+      assert.equal(events.length, 2);
+
+      // Public auth endpoint 401 (e.g. wrong password) NEVER triggers global logout handler
+      await assert.rejects(() => request('/api/auth/login', { method: 'POST', body: {} }));
+      assert.equal(events.length, 2);
+
+      // Explicit skipUnauthorizedHandler opt-out (e.g. silent /api/auth/me probe) does not trigger handler
+      await assert.rejects(() => request('/api/auth/me', { skipUnauthorizedHandler: true }));
+      assert.equal(events.length, 2);
+
+      // 403 Forbidden and 503 Service Unavailable NEVER trigger 401 handler
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: 'Không có quyền', code: 'FORBIDDEN' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch;
+      await assert.rejects(() => request('/api/cms/lessons'));
+      assert.equal(events.length, 2);
+    } finally {
+      dispose();
+    }
   });
 });

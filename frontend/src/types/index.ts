@@ -51,6 +51,7 @@ export interface ScreenMetadata {
   description: string;
   iconName: string;
   allowedRoles: Array<UserRole | 'all'>;
+  requiredPermissions?: string[];
   badge?: string;
   isVIPOnly?: boolean;
   sourceScreens?: string;
@@ -68,6 +69,8 @@ export interface UserProfile {
   school: string;
   province: string;
   role: UserRole;
+  roles?: string[];
+  permissions?: string[];
   vipTier: VIPTier;
   vipExpiresAt?: string; // ISO date
   targetSubjects: string[];

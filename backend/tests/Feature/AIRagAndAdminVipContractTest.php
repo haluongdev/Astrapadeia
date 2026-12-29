@@ -277,7 +277,8 @@ final class AIRagAndAdminVipContractTest extends TestCaseHelper
         $this->assertSame($this->student['accountId'], $effRes['body']['accountId']);
         $this->assertContains('study.practice', $effRes['body']['permissions']);
 
-        $grantRes = $this->request(
+        // SoD: stacking a conflicting system role via `grant` must be rejected (409)
+        $stackRes = $this->request(
             'POST',
             '/api/admin/rbac/accounts/' . $this->student['accountId'] . '/role',
             [],
@@ -285,19 +286,33 @@ final class AIRagAndAdminVipContractTest extends TestCaseHelper
             [],
             $this->qtv['cookies']
         );
-        $this->assertSame(200, $grantRes['status']);
-        $this->assertTrue($grantRes['body']['ok']);
+        $this->assertSame(409, $stackRes['status']);
+        $this->assertSame('SOD_SYSTEM_ROLE_CONFLICT', $stackRes['body']['code'] ?? null);
 
-        $revokeRes = $this->request(
+        // Atomic system role transition (`replace`): student -> qtnd -> student
+        $replaceToQtnd = $this->request(
             'POST',
             '/api/admin/rbac/accounts/' . $this->student['accountId'] . '/role',
             [],
-            ['role' => 'qtnd', 'mode' => 'revoke'],
+            ['role' => 'qtnd', 'mode' => 'replace'],
             [],
             $this->qtv['cookies']
         );
-        $this->assertSame(200, $revokeRes['status']);
-        $this->assertTrue($revokeRes['body']['ok']);
+        $this->assertSame(200, $replaceToQtnd['status']);
+        $this->assertTrue($replaceToQtnd['body']['ok']);
+        $this->assertSame(['qtnd'], $replaceToQtnd['body']['roles']);
+
+        $replaceBackToStudent = $this->request(
+            'POST',
+            '/api/admin/rbac/accounts/' . $this->student['accountId'] . '/role',
+            [],
+            ['role' => 'student', 'mode' => 'replace'],
+            [],
+            $this->qtv['cookies']
+        );
+        $this->assertSame(200, $replaceBackToStudent['status']);
+        $this->assertTrue($replaceBackToStudent['body']['ok']);
+        $this->assertSame(['student'], $replaceBackToStudent['body']['roles']);
 
         // 4. Test Audit CSV export (verifying AUDIT-010 fix)
         $csvRes = $this->request('GET', '/api/admin/sys/audit.csv', [], null, [], $this->qtv['cookies']);

@@ -285,6 +285,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Quản lý cây chương mục môn học, biên soạn và xuất bản bài học với công thức, video và tài liệu đính kèm.',
     iconName: 'BookOpen',
     allowedRoles: ['qtnd'],
+    requiredPermissions: ['cms.lessons'],
     sourceScreens: 'Navbar (QTND), Hệ thống phân quyền',
     targetScreens: 'Ngân hàng câu hỏi (22), Ma trận đề (23), Xem trước bài học (08)',
     implementationStatus: 'Hoàn thành'
@@ -298,6 +299,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Ngân hàng câu hỏi đa định dạng, công cụ biên soạn câu hỏi chi tiết và nhập liệu hàng loạt qua file mẫu Excel/CSV.',
     iconName: 'HelpCircle',
     allowedRoles: ['qtnd'],
+    requiredPermissions: ['cms.questions'],
     sourceScreens: 'Navbar (QTND), Bài học CMS (21)',
     targetScreens: 'Ma trận đề thi (23), Phản hồi chất lượng (26)',
     implementationStatus: 'Hoàn thành'
@@ -311,6 +313,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Thiết lập ma trận nhận thức 4:3:3 theo Quyết định 764 và công cụ sinh đề trắc nghiệm bằng AI từ ngân hàng câu hỏi.',
     iconName: 'Sparkles',
     allowedRoles: ['qtnd'],
+    requiredPermissions: ['cms.questions', 'cms.rules'],
     sourceScreens: 'Navbar (QTND), Ngân hàng câu hỏi (22)',
     targetScreens: 'Xem trước đề thi (13), Chấm lại câu trắc nghiệm (24)',
     implementationStatus: 'Hoàn thành'
@@ -324,6 +327,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Chấm lại điểm bài thi trắc nghiệm, lưu điểm cũ/mới, lý do và người thực hiện.',
     iconName: 'Edit3',
     allowedRoles: ['qtnd'],
+    requiredPermissions: ['cms.grading'],
     sourceScreens: 'Navbar (QTND)',
     targetScreens: 'Phản hồi chất lượng (26), Ngân hàng câu hỏi (22)',
     implementationStatus: 'Hoàn thành'
@@ -337,6 +341,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Quản lý tài liệu nguồn phục vụ RAG cho Trợ lý AI: tải lên tài liệu, kiểm duyệt bản quyền và thu hồi tài liệu.',
     iconName: 'Upload',
     allowedRoles: ['qtnd'],
+    requiredPermissions: ['cms.rag'],
     sourceScreens: 'Navbar (QTND)',
     targetScreens: 'Trợ lý AI (18 - Kiểm thử RAG), Phản hồi chất lượng (26)',
     implementationStatus: 'Hoàn thành'
@@ -350,6 +355,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Xử lý báo lỗi câu hỏi từ học sinh, tỷ lệ đúng thực tế và phản hồi trực tiếp cho người học.',
     iconName: 'MessageSquare',
     allowedRoles: ['qtnd'],
+    requiredPermissions: ['feedback.manage', 'cms.rag', 'cms.reports'],
     sourceScreens: 'Navbar (QTND - Menu Khám Phá)',
     targetScreens: 'Ngân hàng câu hỏi (22), Bài học CMS (21)',
     implementationStatus: 'Hoàn thành'
@@ -365,6 +371,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Thống kê vận hành hệ thống, danh sách tài khoản người dùng, chức năng khóa/mở khóa bắt buộc nhập lý do và cấp VIP.',
     iconName: 'Users',
     allowedRoles: ['qtv'],
+    requiredPermissions: ['system.stats', 'admin.accounts', 'vip.plans', 'vip.transactions', 'vip.revenue'],
     sourceScreens: 'Navbar (QTV), Đăng nhập (02)',
     targetScreens: 'Vai trò & phân quyền (28), Tham số & Audit Log (29), Gói VIP (19)',
     implementationStatus: 'Hoàn thành'
@@ -378,6 +385,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Ma trận phân quyền vai trò RBAC (Khách, Học sinh, QTND, QTV) tuân thủ tách biệt quyền nội dung và hệ thống.',
     iconName: 'ShieldCheck',
     allowedRoles: ['qtv'],
+    requiredPermissions: ['rbac.manage'],
     sourceScreens: 'Navbar (QTV), Tổng quan quản trị (27)',
     targetScreens: 'Tổng quan tài khoản (27), Tham số & Audit Log (29)',
     implementationStatus: 'Hoàn thành'
@@ -391,6 +399,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Cấu hình tham số hệ thống, nhật ký kiểm toán bất biến (Audit Log) lưu vết mọi thao tác nhạy cảm và đối soát doanh thu.',
     iconName: 'Sliders',
     allowedRoles: ['qtv'],
+    requiredPermissions: ['system.config', 'system.audit', 'system.deletions'],
     sourceScreens: 'Navbar (QTV), Tổng quan quản trị (27)',
     targetScreens: 'Tổng quan tài khoản (27), Phân quyền RBAC (28)',
     implementationStatus: 'Hoàn thành'
@@ -439,13 +448,42 @@ export function getScreenByPath(path: string): ScreenMetadata | undefined {
 
 export interface ScreenAccessResult {
   allowed: boolean;
-  reason?: 'not_found' | 'not_logged_in' | 'role_restricted' | 'vip_required';
+  reason?: 'not_found' | 'not_logged_in' | 'role_restricted' | 'permission_restricted' | 'vip_required';
   message: string;
   requiredRoles?: Array<UserRole | 'all'>;
+  requiredPermissions?: string[];
+}
+
+export interface PermissionSubject {
+  permissions?: string[];
+}
+
+/**
+ * Checks whether the user explicitly holds the given server-backed RBAC permission.
+ * Returns `false` if permissions have not been hydrated or the permission is absent.
+ */
+export function hasPermission(user: PermissionSubject | null | undefined, permission: string): boolean {
+  if (!user || !Array.isArray(user.permissions) || !permission) {
+    return false;
+  }
+  return user.permissions.includes(permission);
+}
+
+/**
+ * Checks whether the user holds at least one permission in `required` (OR semantics matching backend middleware).
+ */
+export function hasAnyPermission(
+  user: PermissionSubject | null | undefined,
+  required: readonly string[]
+): boolean {
+  if (!user || !Array.isArray(user.permissions) || required.length === 0) {
+    return false;
+  }
+  return required.some((perm) => user.permissions!.includes(perm));
 }
 
 export function canAccessScreen(
-  user: { role: UserRole; vipTier: VIPTier; vipExpiresAt?: string | null },
+  user: { role: UserRole; vipTier: VIPTier; vipExpiresAt?: string | null; permissions?: string[] },
   screen: ScreenId | ScreenMetadata
 ): ScreenAccessResult {
   const meta: ScreenMetadata | undefined =
@@ -493,6 +531,22 @@ export function canAccessScreen(
       reason: 'role_restricted',
       message: msg,
       requiredRoles: meta.allowedRoles
+    };
+  }
+
+  // 3.5. Dynamic server-backed RBAC permission check (enforced whenever `user.permissions` is hydrated)
+  if (
+    meta.requiredPermissions &&
+    meta.requiredPermissions.length > 0 &&
+    Array.isArray(user.permissions) &&
+    !hasAnyPermission(user, meta.requiredPermissions)
+  ) {
+    return {
+      allowed: false,
+      reason: 'permission_restricted',
+      message: `Tài khoản của bạn hiện không có quyền (${meta.requiredPermissions.join(' hoặc ')}) để truy cập màn hình này. Quyền có thể đã bị Quản trị viên thu hồi.`,
+      requiredRoles: meta.allowedRoles,
+      requiredPermissions: meta.requiredPermissions
     };
   }
 

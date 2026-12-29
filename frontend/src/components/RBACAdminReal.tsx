@@ -8,7 +8,41 @@ import {
 } from '../services/adminApi';
 import './RBACAdminReal.css';
 
-const QTV_CORE_PERMISSIONS = ['rbac.manage', 'admin.accounts', 'system.config'];
+const SYSTEM_ROLES = new Set(['student', 'qtnd', 'qtv']);
+
+const QTV_CORE_PERMISSIONS = [
+  'rbac.manage',
+  'admin.accounts',
+  'system.config',
+  'system.audit',
+  'system.stats',
+  'system.deletions',
+  'vip.plans',
+  'vip.transactions',
+  'vip.revenue',
+];
+
+const SYSTEM_ROLE_SOD_FORBIDDEN: Record<string, { prefixes: string[]; exact: string[] }> = {
+  qtv: {
+    prefixes: ['cms.', 'study.'],
+    exact: ['feedback.manage', 'feedback.send', 'ai.self', 'vip.self', 'public.try'],
+  },
+  qtnd: {
+    prefixes: ['admin.', 'rbac.', 'system.', 'vip.', 'study.'],
+    exact: ['ai.self', 'public.try'],
+  },
+  student: {
+    prefixes: ['admin.', 'rbac.', 'system.', 'cms.'],
+    exact: ['feedback.manage', 'vip.plans', 'vip.transactions', 'vip.revenue'],
+  },
+};
+
+function isPermissionForbiddenBySod(roleId: string, permissionId: string): boolean {
+  const rules = SYSTEM_ROLE_SOD_FORBIDDEN[roleId];
+  if (!rules) return false;
+  if (rules.exact.includes(permissionId)) return true;
+  return rules.prefixes.some((prefix) => permissionId.startsWith(prefix));
+}
 
 function RBACAdminContent() {
   const [roles, setRoles] = useState<Role[]>([]);
@@ -291,7 +325,12 @@ function RBACAdminContent() {
 
         {selected === 'qtv' && (
           <div className="qtv-rbac-alert-info rounded-xl p-3 text-xs font-medium">
-            Vai trò hệ thống <strong>qtv</strong> bắt buộc giữ các quyền cốt lõi: {QTV_CORE_PERMISSIONS.join(', ')}.
+            Vai trò hệ thống <strong>qtv</strong> bắt buộc giữ đủ 9 quyền lõi ({QTV_CORE_PERMISSIONS.join(', ')}) và không được gán quyền biên tập/học tập theo nguyên tắc tách bạch vai trò (SoD).
+          </div>
+        )}
+        {(selected === 'qtnd' || selected === 'student') && (
+          <div className="qtv-rbac-alert-info rounded-xl p-3 text-xs font-medium">
+            Vai trò hệ thống <strong>{selected}</strong> áp dụng rào chắn tách bạch vai trò (SoD): các quyền quản trị hệ thống/tài chính hoặc chéo miền đã được khóa để chống leo thang đặc quyền.
           </div>
         )}
 
@@ -306,14 +345,23 @@ function RBACAdminContent() {
                   .filter((p) => p.module === m)
                   .map((p) => {
                     const isCoreLocked = selected === 'qtv' && QTV_CORE_PERMISSIONS.includes(p.id);
+                    const isSodForbidden = isPermissionForbiddenBySod(selected, p.id);
                     const checked = chosen.includes(p.id);
                     return (
-                      <label key={p.id} className="flex items-start gap-2.5 text-xs py-1 cursor-pointer">
+                      <label
+                        key={p.id}
+                        title={
+                          isSodForbidden
+                            ? `Quyền ${p.id} bị cấm trên vai trò hệ thống ${selected} theo nguyên tắc SoD`
+                            : undefined
+                        }
+                        className={`flex items-start gap-2.5 text-xs py-1 ${isSodForbidden ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+                      >
                         <input
                           type="checkbox"
                           className="qtv-rbac-checkbox mt-0.5 shrink-0"
                           checked={checked}
-                          disabled={busy || isCoreLocked}
+                          disabled={busy || isCoreLocked || isSodForbidden}
                           onChange={(e) =>
                             setChosen((prev) =>
                               e.target.checked ? Array.from(new Set([...prev, p.id])) : prev.filter((x) => x !== p.id)
@@ -324,6 +372,7 @@ function RBACAdminContent() {
                           <span className="font-semibold">{p.description}</span>{' '}
                           <code className="qtv-rbac-text-muted text-[11px]">({p.id})</code>
                           {isCoreLocked && <span className="ml-1 text-[11px] font-semibold">[Bắt buộc]</span>}
+                          {isSodForbidden && <span className="ml-1 text-[11px] font-semibold text-amber-400">[Cấm SoD]</span>}
                         </span>
                       </label>
                     );
@@ -346,9 +395,9 @@ function RBACAdminContent() {
       {/* D4. Role Assignments */}
       <section aria-label="Gán và thu hồi vai trò tài khoản" className="qtv-rbac-card rounded-2xl p-5 space-y-4">
         <div>
-          <h3 className="qtv-rbac-text-primary font-bold text-base">3. Gán / thu hồi vai trò tài khoản</h3>
+          <h3 className="qtv-rbac-text-primary font-bold text-base">3. Chuyển đổi / gán / thu hồi vai trò tài khoản</h3>
           <p className="qtv-rbac-text-muted text-xs mt-0.5">
-            Không thể tự gán thêm vai trò, tự gỡ QTV của chính mình hoặc làm mất QTV hoạt động cuối cùng.
+            Dùng <strong>Chuyển vai trò (Replace)</strong> để chuyển đổi sạch giữa các vai trò hệ thống (student ↔ qtnd ↔ qtv) mà không gây xung đột SoD. Dùng <strong>Gán / Gỡ vai trò</strong> cho vai trò tùy chỉnh.
           </p>
         </div>
 
@@ -368,18 +417,41 @@ function RBACAdminContent() {
           >
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.id}
+                {r.id}{r.is_system ? ' (Hệ thống)' : ' (Tùy chỉnh)'}
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            disabled={busy || !account.trim()}
-            className="qtv-rbac-btn rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
-            onClick={() => void run(() => rbacApi.changeAssignment(account.trim(), targetRole, 'grant'), `Đã gán vai trò ${targetRole}.`)}
-          >
-            Gán vai trò
-          </button>
+          {SYSTEM_ROLES.has(targetRole) && (
+            <button
+              type="button"
+              disabled={busy || !account.trim()}
+              className="qtv-rbac-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Chuyển đổi nguyên tử vai trò hệ thống của tài khoản này sang "${targetRole}"? Vai trò hệ thống cũ sẽ bị thay thế và toàn bộ phiên đăng nhập hiện tại sẽ bị thu hồi ngay lập tức.`
+                  )
+                ) {
+                  void run(
+                    () => rbacApi.changeAssignment(account.trim(), targetRole, 'replace'),
+                    `Đã chuyển vai trò hệ thống sang ${targetRole} và thu hồi phiên cũ.`
+                  );
+                }
+              }}
+            >
+              Chuyển vai trò (Replace)
+            </button>
+          )}
+          {!SYSTEM_ROLES.has(targetRole) && (
+            <button
+              type="button"
+              disabled={busy || !account.trim()}
+              className="qtv-rbac-btn rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 text-sm font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
+              onClick={() => void run(() => rbacApi.changeAssignment(account.trim(), targetRole, 'grant'), `Đã gán vai trò ${targetRole}.`)}
+            >
+              Gán vai trò
+            </button>
+          )}
           <button
             type="button"
             disabled={busy || !account.trim()}

@@ -126,8 +126,8 @@ export const rbacApi = {
   updateRole: (id: string, description: string) => rbac.patch<{ ok: boolean }>(`/roles/${id}`, { description }),
   deleteRole: (id: string) => rbac.delete<{ ok: boolean }>(`/roles/${id}`),
   setPermissions: (id: string, permissions: string[]) => rbac.put<{ ok: boolean }>(`/roles/${id}/permissions`, { permissions }),
-  changeAssignment: (accountId: string, role: string, mode: 'grant' | 'revoke') =>
-    rbac.post<{ ok: boolean }>(`/accounts/${accountId}/role`, { role, mode }),
+  changeAssignment: (accountId: string, role: string, mode: 'grant' | 'revoke' | 'replace') =>
+    rbac.post<{ ok: boolean; roles?: string[] }>(`/accounts/${accountId}/role`, { role, mode }),
   effectivePermissions: (accountId: string) =>
     rbac.get<{ accountId: string; roles?: string[]; permissions: string[]; effectivePermissions?: string[] }>(`/accounts/${accountId}/effective`),
 };

@@ -213,7 +213,7 @@ final class AIApiController
             $service->streamChatTurn($prep, $emit);
         }, 200, [
             'Content-Type' => 'text/event-stream; charset=utf-8',
-            'Cache-Control' => 'no-cache, no-store',
+            'Cache-Control' => 'no-cache, no-store, must-revalidate',
             'Connection' => 'keep-alive',
             'X-Accel-Buffering' => 'no',
         ]);

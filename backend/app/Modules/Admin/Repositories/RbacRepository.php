@@ -246,6 +246,29 @@ final class RbacRepository
             ->execute([':acc' => $accountId, ':role' => $roleId]);
     }
 
+    /**
+     * Atomically replace existing system roles with the target system role while preserving custom roles.
+     *
+     * @param string[] $systemRoles
+     */
+    public function replaceSystemRole(string $accountId, string $targetRole, array $systemRoles): void
+    {
+        $toRemove = array_values(array_filter(
+            $systemRoles,
+            static fn(string $r): bool => $r !== $targetRole
+        ));
+        if ($toRemove !== []) {
+            $placeholders = implode(',', array_fill(0, count($toRemove), '?'));
+            $stmt = $this->pdo->prepare(
+                "DELETE FROM account_roles WHERE account_id = ? AND role_id IN ({$placeholders})"
+            );
+            $stmt->execute(array_merge([$accountId], $toRemove));
+        }
+        $this->pdo->prepare(
+            'INSERT INTO account_roles(account_id, role_id) VALUES (:acc, :role) ON CONFLICT DO NOTHING'
+        )->execute([':acc' => $accountId, ':role' => $targetRole]);
+    }
+
     public function countActiveQtv(): int
     {
         return (int)$this->pdo->query(

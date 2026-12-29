@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SCREEN_REGISTRY, getScreenMetadata, getScreenByPath, canAccessScreen } from './screenRegistry';
+import {
+  SCREEN_REGISTRY,
+  getScreenMetadata,
+  getScreenByPath,
+  canAccessScreen,
+  hasPermission,
+  hasAnyPermission,
+} from './screenRegistry';
 import { UserRole, VIPTier, ExamSubmission, Question } from '../types';
 
 interface TestUser {
@@ -560,4 +567,74 @@ test('Flow 6: Account Switch -> Cannot see private data of previous account', ()
   assert.equal(userBSubs.length, 1);
   assert.equal(userBSubs[0].id, 'sub-b-1');
   assert.equal(userBSubs.find(s => s.id === 'sub-a-1'), undefined);
+});
+
+// --- PHASE 1: DYNAMIC RBAC PERMISSION HELPERS & SCREEN ACCESS ---
+
+test('hasPermission and hasAnyPermission evaluate hydrated server permissions strictly', () => {
+  const unhydrated = { permissions: undefined };
+  assert.equal(hasPermission(unhydrated, 'cms.lessons'), false);
+  assert.equal(hasAnyPermission(unhydrated, ['cms.lessons', 'cms.rag']), false);
+  assert.equal(hasPermission(null, 'cms.lessons'), false);
+
+  const qtndPartial = { permissions: ['cms.questions', 'cms.rules'] };
+  assert.equal(hasPermission(qtndPartial, 'cms.questions'), true);
+  assert.equal(hasPermission(qtndPartial, 'cms.lessons'), false);
+  assert.equal(hasAnyPermission(qtndPartial, ['cms.lessons', 'cms.rules']), true);
+  assert.equal(hasAnyPermission(qtndPartial, ['cms.lessons', 'cms.rag']), false);
+  assert.equal(hasAnyPermission(qtndPartial, []), false);
+});
+
+test('canAccessScreen enforces dynamic permission_restricted when QTV revokes QTND or QTV permissions', () => {
+  // QTND whose `cms.lessons` was revoked by QTV
+  const qtndWithoutLessons = {
+    role: 'qtnd' as UserRole,
+    vipTier: 'free' as VIPTier,
+    permissions: ['cms.questions', 'cms.grading', 'cms.rag', 'feedback.manage'],
+  };
+
+  const lessonsCheck = canAccessScreen(qtndWithoutLessons, 'cms-lessons');
+  assert.equal(lessonsCheck.allowed, false);
+  assert.equal(lessonsCheck.reason, 'permission_restricted');
+  assert.deepEqual(lessonsCheck.requiredPermissions, ['cms.lessons']);
+
+  // Still allowed on modules whose permissions remain granted
+  assert.equal(canAccessScreen(qtndWithoutLessons, 'cms-questions').allowed, true);
+  assert.equal(canAccessScreen(qtndWithoutLessons, 'cms-grading').allowed, true);
+  assert.equal(canAccessScreen(qtndWithoutLessons, 'cms-rag').allowed, true);
+  assert.equal(canAccessScreen(qtndWithoutLessons, 'cms-feedback').allowed, true);
+
+  // `cms.rules` alone grants access to `cms-matrix` (#23); `cms.reports` alone grants `cms-feedback` (#26)
+  const qtndRulesAndReports = {
+    role: 'qtnd' as UserRole,
+    vipTier: 'free' as VIPTier,
+    permissions: ['cms.rules', 'cms.reports'],
+  };
+  assert.equal(canAccessScreen(qtndRulesAndReports, 'cms-matrix').allowed, true);
+  assert.equal(canAccessScreen(qtndRulesAndReports, 'cms-feedback').allowed, true);
+  assert.equal(canAccessScreen(qtndRulesAndReports, 'cms-questions').reason, 'permission_restricted');
+
+  // QTND with empty hydrated permissions `[]` is blocked from all CMS screens
+  const qtndEmpty = {
+    role: 'qtnd' as UserRole,
+    vipTier: 'free' as VIPTier,
+    permissions: [] as string[],
+  };
+  for (const id of ['cms-lessons', 'cms-questions', 'cms-matrix', 'cms-grading', 'cms-rag', 'cms-feedback'] as const) {
+    const res = canAccessScreen(qtndEmpty, id);
+    assert.equal(res.allowed, false);
+    assert.equal(res.reason, 'permission_restricted');
+  }
+
+  // QTV missing `rbac.manage` is blocked from `admin-roles` with `permission_restricted`
+  const qtvNoRbac = {
+    role: 'qtv' as UserRole,
+    vipTier: 'free' as VIPTier,
+    permissions: ['system.stats', 'admin.accounts'],
+  };
+  assert.equal(canAccessScreen(qtvNoRbac, 'admin-overview').allowed, true);
+  const rolesCheck = canAccessScreen(qtvNoRbac, 'admin-roles');
+  assert.equal(rolesCheck.allowed, false);
+  assert.equal(rolesCheck.reason, 'permission_restricted');
+  assert.deepEqual(rolesCheck.requiredPermissions, ['rbac.manage']);
 });

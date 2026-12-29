@@ -17,13 +17,17 @@ interface AuthLoginScreenProps {
 }
 
 export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate, onAuthSuccess }) => {
-  const { loginWithCredentials } = useApp();
+  const { loginWithCredentials, screenParams } = useApp();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const sessionExpiredMessage =
+    typeof screenParams?.sessionExpiredMessage === 'string' && screenParams.sessionExpiredMessage.trim()
+      ? screenParams.sessionExpiredMessage.trim()
+      : '';
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,6 +79,16 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({ onNavigate, on
             Học tập, luyện thi THPT và kết nối Trợ lý AI thông minh
           </p>
         </div>
+
+        {!errorMessage && sessionExpiredMessage && (
+          <div
+            role="status"
+            className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-200 text-xs flex items-center gap-2 animate-fadeIn"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
+            <span>{sessionExpiredMessage}</span>
+          </div>
+        )}
 
         {errorMessage && (
           <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2 animate-fadeIn">

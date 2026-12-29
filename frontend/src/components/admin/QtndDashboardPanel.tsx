@@ -15,6 +15,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { hasAnyPermission, hasPermission } from '../../routes/screenRegistry';
 import { lessonCms, type CmsCatalog, type CmsLessonRow } from '../../services/lessonCmsApi';
 import { qtndApi, type GradingQueueItem } from '../../services/qtndApi';
 import { aiApi, type AIDraftQuestion, type ServerRagDocument } from '../../services/aiApi';
@@ -36,14 +37,26 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
 };
 
 export const QtndDashboardPanel: React.FC = () => {
-  const { currentUser, navigateTo, lessons, questions, ragDocs, feedbacks } = useApp();
+  const { currentUser, navigateTo } = useApp();
+
+  const permissionsHydrated = Array.isArray(currentUser.permissions);
+  const permissionsKey = permissionsHydrated ? currentUser.permissions!.join(',') : '__pending__';
+
+  const canLessons = permissionsHydrated && hasPermission(currentUser, 'cms.lessons');
+  const canQuestions = permissionsHydrated && hasPermission(currentUser, 'cms.questions');
+  const canMatrix = permissionsHydrated && hasAnyPermission(currentUser, ['cms.questions', 'cms.rules']);
+  const canGrading = permissionsHydrated && hasPermission(currentUser, 'cms.grading');
+  const canRag = permissionsHydrated && hasPermission(currentUser, 'cms.rag');
+  const canFeedback = permissionsHydrated && hasPermission(currentUser, 'feedback.manage');
+  const canFeedbackScreen =
+    permissionsHydrated && hasAnyPermission(currentUser, ['feedback.manage', 'cms.rag', 'cms.reports']);
 
   const [loading, setLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
   const [catalog, setCatalog] = useState<CmsCatalog | null>(null);
   const [recentLessons, setRecentLessons] = useState<CmsLessonRow[]>([]);
   const [bankCount, setBankCount] = useState<number>(0);
-  const [questionCount, setQuestionCount] = useState<number>(questions.length);
+  const [questionCount, setQuestionCount] = useState<number>(0);
   const [questionHasMore, setQuestionHasMore] = useState(false);
   const [draftQuestions, setDraftQuestions] = useState<AIDraftQuestion[]>([]);
   const [serverRag, setServerRag] = useState<ServerRagDocument[]>([]);
@@ -51,39 +64,61 @@ export const QtndDashboardPanel: React.FC = () => {
   const [serverFeedbacks, setServerFeedbacks] = useState<FeedbackRow[]>([]);
 
   useEffect(() => {
+    if (!permissionsHydrated) {
+      setLoading(true);
+      return;
+    }
+
     let active = true;
     const ctl = new AbortController();
     setLoading(true);
 
+    // Clear stale slices whenever a permission is revoked dynamically
+    if (!canLessons) {
+      setCatalog(null);
+      setRecentLessons([]);
+    }
+    if (!canQuestions) {
+      setBankCount(0);
+      setQuestionCount(0);
+      setQuestionHasMore(false);
+      setDraftQuestions([]);
+    }
+    if (!canRag) setServerRag([]);
+    if (!canGrading) setGradingQueue([]);
+    if (!canFeedback) setServerFeedbacks([]);
+
     Promise.allSettled([
-      lessonCms.catalog(),
-      lessonCms.lessons({ page: 1, search: '', subjectId: '', topicId: '', status: '' }, { signal: ctl.signal }),
-      qtndApi.listBanks(ctl.signal),
-      qtndApi.listQuestions({ page: 1 }, ctl.signal),
-      aiApi.listDraftQuestions(),
-      aiApi.listRagDocuments(),
-      qtndApi.listGradingQueue(),
-      feedbackApi.list(),
+      canLessons ? lessonCms.catalog() : Promise.resolve(null),
+      canLessons
+        ? lessonCms.lessons({ page: 1, search: '', subjectId: '', topicId: '', status: '' }, { signal: ctl.signal })
+        : Promise.resolve(null),
+      canQuestions ? qtndApi.listBanks(ctl.signal) : Promise.resolve(null),
+      canQuestions ? qtndApi.listQuestions({ page: 1 }, ctl.signal) : Promise.resolve(null),
+      canQuestions ? aiApi.listDraftQuestions() : Promise.resolve(null),
+      canRag ? aiApi.listRagDocuments() : Promise.resolve(null),
+      canGrading ? qtndApi.listGradingQueue() : Promise.resolve(null),
+      canFeedback ? feedbackApi.list() : Promise.resolve(null),
     ])
       .then(([catRes, lesRes, bankRes, qRes, draftRes, ragRes, gradRes, fbRes]) => {
         if (!active) return;
-        if (catRes.status === 'fulfilled') setCatalog(catRes.value);
-        if (lesRes.status === 'fulfilled') setRecentLessons(lesRes.value.items);
-        if (bankRes.status === 'fulfilled') setBankCount(bankRes.value.items.length);
-        if (qRes.status === 'fulfilled') {
+        if (catRes.status === 'fulfilled' && catRes.value) setCatalog(catRes.value);
+        if (lesRes.status === 'fulfilled' && lesRes.value) setRecentLessons(lesRes.value.items);
+        if (bankRes.status === 'fulfilled' && bankRes.value) setBankCount(bankRes.value.items.length);
+        if (qRes.status === 'fulfilled' && qRes.value) {
           setQuestionCount(qRes.value.total ?? qRes.value.items.length);
           setQuestionHasMore(qRes.value.total === undefined && Boolean(qRes.value.hasMore));
         }
-        if (draftRes.status === 'fulfilled' && Array.isArray(draftRes.value.items)) {
+        if (draftRes.status === 'fulfilled' && draftRes.value && Array.isArray(draftRes.value.items)) {
           setDraftQuestions(draftRes.value.items);
         }
-        if (ragRes.status === 'fulfilled' && Array.isArray(ragRes.value.items)) {
+        if (ragRes.status === 'fulfilled' && ragRes.value && Array.isArray(ragRes.value.items)) {
           setServerRag(ragRes.value.items);
         }
-        if (gradRes.status === 'fulfilled' && Array.isArray(gradRes.value.items)) {
+        if (gradRes.status === 'fulfilled' && gradRes.value && Array.isArray(gradRes.value.items)) {
           setGradingQueue(gradRes.value.items);
         }
-        if (fbRes.status === 'fulfilled' && Array.isArray(fbRes.value.items)) {
+        if (fbRes.status === 'fulfilled' && fbRes.value && Array.isArray(fbRes.value.items)) {
           setServerFeedbacks(fbRes.value.items);
         }
       })
@@ -95,7 +130,7 @@ export const QtndDashboardPanel: React.FC = () => {
       active = false;
       ctl.abort();
     };
-  }, [reloadTick]);
+  }, [reloadTick, permissionsHydrated, permissionsKey, canLessons, canQuestions, canRag, canGrading, canFeedback]);
 
   const subjectMap = new Map(
     (catalog?.subjects ?? []).map((s) => [s.ma_mon.toLowerCase(), s.ten_mon]),
@@ -104,21 +139,17 @@ export const QtndDashboardPanel: React.FC = () => {
     (catalog?.topics ?? []).map((t) => [t.ma_chu_de, t.ten_chu_de]),
   );
 
-  const totalLessonsDisplay =
-    catalog?.lessons?.length ?? (recentLessons.length > 0 ? recentLessons.length : lessons.length);
+  // Strictly server-backed metrics only — never fallback to local mock arrays (INITIAL_*)
+  const totalLessonsDisplay = catalog?.lessons?.length ?? recentLessons.length;
   const totalTopicsDisplay = catalog?.topics?.length ?? 0;
   const totalSubjectsDisplay = catalog?.subjects?.length ?? 0;
 
-  const effectiveRagCount = serverRag.length > 0 ? serverRag.length : ragDocs.length;
-  const approvedRagCount =
-    serverRag.length > 0
-      ? serverRag.filter((d) => d.trang_thai === 'approved').length
-      : ragDocs.filter((d) => d.status === 'approved').length;
+  const effectiveRagCount = serverRag.length;
+  const approvedRagCount = serverRag.filter((d) => d.trang_thai === 'approved').length;
 
-  const activeFeedbackList =
-    serverFeedbacks.length > 0
-      ? serverFeedbacks.filter((f) => f.status !== 'resolved' && f.status !== 'rejected')
-      : feedbacks.filter((f) => f.status !== 'resolved');
+  const activeFeedbackList = serverFeedbacks.filter(
+    (f) => f.status !== 'resolved' && f.status !== 'rejected',
+  );
 
   const pendingGradingList = gradingQueue.filter((g) => g.trang_thai === 'cho_cham');
 
@@ -150,111 +181,126 @@ export const QtndDashboardPanel: React.FC = () => {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Làm mới số liệu</span>
           </button>
-          <button
-            type="button"
-            onClick={() => navigateTo('cms-questions')}
-            className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:border-emerald-500/50 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Soạn câu hỏi</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigateTo('cms-lessons', { view: 'lessons' })}
-            className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white inline-flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Biên soạn bài giảng</span>
-          </button>
+          {canQuestions && (
+            <button
+              type="button"
+              onClick={() => navigateTo('cms-questions')}
+              className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:border-emerald-500/50 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Soạn câu hỏi</span>
+            </button>
+          )}
+          {canLessons && (
+            <button
+              type="button"
+              onClick={() => navigateTo('cms-lessons', { view: 'lessons' })}
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Biên soạn bài giảng</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* KPI Metrics Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 shrink-0">
-        <button
-          type="button"
-          onClick={() => navigateTo('cms-lessons', { view: 'lessons' })}
-          className="qtnd-card px-4 py-3 text-left space-y-1.5 hover:border-emerald-500/40 transition cursor-pointer group"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-400 truncate">Bài giảng & Chương mục</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-              <BookOpen className="w-4 h-4" />
+        {canLessons && (
+          <button
+            type="button"
+            onClick={() => navigateTo('cms-lessons', { view: 'lessons' })}
+            className="qtnd-card px-4 py-3 text-left space-y-1.5 hover:border-emerald-500/40 transition cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-400 truncate">Bài giảng & Chương mục</span>
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                <BookOpen className="w-4 h-4" />
+              </div>
             </div>
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-white leading-tight">{totalLessonsDisplay}</div>
-          <div className="text-xs text-slate-400 flex items-center justify-between gap-2">
-            <span className="truncate">
-              {totalSubjectsDisplay > 0
-                ? `${totalSubjectsDisplay} môn · ${totalTopicsDisplay} chủ đề`
-                : 'Hệ thống bài giảng CMS'}
-            </span>
-            <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-emerald-400 transition shrink-0" />
-          </div>
-        </button>
+            <div className="text-xl sm:text-2xl font-bold text-white leading-tight">{totalLessonsDisplay}</div>
+            <div className="text-xs text-slate-400 flex items-center justify-between gap-2">
+              <span className="truncate">
+                {totalSubjectsDisplay > 0
+                  ? `${totalSubjectsDisplay} môn · ${totalTopicsDisplay} chủ đề`
+                  : 'Hệ thống bài giảng CMS'}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-emerald-400 transition shrink-0" />
+            </div>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => navigateTo('cms-questions')}
-          className="qtnd-card px-4 py-3 text-left space-y-1.5 hover:border-cyan-500/40 transition cursor-pointer group"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-400 truncate">Ngân hàng đề & Câu hỏi</span>
-            <div className="w-8 h-8 rounded-lg bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0">
-              <PenTool className="w-4 h-4" />
+        {canQuestions && (
+          <button
+            type="button"
+            onClick={() => navigateTo('cms-questions')}
+            className="qtnd-card px-4 py-3 text-left space-y-1.5 hover:border-cyan-500/40 transition cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-400 truncate">Ngân hàng đề & Câu hỏi</span>
+              <div className="w-8 h-8 rounded-lg bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0">
+                <PenTool className="w-4 h-4" />
+              </div>
             </div>
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-white leading-tight">
-            {questionCount}
-            {questionHasMore ? '+' : ''}
-          </div>
-          <div className="text-xs text-slate-400 flex items-center justify-between gap-2">
-            <span className="truncate">
-              {bankCount} ngân hàng · {draftQuestions.length} nháp AI chờ duyệt
-            </span>
-            <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-400 transition shrink-0" />
-          </div>
-        </button>
+            <div className="text-xl sm:text-2xl font-bold text-white leading-tight">
+              {questionCount}
+              {questionHasMore ? '+' : ''}
+            </div>
+            <div className="text-xs text-slate-400 flex items-center justify-between gap-2">
+              <span className="truncate">
+                {bankCount} ngân hàng · {draftQuestions.length} nháp AI chờ duyệt
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-400 transition shrink-0" />
+            </div>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => navigateTo('cms-rag')}
-          className="qtnd-card px-4 py-3 text-left space-y-1.5 hover:border-indigo-500/40 transition cursor-pointer group"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-400 truncate">Kho tri thức AI RAG</span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-500/15 text-indigo-400 flex items-center justify-center shrink-0">
-              <Database className="w-4 h-4" />
+        {canRag && (
+          <button
+            type="button"
+            onClick={() => navigateTo('cms-rag')}
+            className="qtnd-card px-4 py-3 text-left space-y-1.5 hover:border-indigo-500/40 transition cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-400 truncate">Kho tri thức AI RAG</span>
+              <div className="w-8 h-8 rounded-lg bg-indigo-500/15 text-indigo-400 flex items-center justify-center shrink-0">
+                <Database className="w-4 h-4" />
+              </div>
             </div>
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-white leading-tight">
-            {approvedRagCount} <span className="text-sm font-normal text-slate-400">/ {effectiveRagCount}</span>
-          </div>
-          <div className="text-xs text-slate-400 flex items-center justify-between gap-2">
-            <span className="truncate">Tài liệu đã duyệt cấp cho AI</span>
-            <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-indigo-400 transition shrink-0" />
-          </div>
-        </button>
+            <div className="text-xl sm:text-2xl font-bold text-white leading-tight">
+              {approvedRagCount} <span className="text-sm font-normal text-slate-400">/ {effectiveRagCount}</span>
+            </div>
+            <div className="text-xs text-slate-400 flex items-center justify-between gap-2">
+              <span className="truncate">Tài liệu đã duyệt cấp cho AI</span>
+              <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-indigo-400 transition shrink-0" />
+            </div>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => navigateTo('cms-feedback')}
-          className="qtnd-card px-4 py-3 text-left space-y-1.5 hover:border-amber-500/40 transition cursor-pointer group"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-400 truncate">Phản hồi & Chấm lại</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
-              <MessageSquareWarning className="w-4 h-4" />
+        {(canFeedback || canGrading) && (
+          <button
+            type="button"
+            onClick={() => navigateTo(canFeedbackScreen ? 'cms-feedback' : 'cms-grading')}
+            className="qtnd-card px-4 py-3 text-left space-y-1.5 hover:border-amber-500/40 transition cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-400 truncate">Phản hồi & Chấm lại</span>
+              <div className="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                <MessageSquareWarning className="w-4 h-4" />
+              </div>
             </div>
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-white leading-tight">{activeFeedbackList.length}</div>
-          <div className="text-xs text-slate-400 flex items-center justify-between gap-2">
-            <span className="truncate">
-              Báo lỗi chờ xử lý · {gradingQueue.length} bài thi tra cứu
-            </span>
-            <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-amber-400 transition shrink-0" />
-          </div>
-        </button>
+            <div className="text-xl sm:text-2xl font-bold text-white leading-tight">
+              {canFeedback ? activeFeedbackList.length : pendingGradingList.length}
+            </div>
+            <div className="text-xs text-slate-400 flex items-center justify-between gap-2">
+              <span className="truncate">
+                {canFeedback ? 'Báo lỗi chờ xử lý' : 'Bài thi chờ chấm'}
+                {canGrading ? ` · ${gradingQueue.length} bài thi tra cứu` : ''}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-amber-400 transition shrink-0" />
+            </div>
+          </button>
+        )}
       </div>
 
       {/* 2-Column Main Operational Area */}
@@ -271,104 +317,124 @@ export const QtndDashboardPanel: React.FC = () => {
 
           <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-y-auto">
             {/* Queue Item 1: AI Draft Questions */}
-            <div className="qtnd-subsurface px-3.5 py-2.5 flex-1 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs sm:text-sm font-semibold text-white">Câu hỏi nháp AI sinh từ RAG</span>
-                  <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                    {draftQuestions.length}
-                  </span>
+            {canQuestions && (
+              <div className="qtnd-subsurface px-3.5 py-2.5 flex-1 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs sm:text-sm font-semibold text-white">Câu hỏi nháp AI sinh từ RAG</span>
+                    <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                      {draftQuestions.length}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">
+                    Kiểm tra phương án, đáp án đúng và lời giải trước khi đưa vào ngân hàng chính thức.
+                  </p>
                 </div>
-                <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">
-                  Kiểm tra phương án, đáp án đúng và lời giải trước khi đưa vào ngân hàng chính thức.
-                </p>
+                <button
+                  type="button"
+                  onClick={() => navigateTo(canMatrix ? 'cms-matrix' : 'cms-questions')}
+                  className="px-3 py-1.5 rounded-lg border border-slate-700 hover:border-cyan-500/50 text-xs font-semibold text-slate-200 shrink-0 cursor-pointer"
+                >
+                  Kiểm duyệt
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => navigateTo('cms-matrix')}
-                className="px-3 py-1.5 rounded-lg border border-slate-700 hover:border-cyan-500/50 text-xs font-semibold text-slate-200 shrink-0 cursor-pointer"
-              >
-                Kiểm duyệt
-              </button>
-            </div>
+            )}
 
             {/* Queue Item 2: Student Error Reports */}
-            <div className="qtnd-subsurface px-3.5 py-2.5 flex-1 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs sm:text-sm font-semibold text-white">Báo lỗi học liệu từ học sinh</span>
-                  <span
-                    className={`px-2 py-0.5 text-[11px] font-bold rounded-full border ${
-                      activeFeedbackList.length > 0
-                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                        : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                    }`}
-                  >
-                    {activeFeedbackList.length}
-                  </span>
+            {canFeedbackScreen && (
+              <div className="qtnd-subsurface px-3.5 py-2.5 flex-1 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs sm:text-sm font-semibold text-white">Báo lỗi học liệu từ học sinh</span>
+                    {canFeedback && (
+                      <span
+                        className={`px-2 py-0.5 text-[11px] font-bold rounded-full border ${
+                          activeFeedbackList.length > 0
+                            ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                            : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        }`}
+                      >
+                        {activeFeedbackList.length}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">
+                    Phản hồi góp ý về đề bài, đáp án câu hỏi hoặc nội dung bài giảng.
+                  </p>
                 </div>
-                <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">
-                  Phản hồi góp ý về đề bài, đáp án câu hỏi hoặc nội dung bài giảng.
-                </p>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('cms-feedback')}
+                  className="px-3 py-1.5 rounded-lg border border-slate-700 hover:border-amber-500/50 text-xs font-semibold text-slate-200 shrink-0 cursor-pointer"
+                >
+                  Mở hộp thư
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => navigateTo('cms-feedback')}
-                className="px-3 py-1.5 rounded-lg border border-slate-700 hover:border-amber-500/50 text-xs font-semibold text-slate-200 shrink-0 cursor-pointer"
-              >
-                Mở hộp thư
-              </button>
-            </div>
+            )}
 
             {/* Queue Item 3: Regrading */}
-            <div className="qtnd-subsurface px-3.5 py-2.5 flex-1 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs sm:text-sm font-semibold text-white">Phúc khảo & Chấm lại bài thi</span>
-                  <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
-                    {pendingGradingList.length > 0 ? `${pendingGradingList.length} chờ` : `${gradingQueue.length} bài`}
-                  </span>
+            {canGrading && (
+              <div className="qtnd-subsurface px-3.5 py-2.5 flex-1 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs sm:text-sm font-semibold text-white">Phúc khảo & Chấm lại bài thi</span>
+                    <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                      {pendingGradingList.length > 0 ? `${pendingGradingList.length} chờ` : `${gradingQueue.length} bài`}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">
+                    Rà soát điểm bài thi, cập nhật điểm phúc khảo có lưu vết lịch sử kiểm toán.
+                  </p>
                 </div>
-                <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">
-                  Rà soát điểm bài thi, cập nhật điểm phúc khảo có lưu vết lịch sử kiểm toán.
-                </p>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('cms-grading')}
+                  className="px-3 py-1.5 rounded-lg border border-slate-700 hover:border-indigo-500/50 text-xs font-semibold text-slate-200 shrink-0 cursor-pointer"
+                >
+                  Tra cứu
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => navigateTo('cms-grading')}
-                className="px-3 py-1.5 rounded-lg border border-slate-700 hover:border-indigo-500/50 text-xs font-semibold text-slate-200 shrink-0 cursor-pointer"
-              >
-                Tra cứu
-              </button>
-            </div>
+            )}
+
+            {permissionsHydrated && !canQuestions && !canFeedbackScreen && !canGrading && (
+              <div className="qtnd-subsurface px-4 py-6 text-center text-xs text-slate-400">
+                Tài khoản hiện không được cấp quyền kiểm duyệt câu hỏi, phản hồi hoặc phúc khảo.
+              </div>
+            )}
           </div>
 
           {/* Shortcut Cards for CMS Assets & Matrix */}
-          <div className="pt-2.5 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigateTo('cms-lessons', { view: 'assets' })}
-              className="qtnd-subsurface p-2.5 text-left hover:border-emerald-500/40 transition flex items-center gap-2.5 cursor-pointer"
-            >
-              <FolderOpen className="w-4 h-4 text-emerald-400 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-white truncate">Kho Tài Nguyên CMS</div>
-                <div className="text-[11px] text-slate-400 truncate">PDF, Ảnh, Video & YouTube</div>
-              </div>
-            </button>
+          {(canLessons || canMatrix) && (
+            <div className="pt-2.5 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
+              {canLessons && (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('cms-lessons', { view: 'assets' })}
+                  className="qtnd-subsurface p-2.5 text-left hover:border-emerald-500/40 transition flex items-center gap-2.5 cursor-pointer"
+                >
+                  <FolderOpen className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">Kho Tài Nguyên CMS</div>
+                    <div className="text-[11px] text-slate-400 truncate">PDF, Ảnh, Video & YouTube</div>
+                  </div>
+                </button>
+              )}
 
-            <button
-              type="button"
-              onClick={() => navigateTo('cms-matrix')}
-              className="qtnd-subsurface p-2.5 text-left hover:border-emerald-500/40 transition flex items-center gap-2.5 cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-white truncate">Khuôn Mẫu Ma Trận</div>
-                <div className="text-[11px] text-slate-400 truncate">Cấu trúc 3 phần QĐ 764</div>
-              </div>
-            </button>
-          </div>
+              {canMatrix && (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('cms-matrix')}
+                  className="qtnd-subsurface p-2.5 text-left hover:border-emerald-500/40 transition flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">Khuôn Mẫu Ma Trận</div>
+                    <div className="text-[11px] text-slate-400 truncate">Cấu trúc 3 phần QĐ 764</div>
+                  </div>
+                </button>
+              )}
+            </div>
+          )}
         </section>
 
         {/* Right Column: Recent Lessons Table (7 cols) */}
@@ -378,19 +444,31 @@ export const QtndDashboardPanel: React.FC = () => {
               <h2 className="text-sm sm:text-base font-bold text-white">Bài giảng trong hệ thống CMS</h2>
               <p className="text-xs text-slate-400">Danh sách bài giảng cập nhật gần đây từ cơ sở dữ liệu</p>
             </div>
-            <button
-              type="button"
-              onClick={() => navigateTo('cms-lessons', { view: 'lessons' })}
-              className="text-xs font-semibold text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
-            >
-              <span>Xem tất cả</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            {canLessons && (
+              <button
+                type="button"
+                onClick={() => navigateTo('cms-lessons', { view: 'lessons' })}
+                className="text-xs font-semibold text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <span>Xem tất cả</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          {loading && recentLessons.length === 0 ? (
+          {!permissionsHydrated || (loading && recentLessons.length === 0) ? (
             <div className="flex-1 flex items-center justify-center py-6 text-center text-sm text-slate-400">
               Đang tải danh sách bài giảng từ máy chủ…
+            </div>
+          ) : !canLessons ? (
+            <div className="flex-1 flex flex-col items-center justify-center py-6 text-center space-y-2 qtnd-subsurface px-4">
+              <FileText className="w-7 h-7 text-slate-500 mx-auto" />
+              <p className="text-sm font-medium text-slate-300">
+                Tài khoản hiện không có quyền quản lý bài giảng (<code className="font-mono text-amber-300">cms.lessons</code>).
+              </p>
+              <p className="text-xs text-slate-400">
+                Liên hệ Quản trị viên hệ thống (QTV) nếu cần khôi phục quyền biên tập bài giảng.
+              </p>
             </div>
           ) : recentLessons.length > 0 ? (
             <div className="flex-1 min-h-0 overflow-auto">

@@ -13,6 +13,7 @@ import {
   ThumbsDown,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { hasAnyPermission, hasPermission } from '../../routes/screenRegistry';
 import {
   aiApi,
   QTND_PREFILL_RAG_STORAGE_KEY,
@@ -84,7 +85,16 @@ export const AiFeedbackLoopPanel: React.FC<AiFeedbackLoopPanelProps> = ({
   variant = 'qtnd',
   onCountsChange,
 }) => {
-  const { navigateTo } = useApp();
+  const { currentUser, navigateTo } = useApp();
+
+  // Separation of Duties: QTV is strictly read-only on AI feedback triage;
+  // only QTND holding `cms.rag` or `feedback.manage` can mutate triage status.
+  const permissionsHydrated = Array.isArray(currentUser.permissions);
+  const canManageRag =
+    variant === 'qtnd' && (!permissionsHydrated || hasPermission(currentUser, 'cms.rag'));
+  const canEditTriage =
+    variant === 'qtnd' &&
+    (!permissionsHydrated || hasAnyPermission(currentUser, ['cms.rag', 'feedback.manage']));
 
   const [items, setItems] = useState<AiFeedbackIssueItem[]>([]);
   const [counts, setCounts] = useState({ open: 0, resolved: 0, total: 0 });
@@ -122,7 +132,7 @@ export const AiFeedbackLoopPanel: React.FC<AiFeedbackLoopPanelProps> = ({
 
   // Nạp danh sách tài liệu RAG (chỉ thành công với QTND có quyền cms.rag; QTV bỏ qua êm ái)
   useEffect(() => {
-    if (variant !== 'qtnd') return;
+    if (!canManageRag) return;
     let active = true;
     aiApi
       .listRagDocuments()
@@ -135,7 +145,7 @@ export const AiFeedbackLoopPanel: React.FC<AiFeedbackLoopPanelProps> = ({
     return () => {
       active = false;
     };
-  }, [variant]);
+  }, [canManageRag]);
 
   useEffect(() => {
     let active = true;
@@ -610,7 +620,7 @@ export const AiFeedbackLoopPanel: React.FC<AiFeedbackLoopPanelProps> = ({
 
               {/* Quick Actions */}
               <div className="flex flex-wrap items-center gap-2">
-                {variant === 'qtnd' && (
+                {canManageRag && (
                   <button
                     type="button"
                     onClick={() => handleJumpToAddRagDoc(selected)}
@@ -631,84 +641,132 @@ export const AiFeedbackLoopPanel: React.FC<AiFeedbackLoopPanelProps> = ({
                 </button>
               </div>
 
-              {/* Triage Form */}
-              <form onSubmit={handleSaveTriage} className="space-y-3 pt-2 border-t border-slate-800">
-                <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-300">Trạng thái xử lý</span>
-                  <select
-                    value={triageStatus}
-                    onChange={(e) => setTriageStatus(e.target.value as 'open' | 'resolved')}
-                    className={`${inputCls} w-full`}
-                  >
-                    <option value="resolved">Đã xử lý (resolved)</option>
-                    <option value="open">Chờ xử lý (open)</option>
-                  </select>
-                </label>
+              {/* Triage Form (QTND editorial write) vs Read-only Summary (QTV monitoring SoD) */}
+              {canEditTriage ? (
+                <form onSubmit={handleSaveTriage} className="space-y-3 pt-2 border-t border-slate-800">
+                  <label className="grid gap-1">
+                    <span className="text-xs font-semibold text-slate-300">Trạng thái xử lý</span>
+                    <select
+                      value={triageStatus}
+                      onChange={(e) => setTriageStatus(e.target.value as 'open' | 'resolved')}
+                      className={`${inputCls} w-full`}
+                    >
+                      <option value="resolved">Đã xử lý (resolved)</option>
+                      <option value="open">Chờ xử lý (open)</option>
+                    </select>
+                  </label>
 
-                <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-300">
-                    Mã tài liệu RAG đã bổ sung / liên kết (tùy chọn)
-                  </span>
-                  <input
-                    type="text"
-                    list="qtnd-rag-doc-id-suggestions"
-                    value={linkedDocId}
-                    onChange={(e) => setLinkedDocId(e.target.value)}
-                    placeholder="VD: TL_TOAN12_GTLN (sẽ tự đưa vào expected_doc_ids khi xuất JSONL)"
-                    className={`${inputCls} w-full font-mono`}
-                  />
-                  {ragDocs.length > 0 && (
-                    <datalist id="qtnd-rag-doc-id-suggestions">
-                      {ragDocs.map((d) => (
-                        <option key={d.ma_tai_lieu} value={d.ma_tai_lieu}>
-                          {d.ten_tai_lieu}
-                        </option>
-                      ))}
-                    </datalist>
+                  <label className="grid gap-1">
+                    <span className="text-xs font-semibold text-slate-300">
+                      Mã tài liệu RAG đã bổ sung / liên kết (tùy chọn)
+                    </span>
+                    <input
+                      type="text"
+                      list="qtnd-rag-doc-id-suggestions"
+                      value={linkedDocId}
+                      onChange={(e) => setLinkedDocId(e.target.value)}
+                      placeholder="VD: TL_TOAN12_GTLN (sẽ tự đưa vào expected_doc_ids khi xuất JSONL)"
+                      className={`${inputCls} w-full font-mono`}
+                    />
+                    {ragDocs.length > 0 && (
+                      <datalist id="qtnd-rag-doc-id-suggestions">
+                        {ragDocs.map((d) => (
+                          <option key={d.ma_tai_lieu} value={d.ma_tai_lieu}>
+                            {d.ten_tai_lieu}
+                          </option>
+                        ))}
+                      </datalist>
+                    )}
+                  </label>
+
+                  <label className="grid gap-1">
+                    <span className="text-xs font-semibold text-slate-300">
+                      Ghi chú xử lý nội bộ
+                    </span>
+                    <textarea
+                      rows={3}
+                      value={resolutionNote}
+                      onChange={(e) => setResolutionNote(e.target.value)}
+                      placeholder="VD: Đã bổ sung chuyên đề cực trị hàm trùng phương và reindex thành công..."
+                      className={`${inputCls} w-full`}
+                    />
+                  </label>
+
+                  {error && (
+                    <div
+                      role="alert"
+                      className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-start gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                      <span>{error}</span>
+                    </div>
                   )}
-                </label>
 
-                <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-300">
-                    Ghi chú xử lý nội bộ
-                  </span>
-                  <textarea
-                    rows={3}
-                    value={resolutionNote}
-                    onChange={(e) => setResolutionNote(e.target.value)}
-                    placeholder="VD: Đã bổ sung chuyên đề cực trị hàm trùng phương và reindex thành công..."
-                    className={`${inputCls} w-full`}
-                  />
-                </label>
+                  {notice && (
+                    <div
+                      role="status"
+                      className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-start gap-2"
+                    >
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>{notice}</span>
+                    </div>
+                  )}
 
-                {error && (
-                  <div
-                    role="alert"
-                    className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-start gap-2"
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="w-full py-2.5 px-4 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-xs sm:text-sm font-bold text-white transition cursor-pointer"
                   >
-                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                    <span>{error}</span>
+                    {saving ? 'Đang lưu…' : 'Lưu Trạng Thái Xử Lý'}
+                  </button>
+                </form>
+              ) : (
+                <div className={`${subCardCls} p-3.5 space-y-2 pt-3 border-t border-slate-800 text-xs`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-200">
+                      Trạng thái xử lý biên tập (Chế độ chỉ đọc — SoD)
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full border font-semibold ${
+                        selected.triageStatus === 'resolved'
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                      }`}
+                    >
+                      {selected.triageStatus === 'resolved' ? 'Đã xử lý' : 'Chờ xử lý'}
+                    </span>
                   </div>
-                )}
-
-                {notice && (
-                  <div
-                    role="status"
-                    className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-start gap-2"
-                  >
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>{notice}</span>
+                  <div className="text-slate-400">
+                    Tài liệu RAG liên kết:{' '}
+                    <span className="font-mono text-slate-200">{selected.linkedDocId || 'Chưa gắn'}</span>
                   </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="w-full py-2.5 px-4 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-xs sm:text-sm font-bold text-white transition cursor-pointer"
-                >
-                  {saving ? 'Đang lưu…' : 'Lưu Trạng Thái Xử Lý'}
-                </button>
-              </form>
+                  <div className="text-slate-400">
+                    Ghi chú xử lý:{' '}
+                    <span className="text-slate-200">{selected.resolutionNote || 'Chưa có ghi chú'}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 pt-1 border-t border-slate-800">
+                    Theo nguyên tắc tách bạch vai trò (SoD), quyền cập nhật trạng thái xử lý phản hồi nội dung AI chỉ thuộc Quản trị nội dung (QTND).
+                  </p>
+                  {error && (
+                    <div
+                      role="alert"
+                      className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-start gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                      <span>{error}</span>
+                    </div>
+                  )}
+                  {notice && (
+                    <div
+                      role="status"
+                      className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-start gap-2"
+                    >
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>{notice}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </section>
