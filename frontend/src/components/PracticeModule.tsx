@@ -24,6 +24,8 @@ import {
   Filter
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { hasActivePermission } from '../routes/screenRegistry';
+import { getVipUpgradeCtaState } from '../utils/studentQtvSyncBatch3Helpers';
 import { Question, CognitiveLevel, QuestionType, UserExamAnswer, ExamSubmission } from '../types';
 import { RichLessonContent } from './common/RichLessonContent';
 import { SubjectQuestionIllustration } from './common/SubjectQuestionIllustration';
@@ -113,6 +115,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     subjects: contextSubjects,
     questions: contextQuestions,
     currentUser,
+    systemConfig,
     submitExamOrPractice,
     submitFeedback,
     openFeedbackModal,
@@ -121,6 +124,23 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     screenParams,
     navigateTo
   } = useApp();
+
+  const canPractice = hasActivePermission(currentUser, 'study.practice');
+  const canAskAi = hasActivePermission(currentUser, 'ai.self');
+  const canSendFeedback = hasActivePermission(currentUser, 'feedback.send');
+  const canUseVip = hasActivePermission(currentUser, 'vip.self');
+  const vipCta = getVipUpgradeCtaState({
+    enableVIPSale: systemConfig.enableVIPSale,
+    isVip: currentUser.vipTier === 'vip',
+    hasVipPermission: canUseVip,
+    defaultLabel: 'Nâng Cấp PRE • Mở Khóa Không Giới Hạn →',
+  });
+  const vipCompactCta = getVipUpgradeCtaState({
+    enableVIPSale: systemConfig.enableVIPSale,
+    isVip: currentUser.vipTier === 'vip',
+    hasVipPermission: canUseVip,
+    defaultLabel: 'Nâng Cấp PRE Ngay',
+  });
 
   // Catalog state from PostgreSQL
   const [dbSubjects, setDbSubjects] = useState<ApiSubject[]>([]);
@@ -433,6 +453,11 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
 
     if (currentUser.id === 'guest') {
       setPracticeError('Vui lòng đăng nhập tài khoản học sinh để tạo phiên luyện tập và lưu kết quả.');
+      return;
+    }
+
+    if (!canPractice) {
+      setPracticeError('Quyền luyện tập (study.practice) hiện đang bị Quản trị viên tạm tắt trên vai trò của bạn.');
       return;
     }
 
@@ -749,10 +774,17 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     }
   };
 
-  // Feedback report submission
-  const handleReportFeedback = () => {
+  // Feedback report submission (không báo xanh giả khi Backend từ chối 403/500)
+  const handleReportFeedback = async () => {
     if (!currentQ || !feedbackText.trim()) return;
-    submitFeedback('question_error', feedbackText, currentQ.id);
+    const res = await submitFeedback('question_error', feedbackText.trim(), currentQ.id, {
+      questionId: currentQ.id,
+    });
+    if (!res.ok) {
+      setShowFeedbackModal(false);
+      setPracticeError(res.error || 'Không thể gửi báo lỗi câu hỏi lên máy chủ.');
+      return;
+    }
     setShowFeedbackModal(false);
     setFeedbackText('');
     showToast('Cảm ơn bạn! Ban biên tập QTND sẽ kiểm tra và phản hồi câu hỏi này sớm nhất.');
@@ -761,8 +793,21 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
   // Filter topics for the currently selected subject
   const filteredTopics = dbTopics.filter(t => t.ma_mon === selectedSubjectCode);
   const isFree = quotaInfo ? !quotaInfo.isVip : currentUser.vipTier === 'free';
-  const remainingToday = quotaInfo ? quotaInfo.remainingToday : isFree ? 30 : null;
-  const dailyLimit = quotaInfo ? quotaInfo.dailyLimit : isFree ? 30 : null;
+  const remainingToday = quotaInfo
+    ? quotaInfo.remainingToday
+    : isFree
+      ? systemConfig.maxFreePracticeDaily
+      : null;
+  const dailyLimit = quotaInfo
+    ? quotaInfo.dailyLimit
+    : isFree
+      ? systemConfig.maxFreePracticeDaily
+      : null;
+  const mistakeBookLimit = quotaInfo
+    ? quotaInfo.mistakeBookLimit
+    : isFree
+      ? systemConfig.maxFreeMistakeBookLimit
+      : null;
   const usedToday = quotaInfo ? quotaInfo.usedToday : 0;
 
   return (
@@ -872,10 +917,13 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
           <div className="flex items-center gap-2 self-end sm:self-auto">
             {isFree && practiceError.includes('hạn mức') && (
               <button
+                type="button"
+                disabled={vipCompactCta.disabled}
                 onClick={onOpenVIPModal}
-                className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold text-xs whitespace-nowrap"
+                title={vipCompactCta.detailMessage || undefined}
+                className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold text-xs whitespace-nowrap disabled:opacity-55 disabled:cursor-not-allowed"
               >
-                Nâng Cấp PRE Ngay
+                {vipCompactCta.buttonLabel}
               </button>
             )}
             <button
@@ -1309,10 +1357,22 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               </div>
             )}
 
+            {!canPractice && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs flex items-center gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>
+                  Quyền luyện tập (<span className="font-mono font-bold">study.practice</span>) hiện đang bị Quản trị viên tạm tắt trên vai trò của bạn.
+                </span>
+              </div>
+            )}
+
             <button
               onClick={() => void handleStartPracticeSession({ forceNew: true })}
-              disabled={isStartingSession || availableBankCount === 0}
-              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-500 hover:brightness-110 disabled:opacity-50 text-white font-bold text-sm shadow-xl shadow-indigo-500/30 flex items-center justify-center gap-2 transition"
+              disabled={!canPractice || isStartingSession || availableBankCount === 0}
+              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-500 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm shadow-xl shadow-indigo-500/30 flex items-center justify-center gap-2 transition"
             >
               {isStartingSession ? (
                 <>
@@ -1363,7 +1423,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                 <div className="flex justify-between py-1 border-b border-white/5">
                   <span className="text-slate-400">Sổ câu sai:</span>
                   <span className="font-bold text-indigo-300">
-                    {!isFree ? 'Không giới hạn' : 'Lưu tối đa 50 câu'}
+                    {mistakeBookLimit === null ? 'Không giới hạn' : `Lưu tối đa ${mistakeBookLimit} câu`}
                   </span>
                 </div>
                 <div className="flex justify-between py-1">
@@ -1375,12 +1435,24 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
               </div>
 
               {isFree && (
-                <button
-                  onClick={onOpenVIPModal}
-                  className="w-full mt-2 py-2.5 rounded-xl bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-bold transition"
-                >
-                  Nâng Cấp PRE • Mở Khóa Không Giới Hạn →
-                </button>
+                <div className="space-y-1.5 mt-2">
+                  <button
+                    type="button"
+                    disabled={vipCta.disabled}
+                    onClick={onOpenVIPModal}
+                    title={vipCta.detailMessage || undefined}
+                    className={`w-full py-2.5 rounded-xl border text-xs font-bold transition ${
+                      vipCta.disabled
+                        ? 'bg-slate-800/70 text-slate-400 border-white/10 cursor-not-allowed'
+                        : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border-amber-500/30'
+                    }`}
+                  >
+                    {vipCta.buttonLabel}
+                  </button>
+                  {vipCta.detailMessage && (
+                    <p className="text-[11px] text-amber-300/90 leading-snug">{vipCta.detailMessage}</p>
+                  )}
+                </div>
               )}
             </div>
 
@@ -1749,30 +1821,34 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {/* Ask AI Context button */}
-                    <button
-                      onClick={() => onAskAIQuestion(currentQ)}
-                      className="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-xs font-semibold flex items-center gap-1 transition"
-                      title="Hỏi Trợ lý AI Cosmos gợi ý phương pháp câu này"
-                    >
-                      <Bot className="w-3.5 h-3.5 text-cyan-300" />
-                      <span className="hidden sm:inline">Hỏi AI câu này</span>
-                    </button>
+                    {/* Ask AI Context button (chỉ hiển thị khi còn quyền ai.self) */}
+                    {canAskAi && (
+                      <button
+                        onClick={() => onAskAIQuestion(currentQ)}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-xs font-semibold flex items-center gap-1 transition"
+                        title="Hỏi Trợ lý AI Cosmos gợi ý phương pháp câu này"
+                      >
+                        <Bot className="w-3.5 h-3.5 text-cyan-300" />
+                        <span className="hidden sm:inline">Hỏi AI câu này</span>
+                      </button>
+                    )}
 
-                    {/* Report Error button — mở FeedbackModal dùng chung kèm questionId cho deep-link QTND */}
-                    <button
-                      onClick={() =>
-                        openFeedbackModal({
-                          type: 'question_error',
-                          questionId: currentQ.id,
-                          label: currentQ.topic,
-                        })
-                      }
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-white/5 transition"
-                      title="Báo lỗi câu hỏi"
-                    >
-                      <AlertTriangle className="w-4 h-4" />
-                    </button>
+                    {/* Report Error button — chỉ hiển thị khi còn quyền feedback.send */}
+                    {canSendFeedback && (
+                      <button
+                        onClick={() =>
+                          openFeedbackModal({
+                            type: 'question_error',
+                            questionId: currentQ.id,
+                            label: currentQ.topic,
+                          })
+                        }
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-white/5 transition"
+                        title="Báo lỗi câu hỏi"
+                      >
+                        <AlertTriangle className="w-4 h-4" />
+                      </button>
+                    )}
 
                     {/* Flag / Unflag button */}
                     <button
@@ -2046,7 +2122,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                 Hủy
               </button>
               <button
-                onClick={handleReportFeedback}
+                onClick={() => void handleReportFeedback()}
                 className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs"
               >
                 Gửi Phản Hồi

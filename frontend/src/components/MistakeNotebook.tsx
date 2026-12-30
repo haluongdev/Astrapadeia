@@ -12,6 +12,7 @@ import {
   Eye
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { hasActivePermission } from '../routes/screenRegistry';
 import { Question, MistakeItem } from '../types';
 import { learningApi, type ApiMistakeRow } from '../services/learningApi';
 import { aiApi } from '../services/aiApi';
@@ -88,10 +89,15 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [aiExplanations, setAiExplanations] = useState<Record<string, string>>({});
   const [explainingId, setExplainingId] = useState<string | null>(null);
+  const canUseAi = hasActivePermission(currentUser, 'ai.self');
 
   const handleExplainMistakeAI = async (item: MistakeItem, fallbackQ?: Question) => {
     if (currentUser.id === 'guest') {
       onAskAIQuestion(buildQuestionForAI(item, fallbackQ));
+      return;
+    }
+    if (!canUseAi) {
+      setErrorMsg('Quyền sử dụng Trợ lý AI (ai.self) hiện đang bị Quản trị viên tạm tắt trên vai trò của bạn.');
       return;
     }
     setExplainingId(item.id);
@@ -566,26 +572,30 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
                 {/* Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      onClick={() => void handleExplainMistakeAI(item, fallbackQ)}
-                      disabled={explainingId === item.id}
-                      className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/30 text-xs font-bold flex items-center gap-1.5 transition"
-                    >
-                      {explainingId === item.id ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
-                      )}
-                      <span>{explainingId === item.id ? 'Đang phân tích...' : 'AI Phân Tích Lỗi Sai'}</span>
-                    </button>
+                    {canUseAi && (
+                      <>
+                        <button
+                          onClick={() => void handleExplainMistakeAI(item, fallbackQ)}
+                          disabled={explainingId === item.id}
+                          className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/30 text-xs font-bold flex items-center gap-1.5 transition"
+                        >
+                          {explainingId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
+                          )}
+                          <span>{explainingId === item.id ? 'Đang phân tích...' : 'AI Phân Tích Lỗi Sai'}</span>
+                        </button>
 
-                    <button
-                      onClick={() => onAskAIQuestion(buildQuestionForAI(item, fallbackQ))}
-                      className="px-3 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-xs font-bold flex items-center gap-1.5 transition"
-                    >
-                      <Bot className="w-3.5 h-3.5 text-cyan-300" />
-                      <span>Hỏi tiếp trong Chat AI</span>
-                    </button>
+                        <button
+                          onClick={() => onAskAIQuestion(buildQuestionForAI(item, fallbackQ))}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-xs font-bold flex items-center gap-1.5 transition"
+                        >
+                          <Bot className="w-3.5 h-3.5 text-cyan-300" />
+                          <span>Hỏi tiếp trong Chat AI</span>
+                        </button>
+                      </>
+                    )}
 
                     {(options || propositions) && (
                       <button

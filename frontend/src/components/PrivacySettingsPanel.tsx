@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { authApi, type DeletionRequestItem } from '../services/authApi';
 import { useApp } from '../context/AppContext';
+import { getProfileUiVisibility } from '../utils/studentQtvSyncBatch3Helpers';
 
 const DELETION_STATUS_META: Record<DeletionRequestItem['status'], { label: string; badgeClass: string }> = {
   new: { label: 'Đã tiếp nhận · Chờ QTV xử lý', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-400/30' },
@@ -142,47 +143,61 @@ export const PrivacySettingsPanel: React.FC = () => {
     finally { setBusy(false); }
   };
 
-  const isQtnd = currentUser.role === 'qtnd';
+  const profileUi = getProfileUiVisibility(currentUser.role);
+  const isQtv = profileUi.isQtv;
+  const isQtnd = profileUi.isQtnd;
 
   return (
-    <section className={`max-w-3xl mx-auto p-5 sm:p-8 cosmic-card rounded-xl border ${isQtnd ? 'border-slate-800' : 'border-indigo-500/30'} space-y-6 text-white`}>
+    <section className={`max-w-3xl mx-auto p-5 sm:p-8 cosmic-card rounded-xl border ${isQtnd || isQtv ? 'border-slate-800' : 'border-indigo-500/30'} space-y-6 text-white`}>
       <header className="space-y-2 text-center">
-        <p className={`text-xs font-bold uppercase ${isQtnd ? 'text-emerald-400' : 'text-cyan-400'}`}>
-          {isQtnd ? 'Tài khoản Biên tập viên (QTND)' : 'Cài đặt & Quyền riêng tư'}
+        <p className={`text-xs font-bold uppercase ${isQtv ? 'text-indigo-400' : isQtnd ? 'text-emerald-400' : 'text-cyan-400'}`}>
+          {isQtv
+            ? 'Tài khoản Quản trị viên (QTV)'
+            : isQtnd
+              ? 'Tài khoản Biên tập viên (QTND)'
+              : 'Cài đặt & Quyền riêng tư'}
         </p>
-        <h2 className="text-2xl sm:text-3xl font-bold">Cài Đặt & Quyền Riêng Tư</h2>
+        <h2 className="text-2xl sm:text-3xl font-bold">
+          {isQtv ? 'Bảo Mật Tài Khoản Quản Trị Viên' : 'Cài Đặt & Quyền Riêng Tư'}
+        </h2>
         <p className="text-sm text-slate-300">
-          {isQtnd
-            ? 'Quản lý thông tin tài khoản biên tập viên, tùy chọn quyền riêng tư và trích xuất dữ liệu cá nhân.'
-            : 'Quản lý lựa chọn về dữ liệu cá nhân. Hồ sơ và mục tiêu học tập có mục riêng trong menu tài khoản.'}
+          {isQtv
+            ? 'Quản lý bảo mật tài khoản quản trị hệ thống, đổi mật khẩu theo chính sách an toàn và trích xuất thông tin tài khoản.'
+            : isQtnd
+              ? 'Quản lý thông tin tài khoản biên tập viên, đổi mật khẩu và trích xuất dữ liệu cá nhân.'
+              : 'Quản lý lựa chọn cá nhân hóa AI, bảo mật mật khẩu và quyền dữ liệu cá nhân. Hồ sơ và mục tiêu học tập có mục riêng trong menu tài khoản.'}
         </p>
       </header>
-      {isQtnd && (
+      {(isQtnd || isQtv) && (
         <div className="rounded-xl border border-slate-800 bg-black/20 p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <img
               src={currentUser.avatar}
               alt={currentUser.name}
-              className="w-12 h-12 rounded-xl object-cover ring-1 ring-emerald-500/40"
+              className={`w-12 h-12 rounded-xl object-cover ring-1 ${isQtv ? 'ring-indigo-500/40' : 'ring-emerald-500/40'}`}
             />
             <div>
               <div className="font-bold text-white">{currentUser.name}</div>
               <div className="text-xs text-slate-400">{currentUser.email}</div>
-              <div className="text-xs text-emerald-400 font-semibold mt-0.5">
-                Vai trò: Quản trị nội dung (QTND)
+              <div className={`text-xs font-semibold mt-0.5 ${isQtv ? 'text-indigo-400' : 'text-emerald-400'}`}>
+                {isQtv ? 'Vai trò: Quản trị viên hệ thống (QTV)' : 'Vai trò: Quản trị nội dung (QTND)'}
               </div>
             </div>
           </div>
         </div>
       )}
-      <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
-        <h3 className="font-semibold">Bật / tắt Trợ lý AI Cosmos (mô phỏng)</h3>
-        <p className="text-sm text-slate-300">Tắt sẽ chặn gửi câu hỏi mới đến Cosmos mô phỏng. Các tích hợp AI khác cần được kiểm tra riêng trước khi triển khai thật.</p>
-        <button type="button" disabled={loading || busy} onClick={saveAi}
-          className="px-4 py-2 rounded-lg bg-indigo-600 disabled:opacity-50 font-semibold">
-          {loading ? 'Đang tải…' : enabled ? 'Đang bật · Nhấn để tắt' : 'Đang tắt · Nhấn để bật'}
-        </button>
-      </div>
+      {profileUi.showAiPersonalizationToggle && (
+        <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
+          <h3 className="font-semibold">Cá nhân hóa &amp; Trợ lý AI Cosmos</h3>
+          <p className="text-sm text-slate-300">
+            Tắt sẽ tạm dừng quyền sử dụng Trợ lý AI Cosmos và tính năng cá nhân hóa lộ trình học tập trên tài khoản của bạn. Bạn có thể bật lại bất cứ lúc nào.
+          </p>
+          <button type="button" disabled={loading || busy} onClick={saveAi}
+            className="px-4 py-2 rounded-lg bg-indigo-600 disabled:opacity-50 font-semibold">
+            {loading ? 'Đang tải…' : enabled ? 'Đang bật · Nhấn để tắt' : 'Đang tắt · Nhấn để bật'}
+          </button>
+        </div>
+      )}
       <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
         <h3 className="font-semibold">Đổi mật khẩu tài khoản</h3>
         <p className="text-sm text-slate-300">
@@ -245,47 +260,55 @@ export const PrivacySettingsPanel: React.FC = () => {
           </button>
         </form>
       </div>
-      <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
-        <h3 className="font-semibold">Tải dữ liệu cá nhân</h3>
-        <p className="text-sm text-slate-300">Tải bản JSON mà API hiện hỗ trợ: thông tin tài khoản, hồ sơ và yêu cầu xóa. Chưa bao gồm toàn bộ lịch sử học tập.</p>
-        <button type="button" disabled={busy || loading} onClick={download}
-          className="px-4 py-2 rounded-lg bg-indigo-600 disabled:opacity-50 font-semibold">Tải dữ liệu JSON</button>
-      </div>
-      <div className="rounded-xl border border-rose-500/30 bg-black/20 p-4 space-y-3">
-        <h3 className="font-semibold">Yêu cầu xóa tài khoản và dữ liệu</h3>
-        <p className="text-sm text-slate-300">Chỉ ghi nhận yêu cầu để xử lý, không tự động xóa tài khoản hoặc dữ liệu.</p>
-        {latestDeletion && (
-          <div className="rounded-lg border border-white/10 bg-slate-900/60 p-3 space-y-1.5 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-slate-400">Trạng thái yêu cầu gần nhất</span>
-              <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${DELETION_STATUS_META[latestDeletion.status]?.badgeClass ?? 'bg-slate-700 text-slate-200 border-slate-500/40'}`}>
-                {DELETION_STATUS_META[latestDeletion.status]?.label ?? latestDeletion.status}
-              </span>
-            </div>
-            <div className="text-xs text-slate-400">
-              Gửi lúc: <span className="text-slate-200">{formatDateTime(latestDeletion.created_at)}</span>
-              {latestDeletion.handled_at && (
-                <> · Cập nhật: <span className="text-slate-200">{formatDateTime(latestDeletion.handled_at)}</span></>
+      {profileUi.showPersonalDataExport && (
+        <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
+          <h3 className="font-semibold">Tải dữ liệu cá nhân</h3>
+          <p className="text-sm text-slate-300">
+            {profileUi.isStudent
+              ? 'Tải bản sao JSON đầy đủ dữ liệu cá nhân của bạn: thông tin tài khoản, hồ sơ học tập, tiến độ bài giảng, lịch sử luyện tập/thi thử, sổ câu sai và yêu cầu xóa dữ liệu.'
+              : 'Tải bản sao JSON thông tin tài khoản và hồ sơ cá nhân của bạn đang được lưu trữ trên hệ thống.'}
+          </p>
+          <button type="button" disabled={busy || loading} onClick={download}
+            className="px-4 py-2 rounded-lg bg-indigo-600 disabled:opacity-50 font-semibold">Tải dữ liệu JSON</button>
+        </div>
+      )}
+      {profileUi.showStudentDeletionRequest && (
+        <div className="rounded-xl border border-rose-500/30 bg-black/20 p-4 space-y-3">
+          <h3 className="font-semibold">Yêu cầu xóa tài khoản và dữ liệu</h3>
+          <p className="text-sm text-slate-300">Chỉ ghi nhận yêu cầu để xử lý, không tự động xóa tài khoản hoặc dữ liệu.</p>
+          {latestDeletion && (
+            <div className="rounded-lg border border-white/10 bg-slate-900/60 p-3 space-y-1.5 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-400">Trạng thái yêu cầu gần nhất</span>
+                <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${DELETION_STATUS_META[latestDeletion.status]?.badgeClass ?? 'bg-slate-700 text-slate-200 border-slate-500/40'}`}>
+                  {DELETION_STATUS_META[latestDeletion.status]?.label ?? latestDeletion.status}
+                </span>
+              </div>
+              <div className="text-xs text-slate-400">
+                Gửi lúc: <span className="text-slate-200">{formatDateTime(latestDeletion.created_at)}</span>
+                {latestDeletion.handled_at && (
+                  <> · Cập nhật: <span className="text-slate-200">{formatDateTime(latestDeletion.handled_at)}</span></>
+                )}
+              </div>
+              {latestDeletion.review_note && (
+                <div className="text-xs text-slate-200 bg-white/5 border border-white/10 rounded-md p-2">
+                  <span className="font-semibold text-amber-300">Phản hồi từ QTV:</span> {latestDeletion.review_note}
+                </div>
               )}
             </div>
-            {latestDeletion.review_note && (
-              <div className="text-xs text-slate-200 bg-white/5 border border-white/10 rounded-md p-2">
-                <span className="font-semibold text-amber-300">Phản hồi từ QTV:</span> {latestDeletion.review_note}
-              </div>
-            )}
-          </div>
-        )}
-        <button type="button" disabled={busy || loading || hasOpenDeletion} onClick={requestDelete}
-          className="px-4 py-2 rounded-lg bg-rose-700 disabled:opacity-50 font-semibold">
-          {latestDeletion?.status === 'in_review'
-            ? 'Yêu cầu đang được QTV xem xét'
-            : latestDeletion?.status === 'new'
-              ? 'Đã gửi yêu cầu · Chờ xử lý'
-              : latestDeletion?.status === 'rejected'
-                ? 'Gửi lại yêu cầu xóa dữ liệu'
-                : 'Gửi yêu cầu xóa dữ liệu'}
-        </button>
-      </div>
+          )}
+          <button type="button" disabled={busy || loading || hasOpenDeletion} onClick={requestDelete}
+            className="px-4 py-2 rounded-lg bg-rose-700 disabled:opacity-50 font-semibold">
+            {latestDeletion?.status === 'in_review'
+              ? 'Yêu cầu đang được QTV xem xét'
+              : latestDeletion?.status === 'new'
+                ? 'Đã gửi yêu cầu · Chờ xử lý'
+                : latestDeletion?.status === 'rejected'
+                  ? 'Gửi lại yêu cầu xóa dữ liệu'
+                  : 'Gửi yêu cầu xóa dữ liệu'}
+          </button>
+        </div>
+      )}
       {notice && <p role="status" className="rounded-lg bg-indigo-500/15 border border-indigo-400/30 p-3 text-sm">{notice}</p>}
     </section>
   );

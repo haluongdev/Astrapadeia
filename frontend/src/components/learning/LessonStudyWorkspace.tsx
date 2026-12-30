@@ -38,6 +38,7 @@ import {
   firstCmsLessonVideo,
 } from "./LessonVideoFrame";
 import { RichLessonContent } from "../common/RichLessonContent";
+import { hasActivePermission } from "../../routes/screenRegistry";
 import { LessonAssetMedia } from "../common/LessonAssetMedia";
 import {
   SafeExternalImage,
@@ -130,6 +131,9 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
     "exercise" | "resources" | "comments"
   >("exercise");
   const { cmsRevision, openFeedbackModal, navigateTo, setAuthRedirectTarget } = useApp();
+  const isWorkspaceGuest = currentUser.id === "guest" || currentUser.role === "guest";
+  const canAskAi = !isWorkspaceGuest && hasActivePermission(currentUser, "ai.self");
+  const canSendFeedback = isWorkspaceGuest || hasActivePermission(currentUser, "feedback.send");
   const [seekRequest, setSeekRequest] = useState<VideoSeekRequest | null>(null);
   const videoContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -563,7 +567,7 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
             <span className="hidden md:inline">Bài sau</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
-          {onAskAI && (
+          {onAskAI && canAskAi && (
             <button
               type="button"
               onClick={() => onAskAI(lesson.title)}
@@ -573,20 +577,22 @@ export const LessonStudyWorkspace: React.FC<LessonStudyWorkspaceProps> = ({
               <span className="hidden sm:inline">Hỏi AI</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() =>
-              openFeedbackModal({
-                type: "lesson_error",
-                lessonId: lesson.id,
-                label: lesson.title,
-              })
-            }
-            className="p-1.5 rounded-lg border border-white/10 bg-white/5 text-slate-400 hover:text-rose-300 hover:border-rose-400/40 transition"
-            title="Báo lỗi nội dung bài giảng"
-          >
-            <AlertTriangle className="w-4 h-4" />
-          </button>
+          {canSendFeedback && (
+            <button
+              type="button"
+              onClick={() =>
+                openFeedbackModal({
+                  type: "lesson_error",
+                  lessonId: lesson.id,
+                  label: lesson.title,
+                })
+              }
+              className="p-1.5 rounded-lg border border-white/10 bg-white/5 text-slate-400 hover:text-rose-300 hover:border-rose-400/40 transition"
+              title="Báo lỗi nội dung bài giảng"
+            >
+              <AlertTriangle className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleFavorite}

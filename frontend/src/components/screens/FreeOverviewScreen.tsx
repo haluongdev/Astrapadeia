@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { ScreenId } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { canAccessScreen, hasActivePermission } from '../../routes/screenRegistry';
+import { getVipUpgradeCtaState } from '../../utils/studentQtvSyncBatch3Helpers';
 import { CosmicCountdown } from '../CosmicCountdown';
 import { learningApi, type ApiPracticeQuota } from '../../services/learningApi';
 
@@ -51,6 +53,22 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
 
   const isFree = currentUser.vipTier === 'free';
   const isVip = currentUser.vipTier === 'vip';
+  const isGuest = currentUser.role === 'guest';
+  const canUseVipSelf = isGuest || hasActivePermission(currentUser, 'vip.self');
+  const canPractice = isGuest || canAccessScreen(currentUser, 'practice-setup').allowed;
+  const canViewProgress = isGuest || canAccessScreen(currentUser, 'review-progress').allowed;
+  const headerVipCta = getVipUpgradeCtaState({
+    enableVIPSale: systemConfig.enableVIPSale,
+    isVip,
+    hasVipPermission: canUseVipSelf,
+    defaultLabel: 'Nâng Cấp PRE Không Giới Hạn',
+  });
+  const cardVipCta = getVipUpgradeCtaState({
+    enableVIPSale: systemConfig.enableVIPSale,
+    isVip,
+    hasVipPermission: canUseVipSelf,
+    defaultLabel: 'Xem Bảng Giá & Nâng Cấp PRE',
+  });
   const practiceUsedToday = quotaInfo ? quotaInfo.usedToday : 0;
   const practiceMaxDaily = quotaInfo ? quotaInfo.dailyLimit : (isVip ? null : systemConfig.maxFreePracticeDaily);
   const mistakeBookMax = quotaInfo ? quotaInfo.mistakeBookLimit : (isVip ? null : systemConfig.maxFreeMistakeBookLimit);
@@ -89,11 +107,18 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
         <div className="flex items-center gap-2 self-start md:self-auto">
           {isFree ? (
             <button
+              type="button"
+              disabled={headerVipCta.disabled}
               onClick={onOpenVIPModal}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-amber-400/20 hover:brightness-110 transition interactive-bounce"
+              title={headerVipCta.detailMessage || undefined}
+              className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition ${
+                headerVipCta.disabled
+                  ? 'bg-slate-800/80 text-slate-400 border border-white/10 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 shadow-lg shadow-amber-400/20 hover:brightness-110 interactive-bounce'
+              }`}
             >
-              <Crown className="w-4 h-4 text-slate-950" />
-              <span>Nâng Cấp PRE Không Giới Hạn</span>
+              <Crown className={`w-4 h-4 ${headerVipCta.disabled ? 'text-slate-400' : 'text-slate-950'}`} />
+              <span>{headerVipCta.buttonLabel}</span>
             </button>
           ) : (
             <span className="px-3.5 py-1.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5">
@@ -230,13 +255,15 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
                   Chẩn Đoán Điểm Yếu & Khuyến Nghị Khắc Phục
                 </h3>
               </div>
-              <button
-                onClick={() => onNavigate('review-progress')}
-                className="text-xs text-cyan-400 hover:underline flex items-center gap-1"
-              >
-                <span>Xem chi tiết</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              {canViewProgress && (
+                <button
+                  onClick={() => onNavigate('review-progress')}
+                  className="text-xs text-cyan-400 hover:underline flex items-center gap-1"
+                >
+                  <span>Xem chi tiết</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="space-y-3">
@@ -263,15 +290,17 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => onNavigate('practice-setup')}
-                      className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 text-cyan-300 border border-cyan-500/30 text-xs font-bold transition flex items-center gap-1"
-                    >
-                      <span>Luyện Ngay</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                  </div>
+                  {canPractice && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => onNavigate('practice-setup')}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 text-cyan-300 border border-cyan-500/30 text-xs font-bold transition flex items-center gap-1"
+                      >
+                        <span>Luyện Ngay</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -324,11 +353,11 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
             <div className="space-y-2.5 text-xs text-slate-300">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>Luyện tập không giới hạn (không bị chặn ở 30 câu)</span>
+                <span>Luyện tập không giới hạn (không bị chặn ở {systemConfig.maxFreePracticeDaily} câu/ngày)</span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>50 lượt hỏi Trợ lý AI Cosmos mỗi ngày</span>
+                <span>{systemConfig.maxVIPAIQueriesDaily} lượt hỏi Trợ lý AI Cosmos mỗi ngày</span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -341,11 +370,21 @@ export const FreeOverviewScreen: React.FC<FreeOverviewScreenProps> = ({
             </div>
 
             <button
+              type="button"
+              disabled={cardVipCta.disabled}
               onClick={onOpenVIPModal}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-300 text-slate-950 font-extrabold text-xs shadow-lg shadow-amber-400/20 hover:brightness-105 transition interactive-bounce cursor-pointer"
+              title={cardVipCta.detailMessage || undefined}
+              className={`w-full py-3 rounded-xl font-extrabold text-xs transition ${
+                cardVipCta.disabled
+                  ? 'bg-slate-800/80 text-slate-400 border border-white/10 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-300 text-slate-950 shadow-lg shadow-amber-400/20 hover:brightness-105 interactive-bounce cursor-pointer'
+              }`}
             >
-              Xem Bảng Giá &amp; Nâng Cấp PRE
+              {cardVipCta.buttonLabel}
             </button>
+            {cardVipCta.detailMessage && (
+              <p className="text-[11px] text-amber-300/90 leading-snug">{cardVipCta.detailMessage}</p>
+            )}
           </div>
 
           {/* Quick tips */}

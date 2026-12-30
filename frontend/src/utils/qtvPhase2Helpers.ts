@@ -75,17 +75,18 @@ export function mergeDynamicLimitsIntoSystemConfig<T extends DynamicQuotaSystemC
 
 export interface VipCheckoutGateResult {
   allowed: boolean;
-  reason?: 'sales_disabled' | 'guest_or_non_student' | 'no_plan';
+  reason?: 'sales_disabled' | 'guest_or_non_student' | 'permission_restricted' | 'no_plan';
   message?: string;
 }
 
 /**
- * Rào chắn Frontend cho luồng khởi tạo thanh toán gói PRE/VIP (đồng bộ với `vip_sales_enabled` từ Backend).
+ * Rào chắn Frontend cho luồng khởi tạo thanh toán gói PRE/VIP (đồng bộ với `vip_sales_enabled` & RBAC `vip.self`).
  */
 export function evaluateVipCheckoutGate(opts: {
   salesEnabled: boolean;
   isGuestOrNonStudent: boolean;
   hasSelectedPlan: boolean;
+  hasVipPermission?: boolean;
 }): VipCheckoutGateResult {
   if (!opts.salesEnabled) {
     return {
@@ -99,6 +100,13 @@ export function evaluateVipCheckoutGate(opts: {
       allowed: false,
       reason: 'guest_or_non_student',
       message: 'Vui lòng đăng nhập tài khoản học sinh trước khi đăng ký gói PRE.',
+    };
+  }
+  if (opts.hasVipPermission === false) {
+    return {
+      allowed: false,
+      reason: 'permission_restricted',
+      message: 'Quyền đăng ký gói PRE (vip.self) hiện đang bị Quản trị viên tạm tắt trên tài khoản của bạn.',
     };
   }
   if (!opts.hasSelectedPlan) {

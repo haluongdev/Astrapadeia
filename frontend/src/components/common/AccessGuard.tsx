@@ -2,12 +2,17 @@ import React from 'react';
 import { AlertCircle, Crown, LogIn, Play, ShieldCheck, UserPlus } from 'lucide-react';
 import type { ScreenId, ScreenMetadata } from '../../types';
 import type { ScreenAccessResult } from '../../routes/screenRegistry';
+import { DEFAULT_SYSTEM_LIMITS } from '../../utils/studentPhase2Helpers';
+import { getVipUpgradeCtaState } from '../../utils/studentQtvSyncBatch3Helpers';
 
 export interface AccessGuardProps {
   activeScreenId: ScreenId;
   screenMeta: ScreenMetadata | undefined;
   accessResult: ScreenAccessResult;
   screenParams?: Record<string, any>;
+  maxFreePracticeDaily?: number;
+  enableVIPSale?: boolean;
+  hasVipPermission?: boolean;
   onSaveAuthRedirect?: (target: { screenId: ScreenId; params?: Record<string, any> }) => void;
   navigateTo: (screenId: ScreenId, params?: Record<string, any>) => void;
   onOpenVIPModal: () => void;
@@ -25,12 +30,21 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
   screenMeta,
   accessResult,
   screenParams,
+  maxFreePracticeDaily = DEFAULT_SYSTEM_LIMITS.maxFreePracticeDaily,
+  enableVIPSale = true,
+  hasVipPermission = true,
   onSaveAuthRedirect,
   navigateTo,
   onOpenVIPModal,
   onOpenGuestTrial,
   onOpenNavigator,
 }) => {
+  const vipCta = getVipUpgradeCtaState({
+    enableVIPSale,
+    isVip: false,
+    hasVipPermission,
+    defaultLabel: 'Nâng Cấp PRE Ngay',
+  });
   const handleGuestAuthNav = (targetAuthScreen: 'auth-login' | 'auth-register') => {
     onSaveAuthRedirect?.({ screenId: activeScreenId, params: screenParams });
     navigateTo(targetAuthScreen);
@@ -62,7 +76,7 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
               className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center gap-1.5 transition interactive-bounce"
             >
               <UserPlus className="w-4 h-4 text-cyan-300" />
-              <span>Đăng Ký Miễn Phí (30 câu/ngày)</span>
+              <span>Đăng Ký Miễn Phí ({maxFreePracticeDaily} câu/ngày)</span>
             </button>
             <button
               onClick={() => onOpenGuestTrial()}
@@ -95,18 +109,27 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
           </p>
           <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
             <button
+              type="button"
+              disabled={vipCta.disabled}
               onClick={() => onOpenVIPModal()}
-              className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 transition interactive-bounce shadow-xl shadow-amber-400/25"
+              title={vipCta.detailMessage || undefined}
+              className={`px-6 py-2.5 rounded-xl font-extrabold text-xs flex items-center gap-1.5 transition shadow-xl ${
+                vipCta.disabled
+                  ? 'bg-slate-800/80 text-slate-400 border border-white/10 cursor-not-allowed shadow-none'
+                  : 'bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 interactive-bounce shadow-amber-400/25'
+              }`}
             >
-              <Crown className="w-4 h-4 text-slate-950" />
-              <span>Nâng Cấp PRE Ngay</span>
+              <Crown className={`w-4 h-4 ${vipCta.disabled ? 'text-slate-400' : 'text-slate-950'}`} />
+              <span>{vipCta.buttonLabel}</span>
             </button>
-            <button
-              onClick={() => navigateTo('vip-pricing')}
-              className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition interactive-bounce"
-            >
-              <span>Xem Bảng Giá & So Sánh Quyền Lợi</span>
-            </button>
+            {hasVipPermission && (
+              <button
+                onClick={() => navigateTo('vip-pricing')}
+                className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition interactive-bounce"
+              >
+                <span>Xem Bảng Giá &amp; So Sánh Quyền Lợi</span>
+              </button>
+            )}
             <button
               onClick={() => navigateTo('home')}
               className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold text-xs transition interactive-bounce"
@@ -114,6 +137,9 @@ export const AccessGuard: React.FC<AccessGuardProps> = ({
               <span>Về Trang Chủ</span>
             </button>
           </div>
+          {vipCta.detailMessage && (
+            <p className="text-xs text-amber-300/90 max-w-md mx-auto pt-1">{vipCta.detailMessage}</p>
+          )}
         </>
       )}
 

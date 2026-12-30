@@ -30,7 +30,8 @@ import {
   Crown
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { canAccessScreen } from '../routes/screenRegistry';
+import { canAccessScreen, hasActivePermission } from '../routes/screenRegistry';
+import { getVipUpgradeCtaState } from '../utils/studentQtvSyncBatch3Helpers';
 import { CosmicCountdown } from './CosmicCountdown';
 import { TypingEffect } from './TypingEffect';
 import { FlashcardFlipBox } from './FlashcardFlipBox';
@@ -51,6 +52,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
 }) => {
   const {
     currentUser,
+    systemConfig,
     aiDailyUsage,
     maxAIDailyUsage,
     completedLessonIds,
@@ -67,6 +69,20 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   } = useApp();
 
   const isGuest = currentUser.role === 'guest';
+  const canViewLessons = isGuest || canAccessScreen(currentUser, 'lessons').allowed;
+  const canPractice = isGuest || canAccessScreen(currentUser, 'practice-setup').allowed;
+  const canMockExam = isGuest || canAccessScreen(currentUser, 'exam-catalog').allowed;
+  const canUseAi = isGuest || canAccessScreen(currentUser, 'ai').allowed;
+  const canViewVipPricing = isGuest || canAccessScreen(currentUser, 'vip-pricing').allowed;
+  const canUseVipSelf = isGuest || hasActivePermission(currentUser, 'vip.self');
+  const canOpenOnboarding = isGuest || canAccessScreen(currentUser, 'onboarding').allowed;
+  const canOpenRoadmap = isGuest || canAccessScreen(currentUser, 'vip-roadmap').allowed;
+  const vipCta = getVipUpgradeCtaState({
+    enableVIPSale: systemConfig.enableVIPSale,
+    isVip: currentUser.vipTier === 'vip',
+    hasVipPermission: canUseVipSelf,
+    defaultLabel: 'Nâng cấp PRE',
+  });
   const unresolvedMistakes = mistakeItems.filter(m => !m.resolved);
 
   // In-progress lesson for Bento Box (FR-CONT-10) - find first uncompleted or last studied
@@ -208,29 +224,35 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
 
           {/* Action CTA Buttons */}
           <div className="flex flex-wrap items-center gap-3 pt-4">
-            <button
-              onClick={() => navigateTo('lessons')}
-              className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-extrabold text-xs sm:text-sm shadow-xl shadow-indigo-500/25 flex items-center gap-2 transition interactive-bounce box-lift-subtle"
-            >
-              <span>Bắt Đầu Ôn Luyện</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            {canViewLessons && (
+              <button
+                onClick={() => navigateTo('lessons')}
+                className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-extrabold text-xs sm:text-sm shadow-xl shadow-indigo-500/25 flex items-center gap-2 transition interactive-bounce box-lift-subtle"
+              >
+                <span>Bắt Đầu Ôn Luyện</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
 
-            <button
-              onClick={() => navigateTo('exam-catalog')}
-              className="px-6 py-3.5 rounded-2xl cosmic-glass text-white hover:text-cyan-300 hover:border-cyan-400/50 font-bold text-xs sm:text-sm transition flex items-center gap-2 interactive-bounce"
-            >
-              <Award className="w-4 h-4 text-amber-400" />
-              <span>Thi Thử Ngay</span>
-            </button>
+            {canMockExam && (
+              <button
+                onClick={() => navigateTo('exam-catalog')}
+                className="px-6 py-3.5 rounded-2xl cosmic-glass text-white hover:text-cyan-300 hover:border-cyan-400/50 font-bold text-xs sm:text-sm transition flex items-center gap-2 interactive-bounce"
+              >
+                <Award className="w-4 h-4 text-amber-400" />
+                <span>Thi Thử Ngay</span>
+              </button>
+            )}
 
-            <button
-              onClick={() => navigateTo('ai')}
-              className="px-4 py-3.5 rounded-2xl bg-[#0f1433] border border-indigo-500/30 text-indigo-200 hover:text-white font-semibold text-xs sm:text-sm transition flex items-center gap-2 interactive-bounce"
-            >
-              <Bot className="w-4 h-4 text-cyan-400" />
-              <span>Hỏi Trợ Lý AI</span>
-            </button>
+            {canUseAi && (
+              <button
+                onClick={() => navigateTo('ai')}
+                className="px-4 py-3.5 rounded-2xl bg-[#0f1433] border border-indigo-500/30 text-indigo-200 hover:text-white font-semibold text-xs sm:text-sm transition flex items-center gap-2 interactive-bounce"
+              >
+                <Bot className="w-4 h-4 text-cyan-400" />
+                <span>Hỏi Trợ Lý AI</span>
+              </button>
+            )}
 
             {isGuest && (
               <button
@@ -286,19 +308,27 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           <div className="relative z-10 flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center gap-3 shrink-0">
             <button
               type="button"
+              disabled={vipCta.disabled}
               onClick={onOpenVIPModal}
-              className="min-h-[44px] px-6 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-xl shadow-amber-950/30 transition cursor-pointer"
+              title={vipCta.detailMessage || undefined}
+              className={`min-h-[44px] px-6 py-3 rounded-2xl font-extrabold text-sm flex items-center justify-center gap-2 shadow-xl transition ${
+                vipCta.disabled
+                  ? 'bg-slate-900/75 text-amber-200/80 border border-amber-300/35 cursor-not-allowed shadow-none'
+                  : 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-amber-950/30 cursor-pointer'
+              }`}
             >
-              <Crown className="w-4 h-4 text-slate-950" />
-              <span>Nâng cấp PRE</span>
+              <Crown className={`w-4 h-4 ${vipCta.disabled ? 'text-amber-300/80' : 'text-slate-950'}`} />
+              <span>{vipCta.buttonLabel}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => navigateTo('vip-pricing')}
-              className="astr-pre-promo-secondary min-h-[44px] px-5 py-3 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/35 text-white font-bold text-xs sm:text-sm transition cursor-pointer text-center"
-            >
-              Xem quyền lợi &amp; Bảng giá
-            </button>
+            {canViewVipPricing && (
+              <button
+                type="button"
+                onClick={() => navigateTo('vip-pricing')}
+                className="astr-pre-promo-secondary min-h-[44px] px-5 py-3 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/35 text-white font-bold text-xs sm:text-sm transition cursor-pointer text-center"
+              >
+                Xem quyền lợi &amp; Bảng giá
+              </button>
+            )}
           </div>
         </section>
       )}
@@ -339,16 +369,18 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigateTo('vip-roadmap')}
-              className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition cursor-pointer"
-            >
-              <Calendar className="w-4 h-4" />
-              <span>Mở Lộ Trình Tuần PRE</span>
-            </button>
-          </div>
+          {canOpenRoadmap && (
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => navigateTo('vip-roadmap')}
+                className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition cursor-pointer"
+              >
+                <Calendar className="w-4 h-4" />
+                <span>Mở Lộ Trình Tuần PRE</span>
+              </button>
+            </div>
+          )}
         </section>
       )}
 
@@ -455,7 +487,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                 Đăng ký tài khoản để lưu trữ tiến trình học tập và sổ câu sai
               </h3>
               <p className="text-xs text-slate-300 max-w-xl">
-                Khách có thể làm thử 10 câu trắc nghiệm miễn phí. Đăng ký tài khoản chính thức để mở rộng hạn mức luyện tập 30 câu/ngày và kết nối Trợ lý AI.
+                Khách có thể làm thử 10 câu trắc nghiệm miễn phí. Đăng ký tài khoản chính thức để mở rộng hạn mức luyện tập {systemConfig.maxFreePracticeDaily} câu/ngày và kết nối Trợ lý AI ({systemConfig.maxFreeAIQueriesDaily} lượt/ngày).
               </p>
             </div>
             <div className="flex items-center gap-3 shrink-0">
@@ -623,12 +655,14 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                     <Target className="w-4 h-4 text-amber-400" />
                     <span>Mục Tiêu Điểm Số</span>
                   </h3>
-                  <button
-                    onClick={() => navigateTo('onboarding')}
-                    className="text-xs text-cyan-400 hover:underline"
-                  >
-                    Chỉnh sửa
-                  </button>
+                  {canOpenOnboarding && (
+                    <button
+                      onClick={() => navigateTo('onboarding')}
+                      className="text-xs text-cyan-400 hover:underline"
+                    >
+                      Chỉnh sửa
+                    </button>
+                  )}
                 </div>
 
                 <div className="space-y-2.5">
@@ -699,12 +733,14 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                   )}
                 </div>
 
-                <button
-                  onClick={() => navigateTo('vip-roadmap')}
-                  className="w-full mt-2 py-2 text-center text-xs text-indigo-300 hover:text-white hover:bg-white/5 rounded-xl transition"
-                >
-                  Xem toàn bộ lộ trình tuần →
-                </button>
+                {canOpenRoadmap && (
+                  <button
+                    onClick={() => navigateTo('vip-roadmap')}
+                    className="w-full mt-2 py-2 text-center text-xs text-indigo-300 hover:text-white hover:bg-white/5 rounded-xl transition"
+                  >
+                    Xem toàn bộ lộ trình tuần →
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -792,12 +828,14 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                   Tập trung lấp lỗ hổng các chủ đề có điểm thành thạo dưới 60%
                 </p>
               </div>
-              <button
-                onClick={() => navigateTo('practice-setup')}
-                className="text-xs text-cyan-400 hover:underline"
-              >
-                Luyện tập
-              </button>
+              {canPractice && (
+                <button
+                  onClick={() => navigateTo('practice-setup')}
+                  className="text-xs text-cyan-400 hover:underline"
+                >
+                  Luyện tập
+                </button>
+              )}
             </div>
 
             <div className="space-y-3">
@@ -829,12 +867,14 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => navigateTo('practice-setup', { subjectId: wt.subjectId, topic: wt.topic })}
-                      className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-cyan-300 hover:text-white border border-cyan-500/30 font-bold text-xs transition shrink-0"
-                    >
-                      Luyện Ngay
-                    </button>
+                    {canPractice && (
+                      <button
+                        onClick={() => navigateTo('practice-setup', { subjectId: wt.subjectId, topic: wt.topic })}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-cyan-300 hover:text-white border border-cyan-500/30 font-bold text-xs transition shrink-0"
+                      >
+                        Luyện Ngay
+                      </button>
+                    )}
                   </div>
                 ))
               )}
@@ -853,12 +893,14 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                   Đề thi biên soạn đúng cấu trúc 3 phần theo Quyết định 764/QĐ-BGDĐT
                 </p>
               </div>
-              <button
-                onClick={() => navigateTo('exam-catalog')}
-                className="text-xs text-cyan-400 hover:underline"
-              >
-                Tất cả đề
-              </button>
+              {canMockExam && (
+                <button
+                  onClick={() => navigateTo('exam-catalog')}
+                  className="text-xs text-cyan-400 hover:underline"
+                >
+                  Tất cả đề
+                </button>
+              )}
             </div>
 
             <div className="space-y-3">
@@ -879,16 +921,18 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
                     </div>
                   </div>
 
-                  <button
-                    onClick={() => {
-                      setActiveExamId(exam.id);
-                      navigateTo('exam-catalog', { examId: exam.id });
-                    }}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs shadow-md shadow-indigo-500/20 transition flex items-center justify-center gap-1.5 shrink-0"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Làm Bài Ngay</span>
-                  </button>
+                  {canMockExam && (
+                    <button
+                      onClick={() => {
+                        setActiveExamId(exam.id);
+                        navigateTo('exam-catalog', { examId: exam.id });
+                      }}
+                      className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs shadow-md shadow-indigo-500/20 transition flex items-center justify-center gap-1.5 shrink-0"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Làm Bài Ngay</span>
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

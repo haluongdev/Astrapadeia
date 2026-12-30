@@ -13,6 +13,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { getProfileUiVisibility } from '../utils/studentQtvSyncBatch3Helpers';
 import {
   loadStudyReminders,
   saveStudyReminders,
@@ -36,7 +37,8 @@ const DAY_LABELS: Array<{ value: number; label: string }> = [
 ];
 
 export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onClose }) => {
-  const { currentUser, updateProfile, subjects } = useApp();
+  const { currentUser, updateProfile, subjects, navigateTo } = useApp();
+  const profileUi = getProfileUiVisibility(currentUser.role);
 
   const [activeTab, setActiveTab] = useState<'profile' | 'goals' | 'reminders'>('profile');
   const [name, setName] = useState<string>(currentUser.name);
@@ -58,7 +60,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   const [newSlotDays, setNewSlotDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 0]);
 
   const [isBusy, setIsBusy] = useState(false);
-  const [feedbackNotice, setFeedbackNotice] = useState<{ type: 'success' | 'info'; text: string } | null>(null);
+  const [feedbackNotice, setFeedbackNotice] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -72,10 +74,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     setExamDate(currentUser.examDate || '2027-06-25');
     setAllowAIPersonalization(Boolean(currentUser.allowAIPersonalization));
     setReminderConfig(loadStudyReminders(currentUser.id));
-    if (currentUser.role === 'qtnd') setActiveTab('profile');
+    if (!profileUi.showStudyGoalsTab) setActiveTab('profile');
     setFeedbackNotice(null);
 
-    // Đồng bộ ngầm từ backend nếu có PostgreSQL (không báo lỗi khi offline)
+    // Chỉ tải hồ sơ học sinh cho tài khoản có student_profiles (QTV không cần gọi student profile fields)
+    if (profileUi.isQtv) return;
     let cancelled = false;
     authApi.profile().then((result: any) => {
       if (cancelled || !result?.profile) return;
@@ -84,7 +87,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
       if (p.avatar_url) setAvatarDataUrl(p.avatar_url);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [isOpen, currentUser]);
+  }, [isOpen, currentUser, profileUi.isQtv, profileUi.showStudyGoalsTab]);
 
   if (!isOpen) return null;
 
@@ -187,16 +190,62 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     reader.readAsDataURL(file);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (isBusy) return;
+    const trimmedName = name.trim() || currentUser.name;
+    if (trimmedName.length < 2) {
+      setFeedbackNotice({ type: 'error', text: 'Họ và tên cần có tối thiểu 2 ký tự.' });
+      return;
+    }
+
     setIsBusy(true);
+    setFeedbackNotice(null);
+
+    if (profileUi.isQtv) {
+      try {
+        await authApi.updateProfile({ fullName: trimmedName });
+        updateProfile({
+          name: trimmedName,
+          avatar: avatarDataUrl || currentUser.avatar,
+        });
+        setFeedbackNotice({
+          type: 'success',
+          text: 'Đã cập nhật thông tin cơ bản của tài khoản Quản trị viên thành công!',
+        });
+      } catch (err) {
+        setFeedbackNotice({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Không thể lưu thông tin tài khoản lên máy chủ.',
+        });
+      } finally {
+        setIsBusy(false);
+      }
+      return;
+    }
+
+    if (profileUi.isQtnd) {
+      updateProfile({
+        name: trimmedName,
+        avatar: avatarDataUrl || currentUser.avatar,
+        school: school.trim(),
+        province: province.trim(),
+      });
+      void authApi.updateProfile({ fullName: trimmedName }).catch(() => {});
+      setIsBusy(false);
+      setFeedbackNotice({
+        type: 'success',
+        text: 'Đã cập nhật hồ sơ Biên tập viên thành công!',
+      });
+      return;
+    }
+
     const savedScores = Object.fromEntries(
       selectedSubjects.map(subId => [subId, Number(targetScores[subId] ?? 8.5)])
     );
 
     // 1. Lưu ngay vào localStorage (< 20ms) để cập nhật toàn hệ thống tức thì
     updateProfile({
-      name: name.trim() || currentUser.name,
+      name: trimmedName,
       avatar: avatarDataUrl || currentUser.avatar,
       grade,
       school: school.trim(),
@@ -213,7 +262,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     void authApi.updateProfile({
       school: school.trim(),
       province: province.trim(),
-      fullName: name.trim() || currentUser.name,
+      fullName: trimmedName,
       className: className.trim(),
       avatarDataUrl: avatarDataUrl || null,
       grade,
@@ -252,15 +301,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
             <div className="flex items-center gap-2">
               <h3 className="text-lg font-bold text-white font-space">{name}</h3>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase bg-indigo-500/20 text-cyan-300">
-                {currentUser.role === 'qtnd' ? 'QTND · Biên tập viên' : `Lớp ${grade}`}
+                {profileUi.roleBadgeLabel || `Lớp ${grade}`}
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">{currentUser.email}</p>
           </div>
         </div>
 
-        {/* Navigation Tabs (Student has 3 tabs; QTND only shows clean Profile tab) */}
-        {currentUser.role !== 'qtnd' && (
+        {/* Navigation Tabs (chỉ Học sinh có 3 tab; QTV & QTND chỉ hiển thị Hồ sơ cơ bản sạch sẽ) */}
+        {profileUi.showStudyGoalsTab && profileUi.showStudyScheduleReminders && (
           <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-[#090d20] border border-white/10 text-xs">
           <button
             type="button"
@@ -300,7 +349,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
             className={`p-3 rounded-xl border text-xs flex items-center justify-between ${
               feedbackNotice.type === 'success'
                 ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                : 'bg-cyan-500/15 border-cyan-500/30 text-cyan-200'
+                : feedbackNotice.type === 'error'
+                  ? 'bg-rose-500/15 border-rose-500/30 text-rose-200'
+                  : 'bg-cyan-500/15 border-cyan-500/30 text-cyan-200'
             }`}
           >
             <span>{feedbackNotice.text}</span>
@@ -323,47 +374,61 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                   className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-white focus:border-cyan-400 focus:outline-none"
                 />
               </div>
-              <div>
-                <label className="text-slate-300 font-semibold block mb-1">
-                  {currentUser.role === 'qtnd' ? 'Tổ chuyên môn / Bộ môn:' : 'Lớp cụ thể (ví dụ 12A1):'}
-                </label>
-                <input
-                  type="text"
-                  maxLength={40}
-                  value={className}
-                  onChange={e => setClassName(e.target.value)}
-                  placeholder={currentUser.role === 'qtnd' ? 'Ví dụ: Tổ Toán - Tin THPT' : undefined}
-                  className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-white focus:border-cyan-400 focus:outline-none"
-                />
-              </div>
+              {profileUi.isQtv ? (
+                <div>
+                  <label className="text-slate-300 font-semibold block mb-1">Email quản trị:</label>
+                  <input
+                    type="email"
+                    value={currentUser.email}
+                    disabled
+                    className="w-full p-2.5 rounded-xl bg-[#090d20]/60 border border-white/10 text-slate-400 cursor-not-allowed"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="text-slate-300 font-semibold block mb-1">
+                    {profileUi.showQtndOrgFields ? 'Tổ chuyên môn / Bộ môn:' : 'Lớp cụ thể (ví dụ 12A1):'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={className}
+                    onChange={e => setClassName(e.target.value)}
+                    placeholder={profileUi.showQtndOrgFields ? 'Ví dụ: Tổ Toán - Tin THPT' : undefined}
+                    className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-white focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-slate-300 font-semibold block mb-1">
-                  {currentUser.role === 'qtnd' ? 'Đơn vị công tác / Trường:' : 'Trường THPT:'}
-                </label>
-                <input
-                  type="text"
-                  value={school}
-                  onChange={e => setSchool(e.target.value)}
-                  placeholder="Ví dụ: THPT Chu Văn An"
-                  className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-white focus:border-cyan-400 focus:outline-none"
-                />
+            {(profileUi.showStudentAcademicFields || profileUi.showQtndOrgFields) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-300 font-semibold block mb-1">
+                    {profileUi.showQtndOrgFields ? 'Đơn vị công tác / Trường:' : 'Trường THPT:'}
+                  </label>
+                  <input
+                    type="text"
+                    value={school}
+                    onChange={e => setSchool(e.target.value)}
+                    placeholder="Ví dụ: THPT Chu Văn An"
+                    className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-white focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-300 font-semibold block mb-1">Tỉnh / Thành phố:</label>
+                  <input
+                    type="text"
+                    value={province}
+                    onChange={e => setProvince(e.target.value)}
+                    placeholder="Ví dụ: Hà Nội"
+                    className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-white focus:border-cyan-400 focus:outline-none"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="text-slate-300 font-semibold block mb-1">Tỉnh / Thành phố:</label>
-                <input
-                  type="text"
-                  value={province}
-                  onChange={e => setProvince(e.target.value)}
-                  placeholder="Ví dụ: Hà Nội"
-                  className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-white focus:border-cyan-400 focus:outline-none"
-                />
-              </div>
-            </div>
+            )}
 
-            {currentUser.role !== 'qtnd' && (
+            {profileUi.showStudentAcademicFields && (
               <div>
                 <label className="text-slate-300 font-semibold block mb-1">Khối lớp đang học:</label>
                 <div className="flex gap-2">
@@ -385,6 +450,24 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
               </div>
             )}
 
+            {profileUi.isQtv && (
+              <div className="p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/25 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-slate-300">
+                  Cần đổi mật khẩu hoặc tải thông tin tài khoản? Mở trang Cài đặt &amp; Quyền riêng tư của QTV.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    navigateTo('profile-settings');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition cursor-pointer"
+                >
+                  Đổi mật khẩu
+                </button>
+              </div>
+            )}
+
             <div>
               <label className="text-slate-300 font-semibold block mb-1">Ảnh đại diện (PNG, JPEG, WebP; tối đa 200 KB):</label>
               <input
@@ -397,8 +480,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
           </div>
         )}
 
-        {/* TAB 2: Mục tiêu học tập đầy đủ */}
-        {activeTab === 'goals' && (
+        {/* TAB 2: Mục tiêu học tập đầy đủ (chỉ Học sinh) */}
+        {profileUi.showStudyGoalsTab && activeTab === 'goals' && (
           <div className="space-y-4 text-xs">
             <div>
               <label className="text-slate-300 font-semibold block mb-2">
@@ -500,8 +583,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
           </div>
         )}
 
-        {/* TAB 3: Thông báo khung giờ học khi rảnh tùy chọn */}
-        {activeTab === 'reminders' && (
+        {/* TAB 3: Thông báo khung giờ học khi rảnh tùy chọn (chỉ Học sinh) */}
+        {profileUi.showStudyScheduleReminders && activeTab === 'reminders' && (
           <div className="space-y-4 text-xs">
             <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#090d20] border border-white/10">
               <div>
@@ -655,11 +738,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
             Đóng
           </button>
           <button
-            onClick={handleSave}
+            onClick={() => void handleSave()}
             disabled={isBusy}
             className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30 transition"
           >
-            Lưu Thay Đổi
+            {isBusy ? 'Đang lưu...' : 'Lưu Thay Đổi'}
           </button>
         </div>
       </div>

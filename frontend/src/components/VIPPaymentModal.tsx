@@ -23,6 +23,7 @@ import {
   Building2
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { hasActivePermission } from '../routes/screenRegistry';
 import { canInitiateStudentVipCheckout } from '../context/session/useServerSession';
 import { MOCK_PAYMENT_CONFIG } from '../data/mockData';
 import { preApi } from '../services/preApi';
@@ -54,6 +55,8 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     setAuthRedirectTarget,
   } = useApp();
   const isGuestOrNonStudent = !canInitiateStudentVipCheckout(currentUser);
+  const hasVipSelfPermission =
+    currentUser.role === 'guest' || hasActivePermission(currentUser, 'vip.self');
 
   const [plans, setPlans] = useState<VipPlanCard[]>([]);
   const [salesEnabled, setSalesEnabled] = useState<boolean>(systemConfig.enableVIPSale !== false);
@@ -69,7 +72,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     let alive = true;
     setPlansLoading(true);
     setPlansError(null);
-    if (!isGuestOrNonStudent) {
+    if (!isGuestOrNonStudent && hasVipSelfPermission) {
       void refreshTransactions();
     }
     void preApi
@@ -101,7 +104,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     return () => {
       alive = false;
     };
-  }, [isOpen, isGuestOrNonStudent, refreshTransactions, systemConfig.maxVIPAIQueriesDaily]);
+  }, [isOpen, isGuestOrNonStudent, hasVipSelfPermission, refreshTransactions, systemConfig.maxVIPAIQueriesDaily]);
 
   // Pending QR payment state
   const [activeQRTransaction, setActiveQRTransaction] = useState<Transaction | null>(null);
@@ -138,6 +141,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     salesEnabled,
     isGuestOrNonStudent,
     hasSelectedPlan: Boolean(currentPlan),
+    hasVipPermission: hasVipSelfPermission,
   });
 
   // Launch QR Code Checkout
@@ -307,6 +311,20 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
         {/* TAB 1: PLANS SELECTION */}
         {activeTab === 'plans' && (
           <div className="space-y-6">
+            {currentUser.role === 'student' && !hasVipSelfPermission && (
+              <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-500/40 flex items-start gap-3 text-left">
+                <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
+                <div className="text-xs text-rose-100 leading-relaxed space-y-1">
+                  <p className="font-bold text-rose-300 uppercase tracking-wide">
+                    Quyền đăng ký gói PRE đang tạm tắt (vip.self)
+                  </p>
+                  <p>
+                    Quản trị viên hiện đang tạm tắt quyền <span className="font-mono font-bold">vip.self</span> trên vai trò Học sinh. Bạn không thể tạo giao dịch mới cho đến khi quyền này được mở lại.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {!salesEnabled && (
               <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-500/40 flex items-start gap-3 text-left">
                 <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
@@ -554,7 +572,13 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                     className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-400/20 hover:brightness-110 transition interactive-bounce disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <QrCode className="w-4 h-4" />
-                    <span>{salesEnabled ? 'Tạo Mã QR & Thanh Toán Ngay' : 'Đang tạm ngưng mở bán'}</span>
+                    <span>
+                      {!salesEnabled
+                        ? 'Đang tạm ngưng mở bán'
+                        : !hasVipSelfPermission
+                          ? 'Quyền đăng ký PRE đang tạm tắt'
+                          : 'Tạo Mã QR & Thanh Toán Ngay'}
+                    </span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>

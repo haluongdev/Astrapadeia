@@ -76,6 +76,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Thiết lập khối lớp, trường THPT, môn tổ hợp mục tiêu (Toán, Lý, Hóa...) và điểm mong muốn.',
     iconName: 'Target',
     allowedRoles: ['student'],
+    requiredPermissions: ['profile.self'],
     sourceScreens: 'Kích hoạt OTP (04), Cài đặt hồ sơ (20), Trang chủ (01)',
     targetScreens: 'Tổng quan FREE (07), Trang chủ (01), Khóa ôn luyện (08)',
     implementationStatus: 'Hoàn thành'
@@ -88,9 +89,10 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     title: 'Tổng quan FREE',
     path: '/overview',
     category: 'Học tập Học sinh',
-    description: 'Bảng điều khiển cho học sinh gói Miễn phí: theo dõi hạn mức ngày (30 câu, 10 lượt AI), chẩn đoán radar điểm yếu.',
+    description: 'Bảng điều khiển cho học sinh gói Miễn phí: theo dõi hạn mức luyện tập và AI hằng ngày theo cấu hình hệ thống, chẩn đoán radar điểm yếu.',
     iconName: 'LayoutDashboard',
     allowedRoles: ['student', 'guest'],
+    requiredPermissions: ['study.progress', 'study.practice'],
     sourceScreens: 'Trang chủ (01), Navbar Khám Phá, Hồ sơ ban đầu (06)',
     targetScreens: 'Khóa ôn (08), Luyện tập (10), Gói VIP (19)',
     implementationStatus: 'Hoàn thành'
@@ -104,6 +106,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Kho học liệu chương trình lớp 12 theo môn học, khối lớp 10-11-12, tìm kiếm tiếng Việt và phân loại theo chương.',
     iconName: 'BookOpen',
     allowedRoles: ['student', 'guest'],
+    requiredPermissions: ['content.published.view'],
     sourceScreens: 'Trang chủ (01), Navbar, Chi tiết bài học (09), Lộ trình VIP (17)',
     targetScreens: 'Chi tiết bài học (09), Luyện tập (10), Trợ lý AI (18)',
     implementationStatus: 'Hoàn thành'
@@ -117,6 +120,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Không gian học tập chuyên sâu: Lý thuyết trọng tâm, công thức toán/lý có Lightbox phóng to, video bài giảng, ghi chú cá nhân (hỗ trợ học thử bài công khai cho Khách).',
     iconName: 'FileText',
     allowedRoles: ['student', 'guest'],
+    requiredPermissions: ['content.published.view'],
     sourceScreens: 'Thư viện bài học (08), Trang chủ (01 - Bento bài học gần đây)',
     targetScreens: 'Thư viện bài học (08), Luyện tập chuyên đề (10), Trợ lý AI (18)',
     implementationStatus: 'Hoàn thành'
@@ -132,6 +136,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Bộ tạo đề tùy chỉnh: chọn môn, 3 mức tư duy (Nhận biết, Thông hiểu, Vận dụng), 3 dạng câu chuẩn 764, số lượng và chế độ học.',
     iconName: 'PenTool',
     allowedRoles: ['student'],
+    requiredPermissions: ['study.practice'],
     sourceScreens: 'Trang chủ (01), Navbar, Chi tiết bài học (09), Sổ câu sai (12)',
     targetScreens: 'Không gian luyện tập (11), Kết quả luyện & sổ lỗi (12)',
     implementationStatus: 'Hoàn thành'
@@ -145,6 +150,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Phòng luyện tập tương tác cao: đồng hồ bấm giờ, trả lời trắc nghiệm 4 lựa chọn, đúng/sai 4 ý, trả lời ngắn, ghim câu hỏi và hỏi AI.',
     iconName: 'Zap',
     allowedRoles: ['student'],
+    requiredPermissions: ['study.practice'],
     sourceScreens: 'Thiết lập luyện tập (10)',
     targetScreens: 'Kết quả luyện & sổ lỗi (12), Thiết lập luyện tập (10), Trợ lý AI (18)',
     implementationStatus: 'Hoàn thành'
@@ -158,6 +164,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Điểm số theo thang chuẩn, phân tích đúng/sai, lời giải chi tiết và sổ câu sai tự động thu thập.',
     iconName: 'AlertOctagon',
     allowedRoles: ['student'],
+    requiredPermissions: ['study.practice'],
     sourceScreens: 'Không gian luyện tập (11), Kết quả thi thử (15), Trang chủ (01), Navbar',
     targetScreens: 'Thiết lập luyện tập (10), Trợ lý AI (18), Trang chủ (01)',
     implementationStatus: 'Hoàn thành'
@@ -173,6 +180,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Danh mục đề thi thử THPT chuẩn Quyết định 764/QĐ-BGDĐT, xem trước ma trận 3 phần thi và quy định thời gian làm bài.',
     iconName: 'Award',
     allowedRoles: ['student'],
+    requiredPermissions: ['study.practice'],
     sourceScreens: 'Trang chủ (01), Navbar, Kết quả đề thi (15)',
     targetScreens: 'Phiên thi đang làm (14), Kết quả đề thi (15), Gói VIP (19)',
     implementationStatus: 'Hoàn thành'
@@ -186,6 +194,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Phòng thi nghiêm túc: đồng hồ đếm ngược phía máy chủ, tự động lưu đáp án, phiếu trả lời trắc nghiệm điện tử, cảnh báo câu chưa làm.',
     iconName: 'Clock',
     allowedRoles: ['student'],
+    requiredPermissions: ['study.practice'],
     sourceScreens: 'Danh mục đề thi (13)',
     targetScreens: 'Kết quả đề thi (15)',
     implementationStatus: 'Hoàn thành'
@@ -199,6 +208,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Bảng điểm chính xác 3 phần, biểu đồ phổ điểm toàn quốc mô phỏng, phân tích chuyên đề và cơ chế xem lại bài làm.',
     iconName: 'BarChart3',
     allowedRoles: ['student'],
+    requiredPermissions: ['study.practice'],
     sourceScreens: 'Phiên thi đang làm (14), Danh mục đề thi (13)',
     targetScreens: 'Danh mục đề thi (13), Sổ câu sai (12), Trang chủ (01)',
     implementationStatus: 'Hoàn thành'
@@ -214,6 +224,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Mốc thời gian kỳ thi 2026, sổ tay công thức cốt lõi, bẫy lý thuyết thường gặp và bảng đánh giá mức độ thành thạo chủ đề.',
     iconName: 'Layers',
     allowedRoles: ['student'],
+    requiredPermissions: ['study.progress', 'study.review'],
     sourceScreens: 'Trang chủ (01), Navbar',
     targetScreens: 'Lộ trình tuần VIP (17), Thiết lập luyện tập (10), Danh mục đề (13)',
     implementationStatus: 'Hoàn thành'
@@ -229,6 +240,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     badge: 'PRE',
     isVIPOnly: true,
     allowedRoles: ['student'],
+    requiredPermissions: ['study.progress'],
     sourceScreens: 'Trang chủ (01), Navbar Khám Phá, Ôn tập tổng hợp (16)',
     targetScreens: 'Thư viện bài học (08), Thiết lập luyện tập (10), Gói PRE (19)',
     implementationStatus: 'Hoàn thành'
@@ -243,6 +255,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     iconName: 'Bot',
     badge: 'AI',
     allowedRoles: ['student'],
+    requiredPermissions: ['ai.self'],
     sourceScreens: 'Trang chủ (01), Navbar, Chi tiết bài học (09), Sổ câu sai (12), Luyện tập (11)',
     targetScreens: 'Trang chủ (01), Thư viện bài học (08), Thiết lập luyện tập (10)',
     implementationStatus: 'Hoàn thành'
@@ -257,6 +270,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     iconName: 'Crown',
     badge: 'HOT',
     allowedRoles: ['student', 'guest'],
+    requiredPermissions: ['vip.self'],
     sourceScreens: 'Trang chủ (01), Navbar, Modal nâng cấp PRE, Tổng quan (07)',
     targetScreens: 'Tổng quan FREE (07), Trang chủ (01)',
     implementationStatus: 'Hoàn thành'
@@ -270,6 +284,7 @@ export const SCREEN_REGISTRY: ScreenMetadata[] = [
     description: 'Thông tin cá nhân, cập nhật mục tiêu điểm số, tùy chọn quyền riêng tư, tải bản sao dữ liệu (Luật 2025) và trạng thái gói thuê bao.',
     iconName: 'Settings',
     allowedRoles: ['student', 'qtnd', 'qtv'],
+    requiredPermissions: ['profile.self'],
     sourceScreens: 'Trang chủ (01), Avatar Menu',
     targetScreens: 'Hồ sơ ban đầu (06), Gói VIP (19), Trang chủ (01)',
     implementationStatus: 'Hoàn thành'
@@ -482,6 +497,26 @@ export function hasAnyPermission(
   return required.some((perm) => user.permissions!.includes(perm));
 }
 
+/**
+ * Checks whether a logged-in user holds `permission` once server permissions are hydrated.
+ * - Guest users always return `false` (public/guest flows are handled explicitly by role).
+ * - Logged-in users whose `permissions` array is not yet hydrated (`undefined`) default to `true`
+ *   to avoid premature UI lockouts before `/api/auth/me` settles.
+ * - Once `Array.isArray(user.permissions)` is true, strictly enforces `user.permissions.includes(permission)`.
+ */
+export function hasActivePermission(
+  user: { role: UserRole; permissions?: string[] } | null | undefined,
+  permission: string
+): boolean {
+  if (!user || user.role === 'guest' || !permission) {
+    return false;
+  }
+  if (!Array.isArray(user.permissions)) {
+    return true;
+  }
+  return user.permissions.includes(permission);
+}
+
 export function canAccessScreen(
   user: { role: UserRole; vipTier: VIPTier; vipExpiresAt?: string | null; permissions?: string[] },
   screen: ScreenId | ScreenMetadata
@@ -534,7 +569,7 @@ export function canAccessScreen(
     };
   }
 
-  // 3.5. Dynamic server-backed RBAC permission check (enforced whenever `user.permissions` is hydrated)
+  // 3.5. Dynamic server-backed RBAC permission check (Step 2 already returned for Guest, so only logged-in users reach here)
   if (
     meta.requiredPermissions &&
     meta.requiredPermissions.length > 0 &&

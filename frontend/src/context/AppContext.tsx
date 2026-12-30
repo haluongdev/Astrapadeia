@@ -22,6 +22,11 @@ import {
   type AuthRedirectTarget,
 } from '../utils/studentPhase4Helpers';
 import {
+  createEmptyWeeklyPlan,
+  shouldResetTransientLearningRam,
+} from '../utils/studentQtvSyncBatch3Helpers';
+import { hasActivePermission } from '../routes/screenRegistry';
+import {
   clearActiveSession,
   findAccountByIdentifier,
   getStoredAccounts,
@@ -256,7 +261,7 @@ interface AppContextType {
     content: string,
     relatedId?: string,
     extra?: { questionId?: string; lessonId?: string; examId?: string }
-  ) => void;
+  ) => Promise<{ ok: boolean; error?: string; status?: number }>;
   feedbackModalOpen: boolean;
   feedbackModalContext: FeedbackContext | null;
   openFeedbackModal: (context?: FeedbackContext) => void;
@@ -451,13 +456,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [weakTopics, setWeakTopics] = useState<WeakTopic[]>([]);
 
   // Weekly study plan (khởi tạo rỗng an toàn, tránh kế hoạch giả cứng 16/03/2026)
-  const [weeklyPlan, setWeeklyPlan] = useState<WeeklyStudyPlan>({
-    weekNumber: 1,
-    startDate: '',
-    endDate: '',
-    focusTopics: [],
-    tasks: [],
-  });
+  const [weeklyPlan, setWeeklyPlan] = useState<WeeklyStudyPlan>(createEmptyWeeklyPlan);
 
   // AI chat
   const INITIAL_AI_WELCOME: AIChatMessage = {
@@ -479,7 +478,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     // Tách bạch phân quyền: chỉ học sinh (feedback.send) và QTND (feedback.manage) tải danh sách phản hồi; QTV và khách không gọi API này.
-    if (currentUser.id === 'guest' || currentUser.role === 'qtv') {
+    const canListFeedback =
+      currentUser.id !== 'guest' &&
+      currentUser.role !== 'qtv' &&
+      (hasActivePermission(currentUser, 'feedback.send') ||
+        hasActivePermission(currentUser, 'feedback.manage'));
+    if (!canListFeedback) {
       setFeedbacks(INITIAL_FEEDBACKS);
       return;
     }
@@ -509,7 +513,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
     };
-  }, [currentUser.id, currentUser.role]);
+  }, [currentUser.id, currentUser.role, currentUser.permissions]);
 
   // System Config (đồng bộ động từ `system_settings` qua GET /api/pre/plans & GET /api/ai/status)
   const [systemConfig, setSystemConfig] = useState<SystemConfig>({
@@ -519,7 +523,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     enableAI: true,
     enableVIPSale: true,
     maxFreePracticeDaily: DEFAULT_SYSTEM_LIMITS.maxFreePracticeDaily,
-    maxFreeMistakeBookLimit: 50,
+    maxFreeMistakeBookLimit: DEFAULT_SYSTEM_LIMITS.maxFreeMistakeBookLimit,
     maxFreeAIQueriesDaily: DEFAULT_SYSTEM_LIMITS.maxFreeAIQueriesDaily,
     maxVIPAIQueriesDaily: DEFAULT_SYSTEM_LIMITS.maxVIPAIQueriesDaily,
   });
@@ -646,11 +650,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [learningScope]);
 
-  // Reset serverAiDailyLimit mỗi khi đổi tài khoản hoặc hạng VIP (vd: QTV cấp/thu hồi VIP qua visibilitychange)
-  // để giao diện không giữ hạn mức cũ trước khi `aiApi.status()` trả về số mới.
+  // Dọn sạch RAM tạm thời (AI chat, quota, weakTopics, weeklyPlan, transactions) khi đổi tài khoản
+  // hoặc khi phiên bị đẩy về `guest` sau 401 (khóa tài khoản / buộc đăng xuất / hết phiên nhàn rỗi).
+  const prevTransientUserIdRef = useRef<string>(learningUserId);
   useEffect(() => {
     setServerAiDailyLimit(null);
-    if (learningUserId === 'guest' || learningRole !== 'student') {
+    const shouldReset = shouldResetTransientLearningRam(
+      prevTransientUserIdRef.current,
+      learningUserId,
+      learningRole
+    );
+    prevTransientUserIdRef.current = learningUserId;
+
+    if (shouldReset) {
+      setAiMessages([INITIAL_AI_WELCOME]);
+      setAiSessionId(null);
+      setAiDailyUsage(0);
+      setWeakTopics([]);
+      setWeeklyPlan(createEmptyWeeklyPlan());
+      setTransactions([]);
+    }
+
+    if (learningUserId === 'guest' || learningRole === 'guest') {
+      setTransactions([]);
+      if (shouldReset) {
+        setCompletedLessonIds([]);
+        setFavoriteLessonIds([]);
+        setLessonNotes({});
+        setMistakeItems([]);
+        setExamSubmissions([]);
+        setActiveExamSessionState(null);
+        setActivePracticeSessionState(null);
+        setFeedbacks(INITIAL_FEEDBACKS);
+      }
+    } else if (learningRole !== 'student') {
       setTransactions([]);
     }
   }, [learningUserId, learningRole, learningVipTier]);
@@ -1342,8 +1375,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMistakeItems([]);
     setExamSubmissions([]);
     setWeakTopics([]);
+    setWeeklyPlan(createEmptyWeeklyPlan());
     setAiSessionId(null);
+    setAiDailyUsage(0);
+    setServerAiDailyLimit(null);
     setAiMessages([INITIAL_AI_WELCOME]);
+    setTransactions([]);
     setFeedbacks(INITIAL_FEEDBACKS);
     setUserGameStats(INITIAL_GAME_STATS);
     setGameQuests(INITIAL_GAME_QUESTS);
@@ -2275,43 +2312,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuditLogs(prev => [log, ...prev]);
   };
 
-  const submitFeedback = (
+  const submitFeedback = async (
     type: 'question_error' | 'lesson_error' | 'general',
     content: string,
     relatedId?: string,
     extra?: { questionId?: string; lessonId?: string; examId?: string }
-  ) => {
-    const effectiveRelatedId = relatedId || extra?.questionId || extra?.lessonId || extra?.examId;
-    const tempId = `FB-${Math.floor(100 + Math.random() * 900)}`;
-    const fb: FeedbackReport = {
-      id: tempId,
-      userId: currentUser.id,
-      type,
-      relatedId: effectiveRelatedId,
-      content,
-      status: 'new',
-      createdAt: new Date().toLocaleString('vi-VN')
-    };
-    setFeedbacks(prev => [fb, ...prev]);
+  ): Promise<{ ok: boolean; error?: string; status?: number }> => {
+    if (currentUser.id === 'guest' || currentUser.role === 'guest') {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Vui lòng đăng nhập tài khoản để gửi phản hồi.',
+      };
+    }
 
-    if (currentUser.id !== 'guest') {
-      feedbackApi
-        .create({
-          type,
-          content,
-          relatedId: effectiveRelatedId,
-          questionId: extra?.questionId,
-          lessonId: extra?.lessonId,
-          examId: extra?.examId,
-        })
-        .then(res => {
-          if (res?.ok && res.item?.id) {
-            setFeedbacks(prev =>
-              prev.map(item => (item.id === tempId ? { ...item, id: String(res.item.id), createdAt: res.item.createdAt || item.createdAt } : item))
-            );
-          }
-        })
-        .catch(() => {});
+    if (!hasActivePermission(currentUser, 'feedback.send')) {
+      return {
+        ok: false,
+        status: 403,
+        error:
+          'Quyền gửi phản hồi (feedback.send) hiện đang bị Quản trị viên tạm tắt trên tài khoản của bạn.',
+      };
+    }
+
+    const effectiveRelatedId = relatedId || extra?.questionId || extra?.lessonId || extra?.examId;
+    try {
+      const res = await feedbackApi.create({
+        type,
+        content,
+        relatedId: effectiveRelatedId,
+        questionId: extra?.questionId,
+        lessonId: extra?.lessonId,
+        examId: extra?.examId,
+      });
+
+      if (!res?.ok) {
+        return {
+          ok: false,
+          error: 'Máy chủ không xác nhận tiếp nhận phản hồi. Vui lòng thử lại.',
+        };
+      }
+
+      const createdFb: FeedbackReport = {
+        id: res.item?.id ? String(res.item.id) : `FB-${Date.now()}`,
+        userId: currentUser.id,
+        type,
+        relatedId: effectiveRelatedId,
+        content,
+        status: 'new',
+        createdAt: res.item?.createdAt || new Date().toLocaleString('vi-VN'),
+      };
+      setFeedbacks(prev => [createdFb, ...prev]);
+      return { ok: true };
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 403) {
+          return {
+            ok: false,
+            status: 403,
+            error:
+              err.message ||
+              'Bạn không có quyền gửi phản hồi (feedback.send) do Quản trị viên đã tạm tắt.',
+          };
+        }
+        return {
+          ok: false,
+          status: err.status,
+          error: err.message || 'Không thể gửi phản hồi lên máy chủ. Vui lòng thử lại.',
+        };
+      }
+      return {
+        ok: false,
+        error:
+          err instanceof Error && err.message
+            ? err.message
+            : 'Không thể kết nối máy chủ để gửi phản hồi. Vui lòng thử lại.',
+      };
     }
   };
 

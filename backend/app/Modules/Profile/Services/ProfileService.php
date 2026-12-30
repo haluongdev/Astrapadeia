@@ -69,14 +69,14 @@ final class ProfileService
 
     /**
      * @param array<string, mixed> $account
-     * @return array{profile: array<string, mixed>}
+     * @return array{profile: array<string, mixed>|null, user?: array<string, mixed>}
      */
     public function updateProfile(array $account, mixed $body): array
     {
         $patch = ProfileValidator::validateUpdate($body);
         $accountId = (string)$account['id'];
 
-        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId, $patch): array {
+        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($account, $accountId, $patch): array {
             $repo = new ProfileRepository($pdo);
             $prevProfile = $repo->findByAccount($accountId);
             if ($patch['touchesAccount']) {
@@ -84,6 +84,28 @@ final class ProfileService
             }
             $profile = $repo->upsertStudentProfile(array_merge(['accountId' => $accountId], $patch));
             if ($profile === null) {
+                $isBasicAccountOnlyUpdate =
+                    $patch['fullName'] !== null
+                    && $patch['grade'] === null
+                    && $patch['school'] === null
+                    && $patch['province'] === null
+                    && $patch['selectedSubjects'] === null
+                    && $patch['targetScoresJson'] === null
+                    && $patch['targetExamDate'] === null
+                    && $patch['aiPersonalization'] === null
+                    && $patch['className'] === null
+                    && $patch['avatarDataUrl'] === null;
+                if ($isBasicAccountOnlyUpdate) {
+                    (new AuditLogRepository($pdo))->record($accountId, 'PROFILE_UPDATE', $accountId, [
+                        'touchesAccount' => true,
+                        'aiPersonalizationChanged' => false,
+                    ]);
+                    $updatedAccount = array_merge($account, ['full_name' => $patch['fullName']]);
+                    return [
+                        'profile' => null,
+                        'user' => self::publicUser($pdo, $updatedAccount),
+                    ];
+                }
                 throw new BadRequestException('Tài khoản không có quyền lưu hồ sơ Student');
             }
             $audit = new AuditLogRepository($pdo);
@@ -228,7 +250,7 @@ final class ProfileService
         }
         return array_merge([
             'exportedAt' => gmdate('Y-m-d\TH:i:s.v\Z'),
-            'scope' => 'Account, student profile, and deletion requests only; learning activity export not yet supported',
+            'scope' => 'Account, profile, deletion requests, lesson progress, attempts, and mistake notebook',
         ], $data);
     }
 }

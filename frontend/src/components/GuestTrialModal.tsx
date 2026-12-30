@@ -10,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { learningApi, type ApiQuestion } from '../services/learningApi';
+import { useApp } from '../context/AppContext';
 import { RichLessonContent } from './common/RichLessonContent';
 import { resolveQuestionImageUrl } from './admin/qtnd/qtndTypes';
 
@@ -32,6 +33,7 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
   onClose,
   onSignUpAsStudent,
 }) => {
+  const { systemConfig } = useApp();
   const [trialQuestions, setTrialQuestions] = useState<ApiQuestion[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -146,7 +148,7 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
               Hiện chưa có câu hỏi làm thử công khai
             </h3>
             <p className="text-xs text-slate-400 max-w-md mx-auto">
-              Hãy đăng ký tài khoản Học sinh miễn phí (30 câu luyện tập/ngày + kho bài giảng công khai) để truy cập đầy đủ ngân hàng câu hỏi THPT.
+              Hãy đăng ký tài khoản Học sinh miễn phí ({systemConfig.maxFreePracticeDaily} câu luyện tập/ngày + kho bài giảng công khai) để truy cập đầy đủ ngân hàng câu hỏi THPT.
             </p>
             <button
               type="button"
@@ -282,7 +284,7 @@ export const GuestTrialModal: React.FC<GuestTrialModalProps> = ({
                 câu hỏi công khai.
               </p>
               <p className="text-xs text-slate-400 max-w-md mx-auto">
-                Đăng ký tài khoản Học Sinh chính thức để mở khóa 30 câu luyện tập miễn phí/ngày, sổ tay lỗi sai lặp lại ngắt quãng và Trợ lý AI Cosmos.
+                Đăng ký tài khoản Học Sinh chính thức để mở khóa {systemConfig.maxFreePracticeDaily} câu luyện tập miễn phí/ngày, sổ tay lỗi sai lặp lại ngắt quãng và Trợ lý AI Cosmos.
               </p>
             </div>
 

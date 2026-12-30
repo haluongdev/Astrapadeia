@@ -26,7 +26,7 @@ import { learningApi, type ApiCourse, type ApiCourseEnrollment, type ApiLesson }
 import { matchesVietnameseSearch } from '../utils/contentAccess';
 import { normalizeServerSubjectId } from '../utils/loadLearningResource';
 import { evaluateLessonDetailAccess } from '../utils/studentPhase2Helpers';
-import { getScreenMetadata } from '../routes/screenRegistry';
+import { getScreenMetadata, hasActivePermission } from '../routes/screenRegistry';
 import { AccessGuard } from './common/AccessGuard';
 import { LessonStudyWorkspace } from './learning/LessonStudyWorkspace';
 import { SubjectVisualShowcase } from './learning/SubjectVisualShowcase';
@@ -46,6 +46,7 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
     lessons,
     questions,
     currentUser,
+    systemConfig,
     completedLessonIds,
     favoriteLessonIds,
     lessonNotes,
@@ -59,6 +60,9 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
     activeLessonId,
     setActiveLessonId
   } = useApp();
+
+  const hasVipPermission =
+    currentUser.role === 'guest' || hasActivePermission(currentUser, 'vip.self');
 
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(() => screenParams?.subjectId || 'toan');
   const [selectedGrade, setSelectedGrade] = useState<number>(12);
@@ -306,6 +310,9 @@ export const LearningModule: React.FC<LearningModuleProps> = ({
               : 'Vui lòng đăng nhập tài khoản học sinh để mở bài giảng này.',
           }}
           screenParams={{ lessonId: activeLesson.id }}
+          maxFreePracticeDaily={systemConfig.maxFreePracticeDaily}
+          enableVIPSale={systemConfig.enableVIPSale}
+          hasVipPermission={hasVipPermission}
           onSaveAuthRedirect={setAuthRedirectTarget}
           navigateTo={navigateTo}
           onOpenVIPModal={onOpenVIPModal}

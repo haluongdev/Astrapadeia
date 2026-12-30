@@ -29,6 +29,8 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { hasActivePermission } from '../routes/screenRegistry';
+import { getVipUpgradeCtaState } from '../utils/studentQtvSyncBatch3Helpers';
 import { RichLessonContent } from './common/RichLessonContent';
 import { resolveQuestionImageUrl } from '../utils/questionMedia';
 import {
@@ -147,6 +149,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
 }) => {
   const {
     currentUser,
+    systemConfig,
     subjects: contextSubjects,
     questions,
     examSubmissions,
@@ -157,6 +160,17 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
     screenParams,
     navigateTo
   } = useApp();
+
+  const canPractice = hasActivePermission(currentUser, 'study.practice');
+  const canAskAi = hasActivePermission(currentUser, 'ai.self');
+  const canSendFeedback = hasActivePermission(currentUser, 'feedback.send');
+  const canUseVip = hasActivePermission(currentUser, 'vip.self');
+  const vipCta = getVipUpgradeCtaState({
+    enableVIPSale: systemConfig.enableVIPSale,
+    isVip: currentUser.vipTier === 'vip',
+    hasVipPermission: canUseVip,
+    defaultLabel: 'Nâng Cấp PRE Để Mở Đề Này',
+  });
 
   // 1. Catalog & Filters state (fetched from PostgreSQL)
   const [dbExams, setDbExams] = useState<ApiExam[]>([]);
@@ -699,13 +713,23 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
       return;
     }
 
+    if (!canPractice) {
+      setShowPreExamModal(false);
+      setExamError('Quyền thi thử & luyện tập (study.practice) hiện đang bị Quản trị viên tạm tắt trên vai trò của bạn.');
+      return;
+    }
+
     if (
       selectedExamDetail.muc_truy_cap === 'vip' &&
       currentUser.vipTier !== 'vip' &&
       !selectedStudentStatus?.isVipAccount
     ) {
       setShowPreExamModal(false);
-      onOpenVIPModal();
+      if (vipCta.disabled) {
+        setExamError(vipCta.detailMessage || 'Đề thi yêu cầu gói PRE. Hiện không thể đăng ký mới gói PRE.');
+      } else {
+        onOpenVIPModal();
+      }
       return;
     }
 
@@ -767,7 +791,11 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
       const rawMsg = err instanceof Error ? err.message : 'Không thể bắt đầu bài thi.';
       if (code === 'VIP_REQUIRED' || rawMsg.includes('VIP')) {
         setShowPreExamModal(false);
-        onOpenVIPModal();
+        if (vipCta.disabled) {
+          setExamError(vipCta.detailMessage || rawMsg);
+        } else {
+          onOpenVIPModal();
+        }
       } else if (code === 'MAX_ATTEMPTS_REACHED') {
         setShowPreExamModal(false);
         setExamError(rawMsg || 'Bạn đã sử dụng hết số lượt làm bài tối đa của đề thi này.');
@@ -2062,51 +2090,55 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                       )}
 
                       <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openFeedbackModal({
-                              type: 'question_error',
-                              questionId: item.questionId,
-                              examId: serverResult.examId,
-                              label: `Câu ${idx + 1} · ${serverResult.examTitle}`,
-                            })
-                          }
-                          className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-rose-500/15 text-slate-300 hover:text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition border border-white/10 hover:border-rose-400/30 cursor-pointer"
-                        >
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          <span>Báo lỗi câu này</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            const resolvedUiSubject = normalizeServerSubjectId(
-                              item.subjectId || serverResult.subjectId || activeExam?.ma_mon || 'TOAN',
-                            );
-                            onAskAIQuestion({
-                              id: item.questionId,
-                              subjectId: resolvedUiSubject,
-                              grade: 12,
-                              chapterId: item.topicId,
-                              topic: item.topicName || item.topicId,
-                              type:
-                                item.format === 'dung_sai'
-                                  ? 'true_false'
-                                  : item.format === 'tra_loi_ngan'
-                                  ? 'short_answer'
-                                  : 'choice',
-                              level: 'nhan_biet',
-                              content: item.content || '',
-                              explanation: item.explanation || '',
-                              accessTier: 'free',
-                              status: 'published',
-                              points: item.maxScore,
-                            });
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 text-cyan-300 text-xs font-semibold flex items-center gap-1.5 transition border border-cyan-400/30 cursor-pointer"
-                        >
-                          <Bot className="w-3.5 h-3.5" />
-                          <span>Hỏi Trợ Lý AI Về Câu Này</span>
-                        </button>
+                        {canSendFeedback && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openFeedbackModal({
+                                type: 'question_error',
+                                questionId: item.questionId,
+                                examId: serverResult.examId,
+                                label: `Câu ${idx + 1} · ${serverResult.examTitle}`,
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-rose-500/15 text-slate-300 hover:text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition border border-white/10 hover:border-rose-400/30 cursor-pointer"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            <span>Báo lỗi câu này</span>
+                          </button>
+                        )}
+                        {canAskAi && (
+                          <button
+                            onClick={() => {
+                              const resolvedUiSubject = normalizeServerSubjectId(
+                                item.subjectId || serverResult.subjectId || activeExam?.ma_mon || 'TOAN',
+                              );
+                              onAskAIQuestion({
+                                id: item.questionId,
+                                subjectId: resolvedUiSubject,
+                                grade: 12,
+                                chapterId: item.topicId,
+                                topic: item.topicName || item.topicId,
+                                type:
+                                  item.format === 'dung_sai'
+                                    ? 'true_false'
+                                    : item.format === 'tra_loi_ngan'
+                                    ? 'short_answer'
+                                    : 'choice',
+                                level: 'nhan_biet',
+                                content: item.content || '',
+                                explanation: item.explanation || '',
+                                accessTier: 'free',
+                                status: 'published',
+                                points: item.maxScore,
+                              });
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 text-cyan-300 text-xs font-semibold flex items-center gap-1.5 transition border border-cyan-400/30 cursor-pointer"
+                          >
+                            <Bot className="w-3.5 h-3.5" />
+                            <span>Hỏi Trợ Lý AI Về Câu Này</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -2275,21 +2307,23 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                       <span className="text-xs text-amber-300 font-bold font-mono">
                         Điểm tối đa: {currentQ.points}đ
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openFeedbackModal({
-                            type: 'question_error',
-                            questionId: currentQ.id,
-                            examId: activeExam?.ma_de,
-                            label: `Câu ${currentQuestionIndex + 1} · ${activeExam?.tieu_de || ''}`,
-                          })
-                        }
-                        title="Báo lỗi câu hỏi / đề thi"
-                        className="p-1.5 rounded-xl border border-white/10 bg-white/5 text-slate-400 hover:text-rose-300 hover:border-rose-400/40 transition cursor-pointer"
-                      >
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                      </button>
+                      {canSendFeedback && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openFeedbackModal({
+                              type: 'question_error',
+                              questionId: currentQ.id,
+                              examId: activeExam?.ma_de,
+                              label: `Câu ${currentQuestionIndex + 1} · ${activeExam?.tieu_de || ''}`,
+                            })
+                          }
+                          title="Báo lỗi câu hỏi / đề thi"
+                          className="p-1.5 rounded-xl border border-white/10 bg-white/5 text-slate-400 hover:text-rose-300 hover:border-rose-400/40 transition cursor-pointer"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <button
                         onClick={() => handleToggleFlag(currentQ.id)}
                         data-testid="flag-question-btn"

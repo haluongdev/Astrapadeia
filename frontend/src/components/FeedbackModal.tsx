@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { MessageSquare, X, Send, Link2, Lock, History, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
+import { MessageSquare, X, Send, Link2, Lock, History, CheckCircle2, Clock, RefreshCw, AlertTriangle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { hasActivePermission } from '../routes/screenRegistry';
 import { feedbackApi, type FeedbackRow } from '../services/adminApi';
+import { ApiError } from '../services/http/apiClient';
 import {
   resolveFeedbackPayload,
   type FeedbackContext,
@@ -33,10 +35,17 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, c
   } = useApp();
   const effectiveContext = context ?? feedbackModalContext;
   const isGuest = currentUser.id === 'guest' || currentUser.role === 'guest';
+  const canSendFeedback = !isGuest && hasActivePermission(currentUser, 'feedback.send');
+  const canReadFeedbackHistory =
+    !isGuest &&
+    (hasActivePermission(currentUser, 'feedback.send') ||
+      hasActivePermission(currentUser, 'feedback.manage'));
 
   const [activeTab, setActiveTab] = useState<'compose' | 'history'>('compose');
   const [feedbackType, setFeedbackType] = useState<FeedbackType>('general');
   const [content, setContent] = useState<string>('');
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<string>('');
   const [submitted, setSubmitted] = useState<boolean>(false);
 
   const [historyItems, setHistoryItems] = useState<FeedbackRow[]>([]);
@@ -45,13 +54,31 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, c
 
   const loadMyFeedbackHistory = async () => {
     if (isGuest) return;
+    if (!canReadFeedbackHistory) {
+      setHistoryItems([]);
+      setHistoryError(
+        'Quyền xem & gửi phản hồi (feedback.send) hiện đang bị Quản trị viên tạm tắt trên tài khoản của bạn.'
+      );
+      return;
+    }
     setHistoryLoading(true);
     setHistoryError('');
     try {
       const res = await feedbackApi.list();
       setHistoryItems(Array.isArray(res?.items) ? res.items : []);
-    } catch {
-      setHistoryError('Không tải được lịch sử góp ý từ máy chủ.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        setHistoryError(
+          err.message ||
+            'Bạn không có quyền truy cập lịch sử phản hồi (feedback.send) do Quản trị viên đã tạm tắt.'
+        );
+      } else {
+        setHistoryError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Không tải được lịch sử góp ý từ máy chủ.'
+        );
+      }
     } finally {
       setHistoryLoading(false);
     }
@@ -60,6 +87,8 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, c
   useEffect(() => {
     if (!isOpen) return;
     setSubmitted(false);
+    setSubmitError('');
+    setSubmitting(false);
     if (effectiveContext?.initialTab === 'history' || effectiveContext?.focusFeedbackId) {
       setActiveTab('history');
     } else {
@@ -99,14 +128,30 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, c
   if (effectiveContext?.lessonId) contextParts.push(`Bài giảng: ${effectiveContext.lessonId}`);
   const contextTag = contextParts.length > 0 ? contextParts.join(' · ') : null;
 
-  const handleSubmit = () => {
-    if (isGuest || !content.trim()) return;
+  const handleSubmit = async () => {
+    if (isGuest || submitting || !content.trim()) return;
+    if (!canSendFeedback) {
+      setSubmitError(
+        'Quyền gửi phản hồi (feedback.send) hiện đang bị Quản trị viên tạm tắt trên vai trò của bạn.'
+      );
+      return;
+    }
+    setSubmitting(true);
+    setSubmitError('');
     const payload = resolveFeedbackPayload(feedbackType, effectiveContext);
-    submitFeedback(payload.type, content.trim(), payload.relatedId, {
+    const res = await submitFeedback(payload.type, content.trim(), payload.relatedId, {
       questionId: payload.questionId,
       lessonId: payload.lessonId,
       examId: payload.examId,
     });
+    setSubmitting(false);
+    if (!res.ok) {
+      setSubmitted(false);
+      setSubmitError(
+        res.error || 'Không thể gửi phản hồi lên máy chủ. Vui lòng thử lại sau.'
+      );
+      return;
+    }
     setSubmitted(true);
     setContent('');
     setTimeout(() => {
@@ -309,13 +354,39 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, c
               </div>
             )}
 
+            {!canSendFeedback && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2.5"
+              >
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="font-bold text-rose-300">Chức năng gửi phản hồi đang bị tạm tắt</div>
+                  <p>
+                    Quyền <span className="font-mono font-bold">feedback.send</span> hiện đã bị Quản trị viên tạm tắt trên vai trò của bạn nên không thể gửi báo lỗi hoặc góp ý mới.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {submitError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>{submitError}</span>
+              </div>
+            )}
+
             <div className="space-y-3 text-xs">
               <div>
                 <label className="text-slate-400 block mb-1">Loại phản hồi:</label>
                 <select
                   value={feedbackType}
+                  disabled={!canSendFeedback || submitting}
                   onChange={e => setFeedbackType(e.target.value as FeedbackType)}
-                  className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-white focus:outline-none"
+                  className="w-full p-2.5 rounded-xl bg-[#090d20] border border-white/10 text-white focus:outline-none disabled:opacity-50"
                 >
                   <option value="general">Góp ý tính năng &amp; trải nghiệm</option>
                   <option value="question_error">Báo lỗi câu hỏi hoặc đề thi</option>
@@ -328,9 +399,13 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, c
                 <textarea
                   rows={4}
                   value={content}
-                  onChange={e => setContent(e.target.value)}
+                  disabled={!canSendFeedback || submitting}
+                  onChange={e => {
+                    setContent(e.target.value);
+                    if (submitError) setSubmitError('');
+                  }}
                   placeholder="Mô tả lỗi sai đề, sai đáp án, công thức hiển thị chưa đúng hoặc đề xuất cải tiến..."
-                  className="w-full p-3 rounded-xl bg-[#090d20] border border-white/10 text-white focus:border-cyan-400 focus:outline-none"
+                  className="w-full p-3 rounded-xl bg-[#090d20] border border-white/10 text-white focus:border-cyan-400 focus:outline-none disabled:opacity-50"
                 />
               </div>
             </div>
@@ -351,12 +426,12 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, c
                 </button>
                 <button
                   type="button"
-                  disabled={content.trim().length < 3}
-                  onClick={handleSubmit}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  disabled={!canSendFeedback || submitting || content.trim().length < 3}
+                  onClick={() => void handleSubmit()}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Gửi Phản Hồi</span>
+                  <span>{submitting ? 'Đang gửi...' : 'Gửi Phản Hồi'}</span>
                 </button>
               </div>
             )}

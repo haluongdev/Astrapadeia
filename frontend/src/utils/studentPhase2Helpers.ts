@@ -2,6 +2,7 @@ import type { Lesson, Transaction, UserProfile } from '../types';
 
 export const DEFAULT_SYSTEM_LIMITS = {
   maxFreePracticeDaily: 30,
+  maxFreeMistakeBookLimit: 50,
   maxFreeAIQueriesDaily: 10,
   maxVIPAIQueriesDaily: 50,
 } as const;

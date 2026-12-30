@@ -42,6 +42,7 @@ import {
   getScreenMetadata,
   SCREEN_REGISTRY,
   canAccessScreen,
+  hasActivePermission,
   hasAnyPermission,
 } from "../routes/screenRegistry";
 import { ThemeToggle } from "./common/ThemeToggle";
@@ -59,6 +60,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const {
     currentUser,
+    systemConfig,
     activeScreenId,
     screenParams,
     navigateTo,
@@ -68,6 +70,14 @@ export const Navbar: React.FC<NavbarProps> = ({
     openFeedbackModal,
     setSearchPaletteOpen,
   } = useApp();
+
+  const canSendFeedback =
+    currentUser.role === "guest" || hasActivePermission(currentUser, "feedback.send");
+  const canEditProfileSelf =
+    (currentUser.role === "student" || currentUser.role === "qtnd") &&
+    hasActivePermission(currentUser, "profile.self");
+  const isVipMaintenanceForVisitor =
+    !systemConfig.enableVIPSale && currentUser.vipTier !== "vip";
 
   // Đăng xuất tức thì < 50ms: xóa phiên ngay, reset toàn bộ state người dùng, không chờ backend
   const handleRealLogout = () => {
@@ -346,7 +356,11 @@ export const Navbar: React.FC<NavbarProps> = ({
           { id: "lessons", label: "Khóa Ôn Luyện", icon: BookOpen },
           { id: "practice-setup", label: "Luyện Tập", icon: PenTool },
           { id: "exam-catalog", label: "Thi Thử", icon: Award },
-          { id: "vip-pricing", label: "Bảng Giá PRE", icon: Crown },
+          {
+            id: "vip-pricing",
+            label: isVipMaintenanceForVisitor ? "Bảng Giá PRE (Bảo trì)" : "Bảng Giá PRE",
+            icon: Crown,
+          },
           { id: "auth-login", label: "Đăng Nhập", icon: User },
           { id: "auth-register", label: "Đăng Ký", icon: Sparkles },
         ],
@@ -387,13 +401,16 @@ export const Navbar: React.FC<NavbarProps> = ({
           id: "overview-free",
           label: "Tổng Quan Gói FREE",
           icon: LayoutDashboard,
-          desc: "Theo dõi hạn mức 30 câu/ngày và radar điểm yếu",
+          desc: `Theo dõi hạn mức ${systemConfig.maxFreePracticeDaily} câu/ngày và radar điểm yếu`,
         },
         {
           id: "vip-pricing",
           label: "Gói PRE & Thanh Toán",
           icon: Crown,
-          desc: "Bảng giá và thanh toán VietQR tự động",
+          badge: isVipMaintenanceForVisitor ? "Tạm bảo trì" : undefined,
+          desc: isVipMaintenanceForVisitor
+            ? "Mở bán gói PRE đang tạm bảo trì theo cấu hình QTV"
+            : "Bảng giá và thanh toán VietQR tự động",
         },
       ],
     };
@@ -1036,17 +1053,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ))}
                 </div>
 
-                <div className="pt-2 mt-2 border-t border-white/10 text-center">
-                  <button
-                    onClick={() => {
-                      onOpenFeedbackModal();
-                      setShowNotifications(false);
-                    }}
-                    className="text-[11px] text-indigo-300 hover:text-white font-medium"
-                  >
-                    Báo lỗi hoặc góp ý cho ban biên tập
-                  </button>
-                </div>
+                {canSendFeedback && (
+                  <div className="pt-2 mt-2 border-t border-white/10 text-center">
+                    <button
+                      onClick={() => {
+                        onOpenFeedbackModal();
+                        setShowNotifications(false);
+                      }}
+                      className="text-[11px] text-indigo-300 hover:text-white font-medium"
+                    >
+                      Báo lỗi hoặc góp ý cho ban biên tập
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1081,7 +1100,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 </div>
 
-                {(currentUser.role === "student" || currentUser.role === "qtnd") && (
+                {canEditProfileSelf && (
                   <button
                     onClick={() => {
                       setShowUserMenu(false);
@@ -1094,18 +1113,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </button>
                 )}
 
-                {currentUser.role === "student" && (
-                  <button
-                    onClick={() => {
-                      setShowUserMenu(false);
-                      navigateTo("onboarding");
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
-                  >
-                    <GraduationCap className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>Mục tiêu học tập</span>
-                  </button>
-                )}
+                {currentUser.role === "student" &&
+                  canAccessScreen(currentUser, "onboarding").allowed && (
+                    <button
+                      onClick={() => {
+                        setShowUserMenu(false);
+                        navigateTo("onboarding");
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition flex items-center gap-2"
+                    >
+                      <GraduationCap className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Mục tiêu học tập</span>
+                    </button>
+                  )}
 
                 {canAccessScreen(currentUser, "profile-settings").allowed && (
                   <button

@@ -27,6 +27,8 @@ import {
   ScanText
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { hasActivePermission } from '../routes/screenRegistry';
+import { getVipUpgradeCtaState } from '../utils/studentQtvSyncBatch3Helpers';
 import { aiApi, AIChatRequestBody, AIChatResponse, AIHistoryItem, AIStatusResponse } from '../services/aiApi';
 import { ApiError, formatApiError } from '../services/http/apiClient';
 import { RichLessonContent } from './common/RichLessonContent';
@@ -277,6 +279,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
 }) => {
   const {
     currentUser,
+    systemConfig,
     aiDailyUsage,
     maxAIDailyUsage,
     syncAiQuota,
@@ -284,6 +287,15 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     reportAIMessage,
     navigateTo
   } = useApp();
+
+  const canUseAi = hasActivePermission(currentUser, 'ai.self');
+  const canUseVip = hasActivePermission(currentUser, 'vip.self');
+  const vipCta = getVipUpgradeCtaState({
+    enableVIPSale: systemConfig.enableVIPSale,
+    isVip: currentUser.vipTier === 'vip',
+    hasVipPermission: canUseVip,
+    defaultLabel: 'Nâng cấp PRE để tăng lượt hỏi AI',
+  });
 
   const storageKey = `astrapeidia_ai_tasks_${currentUser.id}`;
 
@@ -354,6 +366,57 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     };
   }, []);
 
+  // Dọn sạch RAM hội thoại & ngắt luồng SSE ngay khi phiên đổi sang tài khoản khác hoặc rơi về `guest` sau 401
+  const prevAiUserIdRef = useRef<string>(currentUser.id);
+  useEffect(() => {
+    if (prevAiUserIdRef.current === currentUser.id) return;
+    prevAiUserIdRef.current = currentUser.id;
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+    setIsGenerating(false);
+    setAttachedImage(null);
+    setAttachedAudio(null);
+    setAiNotice(null);
+
+    if (currentUser.id === 'guest' || currentUser.role === 'guest') {
+      const freshDefault: AIChatTaskSession = {
+        id: 'task-default',
+        title: 'Hỏi đáp học tập mới',
+        category: 'general',
+        createdAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+        updatedAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+        messages: [WELCOME_MSG],
+      };
+      setSessions([freshDefault]);
+      setActiveSessionId(freshDefault.id);
+      return;
+    }
+
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setSessions(parsed);
+          setActiveSessionId(parsed[0].id || 'task-default');
+          return;
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+    const fresh: AIChatTaskSession = {
+      id: 'task-default',
+      title: 'Hỏi đáp học tập mới',
+      category: 'general',
+      createdAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+      updatedAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+      messages: [WELCOME_MSG],
+    };
+    setSessions([fresh]);
+    setActiveSessionId(fresh.id);
+  }, [currentUser.id, currentUser.role, storageKey]);
+
   // Lưu lịch sử phiên chat cục bộ (loại bỏ chuỗi base64 ảnh/âm thanh và cờ isStreaming tạm thời)
   useEffect(() => {
     try {
@@ -381,7 +444,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
 
   // Kiểm tra trạng thái AI Service & đồng bộ lịch sử hội thoại + hạn mức từ PostgreSQL
   useEffect(() => {
-    if (currentUser.id === 'guest') {
+    if (currentUser.id === 'guest' || !canUseAi) {
       setAiStatus(null);
       return;
     }
@@ -424,7 +487,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     return () => {
       active = false;
     };
-  }, [currentUser.id, currentUser.vipTier]);
+  }, [currentUser.id, currentUser.vipTier, canUseAi]);
 
   // Tạo cuộc trò chuyện (Task) mới
   const handleCreateTask = (category: AIChatTaskSession['category'] = 'general', presetTitle?: string) => {
@@ -596,8 +659,19 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
       return;
     }
 
+    if (!canUseAi) {
+      setAiNotice('Quyền sử dụng Trợ lý AI (ai.self) hiện đang bị Quản trị viên tạm tắt trên tài khoản của bạn.');
+      return;
+    }
+
     if (isLimitReached) {
-      onOpenVIPModal();
+      if (vipCta.disabled) {
+        setAiNotice(
+          `Bạn đã sử dụng hết ${maxAIDailyUsage} lượt hỏi AI hôm nay. ${vipCta.detailMessage || ''}`.trim()
+        );
+      } else {
+        onOpenVIPModal();
+      }
       return;
     }
 
@@ -779,8 +853,14 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
           setAiNotice('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục hỏi Trợ lý AI.');
         } else if (error.status === 403 && error.code === 'AI_DAILY_QUOTA_EXCEEDED') {
           syncAiQuota(maxAIDailyUsage, maxAIDailyUsage);
-          setAiNotice(error.message);
-          onOpenVIPModal();
+          setAiNotice(
+            vipCta.disabled
+              ? `${error.message} ${vipCta.detailMessage || ''}`.trim()
+              : error.message
+          );
+          if (!vipCta.disabled) {
+            onOpenVIPModal();
+          }
         } else {
           setAiNotice(formatApiError(error, error.message));
         }
@@ -1072,9 +1152,36 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
 
         {/* Khung Chat chính */}
         <section className="flex-1 min-w-0 rounded-xl cosmic-card border border-white/10 flex flex-col overflow-hidden">
-          {/* Thông báo lỗi / ngữ cảnh ghim */}
-          {(aiNotice || injectedQuestion) && (
+          {/* Thông báo quyền / lỗi / ngữ cảnh ghim */}
+          {(!canUseAi || (isLimitReached && currentUser.vipTier !== 'vip') || aiNotice || injectedQuestion) && (
             <div className="px-4 pt-3 space-y-2 shrink-0">
+              {!canUseAi && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2"
+                >
+                  <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>
+                    Quyền sử dụng Trợ lý AI (<span className="font-mono font-bold">ai.self</span>) hiện đang bị Quản trị viên tạm tắt trên vai trò của bạn.
+                  </span>
+                </div>
+              )}
+              {canUseAi && isLimitReached && currentUser.vipTier !== 'vip' && (
+                <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-200 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Bạn đã dùng hết hạn mức {maxAIDailyUsage} lượt hỏi AI hôm nay.
+                    {vipCta.detailMessage ? ` ${vipCta.detailMessage}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={vipCta.disabled}
+                    onClick={onOpenVIPModal}
+                    className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs disabled:opacity-55 disabled:cursor-not-allowed"
+                  >
+                    {vipCta.buttonLabel}
+                  </button>
+                </div>
+              )}
               {aiNotice && (
                 <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs flex items-center justify-between">
                   <span>{aiNotice}</span>
@@ -1110,7 +1217,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                         <button
                           key={step.level}
                           type="button"
-                          disabled={isGenerating}
+                          disabled={isGenerating || !canUseAi}
                           onClick={() =>
                             void handleSend(
                               step.buildPrompt(injectedQuestion.content, injectedQuestion.topic),
@@ -1587,6 +1694,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
               <textarea
                 rows={1}
                 value={inputPrompt}
+                disabled={!canUseAi}
                 onChange={e => setInputPrompt(e.target.value)}
                 onKeyDown={e => {
                   if (e.key === 'Enter' && !e.shiftKey) {
@@ -1594,8 +1702,12 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                     void handleSend();
                   }
                 }}
-                placeholder="Hỏi Astrapeidia AI bất kỳ bài tập THPT nào, hoặc đính kèm ảnh / ghi âm giọng nói..."
-                className="flex-1 resize-none px-3.5 py-2.5 rounded-lg bg-[#0d132b] border border-white/15 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400 max-h-28"
+                placeholder={
+                  canUseAi
+                    ? 'Hỏi Astrapeidia AI bất kỳ bài tập THPT nào, hoặc đính kèm ảnh / ghi âm giọng nói...'
+                    : 'Quyền sử dụng Trợ lý AI (ai.self) hiện đang bị Quản trị viên tạm tắt.'
+                }
+                className="flex-1 resize-none px-3.5 py-2.5 rounded-lg bg-[#0d132b] border border-white/15 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400 max-h-28 disabled:opacity-50"
               />
 
               {isGenerating ? (
@@ -1612,7 +1724,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleSend()}
-                  disabled={!inputPrompt.trim() && !attachedImage && !attachedAudio}
+                  disabled={!canUseAi || (!inputPrompt.trim() && !attachedImage && !attachedAudio)}
                   className="px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-sm font-semibold flex items-center gap-1.5 transition shrink-0"
                 >
                   <Send className="w-4 h-4" />

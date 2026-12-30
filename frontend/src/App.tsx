@@ -39,7 +39,8 @@ import { FeedbackModal } from './components/FeedbackModal';
 
 import { Question, ScreenId, UserProfile } from './types';
 import { Sparkles, Crown, MessageSquare, BarChart3, Layers } from 'lucide-react';
-import { getScreenMetadata, canAccessScreen } from './routes/screenRegistry';
+import { getScreenMetadata, canAccessScreen, hasActivePermission } from './routes/screenRegistry';
+import { getVipUpgradeCtaState } from './utils/studentQtvSyncBatch3Helpers';
 
 const MainAppContent: React.FC = () => {
   const {
@@ -47,6 +48,7 @@ const MainAppContent: React.FC = () => {
     navigateTo,
 
     currentUser,
+    systemConfig,
     isSidebarOpen,
     setSidebarOpen,
     isSearchPaletteOpen,
@@ -59,6 +61,24 @@ const MainAppContent: React.FC = () => {
     openFeedbackModal,
     closeFeedbackModal,
   } = useApp();
+
+  const isGuestUser = currentUser.role === 'guest';
+  const canSendFeedback = isGuestUser || hasActivePermission(currentUser, 'feedback.send');
+  const hasVipSelfPermission = isGuestUser || hasActivePermission(currentUser, 'vip.self');
+  const canViewStudyProgress = isGuestUser || hasActivePermission(currentUser, 'study.progress');
+  const canViewStudyReview = isGuestUser || hasActivePermission(currentUser, 'study.review');
+  const roadmapVipCta = getVipUpgradeCtaState({
+    enableVIPSale: systemConfig.enableVIPSale,
+    isVip: currentUser.vipTier === 'vip',
+    hasVipPermission: hasVipSelfPermission,
+    defaultLabel: 'Mở Khóa Toàn Bộ Lộ Trình PRE',
+  });
+  const pricingVipCta = getVipUpgradeCtaState({
+    enableVIPSale: systemConfig.enableVIPSale,
+    isVip: currentUser.vipTier === 'vip',
+    hasVipPermission: hasVipSelfPermission,
+    defaultLabel: 'Mở Cổng Thanh Toán VietQR Tự Động',
+  });
 
   // Modals state
   const [showVIPModal, setShowVIPModal] = useState<boolean>(false);
@@ -128,6 +148,9 @@ const MainAppContent: React.FC = () => {
       screenMeta={screenMeta}
       accessResult={accessResult}
       screenParams={screenParams}
+      maxFreePracticeDaily={systemConfig.maxFreePracticeDaily}
+      enableVIPSale={systemConfig.enableVIPSale}
+      hasVipPermission={hasVipSelfPermission}
       onSaveAuthRedirect={setAuthRedirectTarget}
       navigateTo={navigateTo}
       onOpenVIPModal={() => setShowVIPModal(true)}
@@ -227,46 +250,61 @@ const MainAppContent: React.FC = () => {
         )}
 
         {/* 16 · Tiến độ học tập & Ôn tập tổng hợp (Phân biệt rõ ràng theo yêu cầu Ưu tiên 2.2) */}
-        {activeScreenId === 'review-progress' && (
-          <div className="space-y-6">
-            {/* Tab Switcher between Tiến Độ Học Tập & Ôn Tập Tổng Hợp */}
-            <div className="p-2 rounded-2xl cosmic-card border border-white/10 flex items-center gap-2 max-w-md mx-auto">
-              <button
-                onClick={() => navigateTo('review-progress', { tab: 'progress' })}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
-                  (screenParams?.tab || 'progress') === 'progress'
-                    ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-md shadow-indigo-500/20'
-                    : 'text-slate-400 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <BarChart3 className="w-4 h-4" />
-                <span>Tiến Độ Học Tập</span>
-              </button>
+        {activeScreenId === 'review-progress' && (() => {
+          const requestedTab = screenParams?.tab === 'review' ? 'review' : 'progress';
+          const effectiveTab =
+            requestedTab === 'progress' && !canViewStudyProgress && canViewStudyReview
+              ? 'review'
+              : requestedTab === 'review' && !canViewStudyReview && canViewStudyProgress
+                ? 'progress'
+                : requestedTab;
+          return (
+            <div className="space-y-6">
+              {/* Tab Switcher between Tiến Độ Học Tập & Ôn Tập Tổng Hợp */}
+              <div className="p-2 rounded-2xl cosmic-card border border-white/10 flex items-center gap-2 max-w-md mx-auto">
+                <button
+                  type="button"
+                  disabled={!canViewStudyProgress}
+                  onClick={() => navigateTo('review-progress', { tab: 'progress' })}
+                  title={!canViewStudyProgress ? 'Quyền study.progress hiện đang bị Quản trị viên tạm tắt' : undefined}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed ${
+                    effectiveTab === 'progress'
+                      ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-md shadow-indigo-500/20'
+                      : 'text-slate-400 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  <BarChart3 className="w-4 h-4" />
+                  <span>Tiến Độ Học Tập</span>
+                </button>
 
-              <button
-                onClick={() => navigateTo('review-progress', { tab: 'review' })}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
-                  screenParams?.tab === 'review'
-                    ? 'bg-gradient-to-r from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20'
-                    : 'text-slate-400 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <Layers className="w-4 h-4" />
-                <span>Ôn Tập Tổng Hợp</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={!canViewStudyReview}
+                  onClick={() => navigateTo('review-progress', { tab: 'review' })}
+                  title={!canViewStudyReview ? 'Quyền study.review hiện đang bị Quản trị viên tạm tắt' : undefined}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed ${
+                    effectiveTab === 'review'
+                      ? 'bg-gradient-to-r from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/20'
+                      : 'text-slate-400 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  <Layers className="w-4 h-4" />
+                  <span>Ôn Tập Tổng Hợp</span>
+                </button>
+              </div>
+
+              {/* Render appropriate module based on active sub-tab */}
+              {effectiveTab === 'progress' ? (
+                <ProgressModule
+                  focusRoadmapOnly={false}
+                  onOpenVIPModal={() => setShowVIPModal(true)}
+                />
+              ) : (
+                <ComprehensiveReview />
+              )}
             </div>
-
-            {/* Render appropriate module based on active sub-tab */}
-            {(screenParams?.tab || 'progress') === 'progress' ? (
-              <ProgressModule
-                focusRoadmapOnly={false}
-                onOpenVIPModal={() => setShowVIPModal(true)}
-              />
-            ) : (
-              <ComprehensiveReview />
-            )}
-          </div>
-        )}
+          );
+        })()}
 
         {/* 17 · Lộ trình cá nhân hóa tuần VIP */}
         {activeScreenId === 'vip-roadmap' && (
@@ -287,10 +325,17 @@ const MainAppContent: React.FC = () => {
 
               {currentUser.vipTier !== 'vip' && (
                 <button
+                  type="button"
+                  disabled={roadmapVipCta.disabled}
                   onClick={() => setShowVIPModal(true)}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-bold text-xs shadow-lg shadow-amber-400/25 shrink-0 interactive-bounce"
+                  title={roadmapVipCta.detailMessage || undefined}
+                  className={`px-5 py-2.5 rounded-xl font-bold text-xs shrink-0 transition ${
+                    roadmapVipCta.disabled
+                      ? 'bg-slate-800/80 text-slate-400 border border-white/10 cursor-not-allowed'
+                      : 'bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 shadow-lg shadow-amber-400/25 interactive-bounce'
+                  }`}
                 >
-                  Mở Khóa Toàn Bộ Lộ Trình PRE
+                  {roadmapVipCta.buttonLabel}
                 </button>
               )}
             </div>
@@ -322,16 +367,30 @@ const MainAppContent: React.FC = () => {
                 Gói Thuê Bao PRE Astrapeidia
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto">
-                Mở toàn bộ ngân hàng câu hỏi nâng cao, đề thi thử chuẩn 2026 và 50 lượt hỏi Trợ lý AI Cosmos mỗi ngày.
+                Mở toàn bộ ngân hàng câu hỏi nâng cao, đề thi thử chuẩn 2026 và {systemConfig.maxVIPAIQueriesDaily} lượt hỏi Trợ lý AI Cosmos mỗi ngày.
               </p>
-              <div className="pt-2">
+              <div className="pt-2 space-y-2">
                 <button
+                  type="button"
+                  disabled={pricingVipCta.disabled}
                   onClick={() => setShowVIPModal(true)}
-                  className="px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 text-slate-950 font-extrabold text-sm shadow-xl shadow-amber-400/20 hover:brightness-110 transition interactive-bounce inline-flex items-center gap-2"
+                  title={pricingVipCta.detailMessage || undefined}
+                  className={`px-6 py-3 rounded-2xl font-extrabold text-sm inline-flex items-center gap-2 transition ${
+                    pricingVipCta.disabled
+                      ? 'bg-slate-800/80 text-slate-400 border border-white/10 cursor-not-allowed'
+                      : 'bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 text-slate-950 shadow-xl shadow-amber-400/20 hover:brightness-110 interactive-bounce'
+                  }`}
                 >
-                  <Crown className="w-4 h-4 text-slate-950" />
-                  <span>Mở Cổng Thanh Toán VietQR Tự Động</span>
+                  <Crown className={`w-4 h-4 ${pricingVipCta.disabled ? 'text-slate-400' : 'text-slate-950'}`} />
+                  <span>
+                    {currentUser.vipTier === 'vip'
+                      ? 'Xem Lịch Sử Giao Dịch & Gói PRE'
+                      : pricingVipCta.buttonLabel}
+                  </span>
                 </button>
+                {pricingVipCta.detailMessage && (
+                  <p className="text-xs text-amber-300/90 max-w-lg mx-auto">{pricingVipCta.detailMessage}</p>
+                )}
               </div>
             </div>
             {/* Embed the plans grid for instant viewing */}
@@ -484,20 +543,36 @@ const MainAppContent: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-4 text-xs">
-            <button
-              onClick={() => openFeedbackModal()}
-              className="hover:text-cyan-300 transition interactive-bounce"
-            >
-              Góp ý & Báo lỗi
-            </button>
-            <span>•</span>
-            <button
-              onClick={() => setShowVIPModal(true)}
-              className="text-amber-300 font-semibold hover:underline interactive-bounce"
-            >
-              Gói VIP Trả Phí
-            </button>
-            <span>•</span>
+            {canSendFeedback && (
+              <>
+                <button
+                  onClick={() => openFeedbackModal()}
+                  className="hover:text-cyan-300 transition interactive-bounce"
+                >
+                  Góp ý &amp; Báo lỗi
+                </button>
+                <span>•</span>
+              </>
+            )}
+            {hasVipSelfPermission && (
+              <>
+                <button
+                  onClick={() => setShowVIPModal(true)}
+                  className={`font-semibold hover:underline interactive-bounce ${
+                    !systemConfig.enableVIPSale && currentUser.vipTier !== 'vip'
+                      ? 'text-slate-400'
+                      : 'text-amber-300'
+                  }`}
+                >
+                  {currentUser.vipTier === 'vip'
+                    ? 'Gói PRE & Lịch Sử Giao Dịch'
+                    : !systemConfig.enableVIPSale
+                      ? 'Gói PRE (Tạm bảo trì mở bán)'
+                      : 'Gói PRE Trả Phí'}
+                </button>
+                <span>•</span>
+              </>
+            )}
             <span className="text-slate-500">Bản quyền © 2025–2026 Astrapeidia</span>
           </div>
         </div>
