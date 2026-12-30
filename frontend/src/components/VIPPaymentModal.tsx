@@ -26,7 +26,11 @@ import { useApp } from '../context/AppContext';
 import { canInitiateStudentVipCheckout } from '../context/session/useServerSession';
 import { MOCK_PAYMENT_CONFIG } from '../data/mockData';
 import { preApi } from '../services/preApi';
-import { mapApiPlanToVipCard, type VipPlanCard } from '../utils/studentPhase2Helpers';
+import {
+  formatPlanDurationLabel,
+  mapApiPlanToVipCard,
+  type VipPlanCard,
+} from '../utils/studentPhase2Helpers';
 import { evaluateVipCheckoutGate, formatVipCheckoutError } from '../utils/qtvPhase2Helpers';
 import { Transaction } from '../types';
 import confetti from 'canvas-confetti';
@@ -43,6 +47,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     transactions,
     createPendingQRTransaction,
     simulateScanAndPay,
+    refreshTransactions,
     navigateTo,
     activeScreenId,
     screenParams,
@@ -58,18 +63,24 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
   const [paymentMethod, setPaymentMethod] = useState<'vietqr' | 'momo' | 'zalopay' | 'vnpay'>('vietqr');
   const [activeTab, setActiveTab] = useState<'plans' | 'qr_checkout' | 'history' | 'invoice'>('plans');
 
-  // Nạp bảng giá gói VIP trực tiếp từ PostgreSQL (`GET /api/pre/plans`)
+  // Nạp bảng giá gói VIP & lịch sử giao dịch thật từ PostgreSQL (`GET /api/pre/plans`, `GET /api/pre/transactions`)
   useEffect(() => {
     if (!isOpen) return;
     let alive = true;
     setPlansLoading(true);
     setPlansError(null);
+    if (!isGuestOrNonStudent) {
+      void refreshTransactions();
+    }
     void preApi
       .plans()
       .then((res) => {
         if (!alive) return;
         setSalesEnabled(res.salesEnabled !== false);
-        const mapped = Array.isArray(res.items) ? res.items.map(mapApiPlanToVipCard) : [];
+        const vipAiLimit = res.limits?.vipAiDailyLimit ?? systemConfig.maxVIPAIQueriesDaily;
+        const mapped = Array.isArray(res.items)
+          ? res.items.map((row) => mapApiPlanToVipCard(row, vipAiLimit))
+          : [];
         setPlans(mapped);
         if (mapped.length > 0) {
           setSelectedPlanId((prev) => {
@@ -90,7 +101,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     return () => {
       alive = false;
     };
-  }, [isOpen]);
+  }, [isOpen, isGuestOrNonStudent, refreshTransactions, systemConfig.maxVIPAIQueriesDaily]);
 
   // Pending QR payment state
   const [activeQRTransaction, setActiveQRTransaction] = useState<Transaction | null>(null);
@@ -732,7 +743,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                     </h4>
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
-                    Hệ thống tích hợp cổng giả lập quét mã từ App ngân hàng/ví điện tử và cổng QTV duyệt thủ công. Bạn có thể bấm nút bên dưới để kiểm thử ngay:
+                    Hệ thống tích hợp cổng giả lập thanh toán Demo (không thu tiền thật). Bấm nút bên dưới để hoàn tất mô phỏng và kích hoạt gói PRE ngay lập tức:
                   </p>
 
                   <div className="space-y-2 pt-1">
@@ -761,13 +772,16 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                     </button>
 
                     <button
+                      type="button"
                       onClick={() => {
-                        setModalNotice(`Giao dịch ${activeQRTransaction.id} đã được lưu ở trạng thái CHỜ DUYỆT (pending). Bạn có thể chuyển sang vai trò "Quản Trị Viên (QTV)" để phê duyệt thủ công trong tab Giao Dịch PRE!`);
+                        setModalNotice(
+                          `Giao dịch Demo ${activeQRTransaction.id} đang ở trạng thái chờ hoàn tất quét QR. Bạn có thể bấm "Quét QR" trong Lịch Sử Giao Dịch bất cứ lúc nào để hoàn tất mô phỏng.`
+                        );
                         setActiveTab('history');
                       }}
                       className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-slate-300 transition cursor-pointer"
                     >
-                      ⏳ Lưu Chờ QTV Duyệt Thủ Công
+                      Để sau · Xem trong Lịch Sử Giao Dịch Demo
                     </button>
                   </div>
                 </div>
@@ -800,7 +814,13 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5 bg-[#070a1a]">
-                  {transactions.map(txn => {
+                  {transactions.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-6 text-center text-slate-400 text-xs">
+                        Chưa có giao dịch gói PRE nào được ghi nhận cho tài khoản này.
+                      </td>
+                    </tr>
+                  ) : transactions.map(txn => {
                     const isSuccess = txn.status === 'success';
                     const isPending = txn.status === 'pending';
                     const isRefunded = txn.status === 'refunded';
@@ -823,7 +843,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                           )}
                           {isPending && (
                             <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 text-[10px] font-bold animate-pulse">
-                              Chờ duyệt
+                              Chờ quét Demo
                             </span>
                           )}
                           {isRefunded && (
@@ -930,7 +950,15 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                   </div>
                   <div className="text-slate-600">
                     Trạng thái:{' '}
-                    <span className="font-bold text-emerald-700">ĐÃ THANH TOÁN THÀNH CÔNG</span>
+                    {selectedInvoiceTxn.status === 'success' ? (
+                      <span className="font-bold text-emerald-700">ĐÃ THANH TOÁN THÀNH CÔNG</span>
+                    ) : selectedInvoiceTxn.status === 'pending' ? (
+                      <span className="font-bold text-amber-700">CHỜ HOÀN TẤT THANH TOÁN DEMO</span>
+                    ) : selectedInvoiceTxn.status === 'refunded' ? (
+                      <span className="font-bold text-purple-700">ĐÃ HOÀN TIỀN</span>
+                    ) : (
+                      <span className="font-bold text-rose-700">KHÔNG THÀNH CÔNG</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -955,11 +983,11 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                         </div>
                       </td>
                       <td className="py-3 text-center text-slate-600">
-                        {selectedInvoiceTxn.planId === 'plan-cosmos' || selectedInvoiceTxn.planId === 'PRE_365'
-                          ? '12 Tháng'
-                          : selectedInvoiceTxn.planId === 'plan-comet' || selectedInvoiceTxn.planId === 'PRE_30'
-                          ? '1 Tháng'
-                          : '3 Tháng'}
+                        {formatPlanDurationLabel(
+                          selectedInvoiceTxn.durationDays ??
+                            plans.find((p) => p.code === selectedInvoiceTxn.planId || p.id === selectedInvoiceTxn.planId)?.durationDays,
+                          selectedInvoiceTxn.planId
+                        )}
                       </td>
                       <td className="py-3 text-right font-mono font-medium text-slate-700">
                         {selectedInvoiceTxn.amountVND.toLocaleString('vi-VN')} đ

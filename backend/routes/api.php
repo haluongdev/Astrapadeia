@@ -42,6 +42,7 @@ Route::get('/health', [HealthApiController::class, 'check']);
 
 // 2. Authentication & OTP (`/api/auth/*`)
 Route::prefix('auth')->group(static function (): void {
+    Route::get('/config', [AuthApiController::class, 'publicConfig']);
     Route::post('/register', [AuthApiController::class, 'register']);
     Route::post('/resend-otp', [AuthApiController::class, 'resendOtp']);
     Route::post('/activate', [AuthApiController::class, 'activate']);
@@ -61,6 +62,7 @@ Route::prefix('auth')->group(static function (): void {
 Route::prefix('profile')->middleware(['auth:scholyx', 'scholyx.permission:profile.self'])->group(static function (): void {
     Route::get('/', [ProfileApiController::class, 'get']);
     Route::patch('/', [ProfileApiController::class, 'update']);
+    Route::post('/change-password', [ProfileApiController::class, 'changePassword']);
     Route::post('/delete-request', [ProfileApiController::class, 'requestDeletion']);
     Route::get('/export', [ProfileApiController::class, 'exportMyData']);
 });

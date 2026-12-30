@@ -257,11 +257,29 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     } finally {
       setCatalogLoading(false);
     }
-  }, [currentUser.id, screenParams?.retryMistakes, uiIndexKey]);
+  }, [currentUser.id, currentUser.vipTier, screenParams?.retryMistakes, uiIndexKey]);
 
   useEffect(() => {
     void loadCatalogAndQuota();
   }, [loadCatalogAndQuota]);
+
+  // Đồng bộ tức thì hạn mức luyện tập khi QTV cấp/thu hồi VIP (cập nhật `currentUser.vipTier`) kể cả khi đang mở màn hình
+  useEffect(() => {
+    if (currentUser.id === 'guest' || currentUser.role !== 'student') {
+      setQuotaInfo(null);
+      return;
+    }
+    let alive = true;
+    void learningApi
+      .getPracticeQuota()
+      .then((q) => {
+        if (alive && q) setQuotaInfo(q);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [currentUser.id, currentUser.role, currentUser.vipTier]);
 
   // Auto-trigger mistake retry session when navigated from MistakeNotebook with retryMistakes=true
   useEffect(() => {

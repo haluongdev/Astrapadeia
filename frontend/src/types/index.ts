@@ -428,6 +428,8 @@ export interface Transaction {
   userName: string;
   planId: string;
   planName: string;
+  durationDays?: number;
+  isDemo?: boolean;
   amountVND: number;
   discountVND: number;
   paymentMethod: 'vnpay' | 'momo' | 'zalopay' | 'credit' | 'vietqr';

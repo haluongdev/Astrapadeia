@@ -19,6 +19,17 @@ final class AccountRepository
     /**
      * @return array<string, mixed>|null
      */
+    public function findByIdForUpdate(string $accountId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM accounts WHERE id = :id FOR UPDATE');
+        $stmt->execute([':id' => $accountId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findByIdentifierForUpdate(string $identifier): ?array
     {
         $stmt = $this->pdo->prepare(

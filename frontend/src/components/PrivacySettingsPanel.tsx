@@ -17,12 +17,19 @@ const formatDateTime = (iso?: string | null): string => {
 };
 
 export const PrivacySettingsPanel: React.FC = () => {
-  const { updateProfile, currentUser } = useApp();
+  const { updateProfile, currentUser, systemConfig } = useApp();
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [latestDeletion, setLatestDeletion] = useState<DeletionRequestItem | null>(null);
+
+  const [minPasswordLength, setMinPasswordLength] = useState<number>(Math.max(8, systemConfig.minPasswordLength || 8));
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [pwdBusy, setPwdBusy] = useState(false);
+  const [pwdFeedback, setPwdFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -34,8 +41,53 @@ export const PrivacySettingsPanel: React.FC = () => {
     }).catch((e: unknown) => {
       if (active) setNotice(e instanceof Error ? e.message : 'Không thể tải cài đặt');
     }).finally(() => { if (active) setLoading(false); });
+    void authApi.publicConfig().then((cfg) => {
+      if (active && typeof cfg?.minPasswordLength === 'number' && cfg.minPasswordLength >= 8) {
+        setMinPasswordLength(cfg.minPasswordLength);
+      }
+    }).catch(() => {});
     return () => { active = false; };
   }, []);
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdFeedback(null);
+    if (!currentPassword || !newPassword || !confirmNewPassword) {
+      setPwdFeedback({ kind: 'error', text: 'Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.' });
+      return;
+    }
+    if (newPassword.length < minPasswordLength) {
+      setPwdFeedback({ kind: 'error', text: `Mật khẩu mới phải có tối thiểu ${minPasswordLength} ký tự.` });
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPwdFeedback({ kind: 'error', text: 'Mật khẩu xác nhận không trùng khớp.' });
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPwdFeedback({ kind: 'error', text: 'Mật khẩu mới phải khác mật khẩu hiện tại.' });
+      return;
+    }
+    setPwdBusy(true);
+    try {
+      const res = await authApi.changePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      const revokedNote =
+        typeof res.revokedOtherSessions === 'number' && res.revokedOtherSessions > 0
+          ? ` Đã đăng xuất ${res.revokedOtherSessions} phiên trên thiết bị khác.`
+          : '';
+      setPwdFeedback({ kind: 'success', text: `${res.message || 'Đổi mật khẩu thành công.'}${revokedNote}` });
+    } catch (err) {
+      setPwdFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Không thể đổi mật khẩu. Vui lòng thử lại.',
+      });
+    } finally {
+      setPwdBusy(false);
+    }
+  };
 
   const saveAi = async () => {
     if (busy || loading) return;
@@ -130,6 +182,68 @@ export const PrivacySettingsPanel: React.FC = () => {
           className="px-4 py-2 rounded-lg bg-indigo-600 disabled:opacity-50 font-semibold">
           {loading ? 'Đang tải…' : enabled ? 'Đang bật · Nhấn để tắt' : 'Đang tắt · Nhấn để bật'}
         </button>
+      </div>
+      <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
+        <h3 className="font-semibold">Đổi mật khẩu tài khoản</h3>
+        <p className="text-sm text-slate-300">
+          Áp dụng chính sách mật khẩu tối thiểu <strong>{minPasswordLength} ký tự</strong>. Sau khi đổi thành công, các phiên đăng nhập trên thiết bị khác sẽ tự động được đăng xuất.
+        </p>
+        <form onSubmit={handleChangePassword} className="space-y-3 max-w-md">
+          <div>
+            <label className="block text-xs text-slate-300 mb-1">Mật khẩu hiện tại</label>
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Nhập mật khẩu hiện tại"
+              className="w-full px-3 py-2 rounded-lg bg-slate-900/70 border border-white/15 text-sm text-white focus:border-cyan-400 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-slate-300 mb-1">Mật khẩu mới (tối thiểu {minPasswordLength} ký tự)</label>
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={minPasswordLength}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder={`Ít nhất ${minPasswordLength} ký tự`}
+              className="w-full px-3 py-2 rounded-lg bg-slate-900/70 border border-white/15 text-sm text-white focus:border-cyan-400 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-slate-300 mb-1">Xác nhận mật khẩu mới</label>
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={minPasswordLength}
+              value={confirmNewPassword}
+              onChange={(e) => setConfirmNewPassword(e.target.value)}
+              placeholder="Nhập lại mật khẩu mới"
+              className="w-full px-3 py-2 rounded-lg bg-slate-900/70 border border-white/15 text-sm text-white focus:border-cyan-400 focus:outline-none"
+            />
+          </div>
+          {pwdFeedback && (
+            <p
+              role={pwdFeedback.kind === 'error' ? 'alert' : 'status'}
+              className={`rounded-lg p-2.5 text-xs border ${
+                pwdFeedback.kind === 'success'
+                  ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                  : 'bg-rose-500/15 border-rose-400/30 text-rose-200'
+              }`}
+            >
+              {pwdFeedback.text}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={pwdBusy || loading}
+            className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 font-semibold text-sm cursor-pointer"
+          >
+            {pwdBusy ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
+          </button>
+        </form>
       </div>
       <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
         <h3 className="font-semibold">Tải dữ liệu cá nhân</h3>

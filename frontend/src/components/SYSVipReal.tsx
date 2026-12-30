@@ -17,6 +17,14 @@ import {
   validateVipRevokeInput,
 } from '../utils/qtvPhase3Helpers';
 import { buildRiskyActionSummary, isAbortError } from '../utils/qtvPhase4Helpers';
+import {
+  CANONICAL_DEFAULT_PLAN_FEATURES,
+  CANONICAL_DEFAULT_PLAN_LIMITS,
+  extractPlanBenefitLabels,
+  hasPlanBenefitsDraftChanged,
+  parsePlanBenefitsForEditor,
+  type ParsedPlanBenefitsEditorState,
+} from '../utils/studentPhase2Helpers';
 import './QtvSystemPanels.css';
 
 const money = (x: unknown) => Number(x || 0).toLocaleString('vi-VN') + ' ₫';
@@ -421,8 +429,14 @@ export function SYSVipReal() {
   const [editDays, setEditDays] = useState(30);
   const [editPrice, setEditPrice] = useState(0);
   const [editDesc, setEditDesc] = useState('');
-  const [benefits, setBenefits] = useState('{"ai":true}');
-  const [limits, setLimits] = useState('{"aiPerDay":50}');
+  const [editBenefitsMode, setEditBenefitsMode] = useState<'list' | 'structured'>('list');
+  const [editBenefitsListText, setEditBenefitsListText] = useState('');
+  const [benefits, setBenefits] = useState(JSON.stringify(CANONICAL_DEFAULT_PLAN_FEATURES, null, 2));
+  const [limits, setLimits] = useState(JSON.stringify(CANONICAL_DEFAULT_PLAN_LIMITS, null, 2));
+  const [initialBenefitsDraft, setInitialBenefitsDraft] = useState<Pick<
+    ParsedPlanBenefitsEditorState,
+    'mode' | 'listText' | 'featuresJson' | 'limitsJson'
+  > | null>(null);
 
   const [planHistoryModal, setPlanHistoryModal] = useState<{ plan: any; items: any[] } | null>(null);
   const [txDetailModal, setTxDetailModal] = useState<any | null>(null);
@@ -598,13 +612,22 @@ export function SYSVipReal() {
   };
 
   const edit = (p: any) => {
+    const parsed = parsePlanBenefitsForEditor(p.benefits);
     setEditing(p.id);
     setEditName(p.name);
     setEditDays(p.duration_days);
     setEditPrice(Number(p.price_vnd));
     setEditDesc(p.description || '');
-    setBenefits(JSON.stringify(p.benefits?.features || {}, null, 2));
-    setLimits(JSON.stringify(p.benefits?.limits || {}, null, 2));
+    setEditBenefitsMode(parsed.mode);
+    setEditBenefitsListText(parsed.listText);
+    setBenefits(parsed.featuresJson);
+    setLimits(parsed.limitsJson);
+    setInitialBenefitsDraft({
+      mode: parsed.mode,
+      listText: parsed.listText,
+      featuresJson: parsed.featuresJson,
+      limitsJson: parsed.limitsJson,
+    });
   };
 
   const saveEdit = () =>
@@ -615,8 +638,29 @@ export function SYSVipReal() {
         priceVnd: Number(editPrice),
         description: editDesc,
       });
-      await vipManagementApi.updatePlanBenefits(editing, JSON.parse(benefits), JSON.parse(limits));
+
+      const currentDraft = {
+        mode: editBenefitsMode,
+        listText: editBenefitsListText,
+        featuresJson: benefits,
+        limitsJson: limits,
+      };
+      const benefitsChanged =
+        initialBenefitsDraft === null || hasPlanBenefitsDraftChanged(initialBenefitsDraft, currentDraft);
+
+      if (benefitsChanged) {
+        if (editBenefitsMode === 'list') {
+          const lines = editBenefitsListText
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean);
+          await vipManagementApi.updatePlanBenefits(editing, lines);
+        } else {
+          await vipManagementApi.updatePlanBenefits(editing, JSON.parse(benefits), JSON.parse(limits));
+        }
+      }
       setEditing('');
+      setInitialBenefitsDraft(null);
     }, 'Đã lưu gói và quyền lợi.');
 
   return (
@@ -686,7 +730,7 @@ export function SYSVipReal() {
               className="qtv-sys-btn rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-sm font-semibold cursor-pointer"
               onClick={() =>
                 void run(
-                  () => vipManagementApi.createPlan({ name, durationDays: days, priceVnd: price, description: desc, benefits: {} }),
+                  () => vipManagementApi.createPlan({ name, durationDays: days, priceVnd: price, description: desc, benefits: [] }),
                   'Đã tạo gói mới.'
                 )
               }
@@ -705,6 +749,16 @@ export function SYSVipReal() {
                   <p className="qtv-sys-text-muted text-xs">
                     {p.duration_days} ngày · {money(p.price_vnd)} · {p.active ? 'Đang mở bán' : 'Đang tắt'}
                   </p>
+                  {(() => {
+                    const labels = extractPlanBenefitLabels(p.benefits);
+                    if (labels.length === 0) return null;
+                    return (
+                      <p className="qtv-sys-text-secondary text-[11px] mt-1">
+                        Quyền lợi ({labels.length}): {labels.slice(0, 3).join(' · ')}
+                        {labels.length > 3 ? ` (+${labels.length - 3})` : ''}
+                      </p>
+                    );
+                  })()}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -749,21 +803,79 @@ export function SYSVipReal() {
                     <input className="qtv-sys-input rounded-lg px-2.5 py-1.5 text-xs w-32" type="number" value={editPrice} onChange={(e) => setEditPrice(Number(e.target.value))} aria-label="Sửa giá" />
                     <input className="qtv-sys-input rounded-lg px-2.5 py-1.5 text-xs flex-1" value={editDesc} onChange={(e) => setEditDesc(e.target.value)} aria-label="Sửa mô tả" />
                   </div>
-                  <div className="flex flex-wrap gap-3">
-                    <label className="text-xs qtv-sys-text-secondary">
-                      Quyền lợi JSON
-                      <textarea rows={3} className="qtv-sys-input rounded-lg p-2 block w-64 mt-1" value={benefits} onChange={(e) => setBenefits(e.target.value)} />
-                    </label>
-                    <label className="text-xs qtv-sys-text-secondary">
-                      Hạn mức JSON
-                      <textarea rows={3} className="qtv-sys-input rounded-lg p-2 block w-64 mt-1" value={limits} onChange={(e) => setLimits(e.target.value)} />
-                    </label>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="qtv-sys-text-secondary font-semibold">Định dạng quyền lợi:</span>
+                      <button
+                        type="button"
+                        onClick={() => setEditBenefitsMode('list')}
+                        className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                          editBenefitsMode === 'list'
+                            ? 'bg-indigo-600 text-white'
+                            : 'qtv-sys-card qtv-sys-text-secondary'
+                        }`}
+                      >
+                        Danh sách dòng (quyen_loi[])
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditBenefitsMode('structured')}
+                        className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                          editBenefitsMode === 'structured'
+                            ? 'bg-indigo-600 text-white'
+                            : 'qtv-sys-card qtv-sys-text-secondary'
+                        }`}
+                      >
+                        Cấu trúc JSON (features + limits)
+                      </button>
+                    </div>
+
+                    {editBenefitsMode === 'list' ? (
+                      <label className="text-xs qtv-sys-text-secondary block">
+                        Mỗi dòng là một quyền lợi hiển thị trên thẻ gói PRE của Học sinh (để nguyên nếu chỉ sửa giá/số ngày)
+                        <textarea
+                          rows={4}
+                          className="qtv-sys-input rounded-lg p-2 block w-full mt-1"
+                          value={editBenefitsListText}
+                          onChange={(e) => setEditBenefitsListText(e.target.value)}
+                          placeholder="Ví dụ:&#10;Luyện tập không giới hạn&#10;Mở khóa toàn bộ đề thi VIP&#10;Trợ lý AI Cosmos 50 lượt/ngày"
+                        />
+                      </label>
+                    ) : (
+                      <div className="flex flex-wrap gap-3">
+                        <label className="text-xs qtv-sys-text-secondary">
+                          Quyền lợi JSON (features: unlimitedPractice, fullMockExams, ai, personalizedRoadmap, scoreDistribution)
+                          <textarea
+                            rows={5}
+                            className="qtv-sys-input rounded-lg p-2 block w-72 mt-1 font-mono"
+                            value={benefits}
+                            onChange={(e) => setBenefits(e.target.value)}
+                          />
+                        </label>
+                        <label className="text-xs qtv-sys-text-secondary">
+                          Hạn mức JSON (limits: aiQuestionsPerDay)
+                          <textarea
+                            rows={5}
+                            className="qtv-sys-input rounded-lg p-2 block w-64 mt-1 font-mono"
+                            value={limits}
+                            onChange={(e) => setLimits(e.target.value)}
+                          />
+                        </label>
+                      </div>
+                    )}
                   </div>
                   <div className="flex gap-2">
                     <button type="button" className="qtv-sys-btn rounded-lg bg-indigo-600 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer" onClick={() => void saveEdit()}>
                       Lưu
                     </button>
-                    <button type="button" className="qtv-sys-btn qtv-sys-card rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer" onClick={() => setEditing('')}>
+                    <button
+                      type="button"
+                      className="qtv-sys-btn qtv-sys-card rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                      onClick={() => {
+                        setEditing('');
+                        setInitialBenefitsDraft(null);
+                      }}
+                    >
                       Hủy
                     </button>
                   </div>

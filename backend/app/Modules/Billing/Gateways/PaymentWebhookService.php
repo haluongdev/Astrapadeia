@@ -138,13 +138,19 @@ final class PaymentWebhookService
                 ];
             }
 
-            // Lock transaction row FOR UPDATE
+            // Lock transaction row FOR UPDATE (chặn tuyệt đối pre_demo & giao dịch đã simulated;
+            // chỉ cho phép giao dịch thật hoặc phiên checkout pending `scholyx_demo` chờ xác nhận từ cổng thanh toán thật)
             $txStmt = $pdo->prepare(
-                'SELECT gd.trang_thai AS status, gd.so_tien_vnd AS amount_vnd, gd.ma_tai_khoan AS account_id,
+                "SELECT gd.trang_thai AS status, gd.so_tien_vnd AS amount_vnd, gd.ma_tai_khoan AS account_id,
                         gd.nha_cung_cap AS provider, gp.ma_goi, gp.so_ngay AS duration_days
-                 FROM giao_dich gd JOIN goi_pre gp ON gp.id=gd.goi_id
-                 WHERE gd.id=CAST(:id AS uuid) AND NOT gd.la_demo AND gd.ma_tham_chieu_client IS NULL
-                 FOR UPDATE OF gd'
+                 FROM giao_dich gd JOIN goi_pre gp ON gp.id = gd.goi_id
+                 WHERE gd.id = CAST(:id AS uuid)
+                   AND gd.ma_tham_chieu_client IS NULL
+                   AND (
+                     NOT gd.la_demo
+                     OR (gd.nha_cung_cap = 'scholyx_demo' AND gd.trang_thai IN ('pending', 'processing', 'khoi_tao', 'cho_thanh_toan'))
+                   )
+                 FOR UPDATE OF gd"
             );
             $txStmt->execute([':id' => $txId]);
             $txRow = $txStmt->fetch(PDO::FETCH_ASSOC);
@@ -214,7 +220,7 @@ final class PaymentWebhookService
                 );
                 $insSub->execute([':id'=>$maDangKy, ':acc'=>$accountId, ':goi'=>$maGoi,
                     ':days'=>$durationDays, ':expiry'=>$previousExpiry]);
-                $pdo->prepare("UPDATE giao_dich SET trang_thai='paid', nha_cung_cap=:prov,ma_tham_chieu_cong=:ref,
+                $pdo->prepare("UPDATE giao_dich SET trang_thai='paid', la_demo=false, nha_cung_cap=:prov, ma_tham_chieu_cong=:ref,
                     paid_at=now(),completed_at=now(),updated_at=now(),ma_dang_ky=:sub,da_kich_hoat=true,loai_giao_dich=:kind
                     WHERE id=:id")->execute([':prov'=>$provider, ':ref'=>$providerTxId, ':sub'=>$maDangKy,
                         ':kind'=>$previousExpiry === null ? 'mua_goi' : 'gia_han', ':id'=>$txId]);

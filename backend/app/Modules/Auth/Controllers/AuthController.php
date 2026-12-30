@@ -19,6 +19,11 @@ final class AuthController
     {
     }
 
+    public function publicConfig(): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->getPublicConfig());
+    }
+
     public function register(Request $req): JsonResponse
     {
         $result = $this->service->register(ScholyxRequestInput::body($req));

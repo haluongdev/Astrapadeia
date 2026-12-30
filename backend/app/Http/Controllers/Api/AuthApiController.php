@@ -19,6 +19,11 @@ final class AuthApiController
     ) {
     }
 
+    public function publicConfig(): JsonResponse
+    {
+        return $this->controller->publicConfig();
+    }
+
     public function register(Request $request): JsonResponse
     {
         return $this->controller->register($request);

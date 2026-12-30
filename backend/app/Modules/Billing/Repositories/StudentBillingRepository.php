@@ -39,10 +39,23 @@ final class StudentBillingRepository
     public function listTransactionsForAccount(string $accountId): array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT t.id, t.trang_thai AS status, t.so_tien_vnd AS amount_vnd, t.nha_cung_cap AS provider, t.created_at, t.completed_at AS demo_completed_at, COALESCE(t.ten_goi,p.ten_goi) AS plan_name, p.so_ngay AS duration_days
+            'SELECT t.id,
+                    t.ma_tham_chieu_client AS client_reference,
+                    t.trang_thai AS status,
+                    t.so_tien_vnd AS amount_vnd,
+                    t.nha_cung_cap AS provider,
+                    t.phuong_thuc AS payment_method,
+                    COALESCE(t.ma_goi, p.ma_goi, p2.ma_goi) AS plan_code,
+                    t.la_demo AS is_demo,
+                    t.loai_giao_dich AS transaction_type,
+                    t.created_at,
+                    t.completed_at AS demo_completed_at,
+                    COALESCE(t.ten_goi, p.ten_goi, p2.ten_goi) AS plan_name,
+                    COALESCE(p.so_ngay, p2.so_ngay) AS duration_days
              FROM giao_dich t
              LEFT JOIN goi_pre p ON p.id = t.goi_id
-             WHERE t.ma_tai_khoan = :acc AND t.ma_tham_chieu_client IS NULL
+             LEFT JOIN goi_pre p2 ON t.goi_id IS NULL AND p2.ma_goi = t.ma_goi
+             WHERE t.ma_tai_khoan = :acc
              ORDER BY t.created_at DESC LIMIT 100'
         );
         $stmt->execute([':acc' => $accountId]);
@@ -66,9 +79,14 @@ final class StudentBillingRepository
     public function createSimulationTransaction(string $accountId, string $planId, mixed $priceVnd): array
     {
         $ins = $this->pdo->prepare(
-            "INSERT INTO giao_dich(ma_giao_dich,ma_tai_khoan,goi_id,ma_goi,ten_goi,nha_cung_cap,trang_thai,so_tien_vnd)
-             SELECT gen_random_uuid()::text,:acc,id,ma_goi,ten_goi,'scholyx_demo','pending',:amt FROM goi_pre WHERE id=:plan
-             RETURNING id,trang_thai AS status,so_tien_vnd AS amount_vnd,created_at"
+            "INSERT INTO giao_dich(
+               ma_giao_dich, ma_tai_khoan, goi_id, ma_goi, ten_goi,
+               nha_cung_cap, loai_giao_dich, la_demo, trang_thai, so_tien_vnd
+             )
+             SELECT gen_random_uuid()::text, :acc, id, ma_goi, ten_goi,
+                    'scholyx_demo', 'demo', true, 'pending', :amt
+             FROM goi_pre WHERE id = :plan
+             RETURNING id, trang_thai AS status, so_tien_vnd AS amount_vnd, la_demo, loai_giao_dich, created_at"
         );
         $ins->execute([
             ':acc' => $accountId,

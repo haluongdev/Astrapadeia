@@ -10,6 +10,7 @@ use Scholyx\Modules\Admin\Repositories\RbacRepository;
 use Scholyx\Modules\Auth\Repositories\AccountRepository;
 use Scholyx\Modules\Auth\Repositories\OneTimeCodeRepository;
 use Scholyx\Modules\Auth\Repositories\SessionRepository;
+use Scholyx\Modules\System\Repositories\SystemRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Config\Env;
 use Scholyx\Shared\Database\DatabaseConnection;
@@ -168,6 +169,22 @@ final class AuthService
     }
 
     /**
+     * Trả cấu hình Auth công khai (không cần đăng nhập, không gây 401 cho Guest)
+     * để màn Đăng ký, Quên mật khẩu, Đổi mật khẩu và trang admin-password đồng bộ với `#29`.
+     *
+     * @return array{registrationEnabled: bool, minPasswordLength: int, sessionIdleMinutes: int}
+     */
+    public function getPublicConfig(): array
+    {
+        $pdo = DatabaseConnection::getInstance();
+        return [
+            'registrationEnabled' => SystemRepository::getBoolSetting($pdo, 'registration_enabled', true),
+            'minPasswordLength' => SystemRepository::getIntSetting($pdo, 'minimum_password_length', 8, 8, 128),
+            'sessionIdleMinutes' => SystemRepository::getIntSetting($pdo, 'session_idle_minutes', SessionRepository::DEFAULT_SESSION_IDLE_MINUTES, 5, 240),
+        ];
+    }
+
+    /**
      * @param array<string, mixed> $input
      * @return array{code: string, deliveryMode: 'gmail_sent'|'local_preview', deliveryMessage: string}
      */
@@ -188,7 +205,7 @@ final class AuthService
             || !str_contains($normalizedEmail, '@')
             || !Guards::isGrade($grade)
             || !is_string($password)
-            || strlen($password) < 8
+            || strlen($password) > 1024
             || $agreeTerms !== true
             || $agreePrivacy !== true
             || empty($termsVersion)
@@ -198,13 +215,12 @@ final class AuthService
         }
 
         $pdo = DatabaseConnection::getInstance();
-        $cfg = $this->getSystemSettings($pdo, ['registration_enabled', 'minimum_password_length']);
-        if (array_key_exists('registration_enabled', $cfg) && $cfg['registration_enabled'] === false) {
-            throw new ForbiddenException('Hệ thống đang tạm dừng đăng ký mới');
+        if (!SystemRepository::getBoolSetting($pdo, 'registration_enabled', true)) {
+            throw new ForbiddenException('Hệ thống đang tạm dừng đăng ký mới', 'REGISTRATION_DISABLED');
         }
-        $minPwdLen = isset($cfg['minimum_password_length']) ? (int)$cfg['minimum_password_length'] : 8;
+        $minPwdLen = SystemRepository::getIntSetting($pdo, 'minimum_password_length', 8, 8, 128);
         if (strlen($password) < $minPwdLen) {
-            throw new BadRequestException('Thông tin đăng ký không hợp lệ hoặc thiếu thỏa thuận');
+            throw new BadRequestException("Mật khẩu phải có tối thiểu {$minPwdLen} ký tự");
         }
 
         try {
@@ -346,18 +362,19 @@ final class AuthService
     {
         $email = Guards::normalizeIdentifier($rawEmail);
         $pdo = DatabaseConnection::getInstance();
-        $cfg = $this->getSystemSettings($pdo, ['minimum_password_length']);
-        $minPwdLen = isset($cfg['minimum_password_length']) ? (int)$cfg['minimum_password_length'] : 8;
+        $minPwdLen = SystemRepository::getIntSetting($pdo, 'minimum_password_length', 8, 8, 128);
 
         if (
             $email === ''
             || strlen($email) > 254
             || !ScholyxFormat::isOtpCode($rawCode)
             || !is_string($rawNewPassword)
-            || strlen($rawNewPassword) < $minPwdLen
             || strlen($rawNewPassword) > 1024
         ) {
             throw new BadRequestException('Thông tin đặt lại mật khẩu không hợp lệ');
+        }
+        if (strlen($rawNewPassword) < $minPwdLen) {
+            throw new BadRequestException("Mật khẩu mới phải có tối thiểu {$minPwdLen} ký tự");
         }
 
         $code = (string)$rawCode;

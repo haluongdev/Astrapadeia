@@ -243,8 +243,15 @@ export const vipManagementApi = {
   listPlans: (signal?: AbortSignal) => management.get<{ items: any[] }>('/vip/plans', { signal }),
   createPlan: (body: Record<string, unknown>) => management.post<any>('/vip/plans', body),
   updatePlan: (id: string, body: Record<string, unknown>) => management.patch<any>(`/vip/plans/${id}`, body),
-  updatePlanBenefits: (id: string, benefits: Record<string, boolean>, limits: Record<string, number>) =>
-    management.put<any>(`/vip/plans/${id}/benefits`, { benefits, limits }),
+  updatePlanBenefits: (
+    id: string,
+    benefits: string[] | Record<string, boolean>,
+    limits?: Record<string, number>
+  ) =>
+    management.put<any>(
+      `/vip/plans/${id}/benefits`,
+      Array.isArray(benefits) ? { benefits } : { benefits, limits: limits ?? {} }
+    ),
   planHistory: (id: string) => management.get<{ plan: any; items: any[] }>(`/vip/plans/${id}/history`),
   subscriptions: (
     query?: { status?: string; q?: string; page?: number; limit?: number },

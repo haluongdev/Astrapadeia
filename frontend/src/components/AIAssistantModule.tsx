@@ -424,7 +424,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     return () => {
       active = false;
     };
-  }, [currentUser.id]);
+  }, [currentUser.id, currentUser.vipTier]);
 
   // Tạo cuộc trò chuyện (Task) mới
   const handleCreateTask = (category: AIChatTaskSession['category'] = 'general', presetTitle?: string) => {

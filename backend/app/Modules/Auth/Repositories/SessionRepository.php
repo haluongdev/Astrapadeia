@@ -99,4 +99,19 @@ final class SessionRepository
         $stmt->execute([':acc_id' => $accountId]);
         return $stmt->rowCount();
     }
+
+    public function revokeOtherSessionsForAccount(string $accountId, ?string $keepSessionId): int
+    {
+        if ($keepSessionId === null || $keepSessionId === '') {
+            return $this->revokeAllForAccount($accountId);
+        }
+        $stmt = $this->pdo->prepare(
+            'UPDATE sessions SET revoked_at = NOW() WHERE account_id = :acc_id AND id <> :keep_id AND revoked_at IS NULL'
+        );
+        $stmt->execute([
+            ':acc_id' => $accountId,
+            ':keep_id' => $keepSessionId,
+        ]);
+        return $stmt->rowCount();
+    }
 }

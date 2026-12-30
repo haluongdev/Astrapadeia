@@ -32,6 +32,13 @@ final class ProfileController
         ]);
     }
 
+    public function changePassword(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore(
+            $this->service->changePassword(ScholyxRequestInput::account($req) ?? [], ScholyxRequestInput::body($req))
+        );
+    }
+
     public function requestDeletion(Request $req): JsonResponse
     {
         return ScholyxJsonResponse::make($this->service->requestDeletion(ScholyxRequestInput::account($req) ?? []), 202);

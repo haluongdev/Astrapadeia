@@ -24,6 +24,11 @@ final class ProfileApiController
         return $this->controller->update($request);
     }
 
+    public function changePassword(Request $request): JsonResponse
+    {
+        return $this->controller->changePassword($request);
+    }
+
     public function requestDeletion(Request $request): JsonResponse
     {
         return $this->controller->requestDeletion($request);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Key,
   Mail,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { ScreenId } from '../../types';
 import { authApi } from '../../services/authApi';
+import { useApp } from '../../context/AppContext';
 import { canShowDevOtpPreview } from '../../context/session/useServerSession';
 
 interface AuthForgotPasswordScreenProps {
@@ -20,6 +21,8 @@ interface AuthForgotPasswordScreenProps {
 }
 
 export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> = ({ onNavigate }) => {
+  const { systemConfig } = useApp();
+  const [minPasswordLength, setMinPasswordLength] = useState<number>(Math.max(8, systemConfig.minPasswordLength || 8));
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [email, setEmail] = useState('');
   const [resetCode, setResetCode] = useState('');
@@ -30,6 +33,21 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
   const [isLoading, setIsLoading] = useState(false);
   const [devResetOtp, setDevResetOtp] = useState('');
   const [showDevResetOtp, setShowDevResetOtp] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void authApi
+      .publicConfig()
+      .then((cfg) => {
+        if (active && typeof cfg?.minPasswordLength === 'number' && cfg.minPasswordLength >= 8) {
+          setMinPasswordLength(cfg.minPasswordLength);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // SCHOLYX_REAL_PASSWORD_RESET_V1
   const handleSendRequest = async (e: React.FormEvent) => {
@@ -80,8 +98,8 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
       return;
     }
 
-    if (newPassword.length < 8) {
-      setErrorMessage('Mật khẩu mới phải có tối thiểu 8 ký tự.');
+    if (newPassword.length < minPasswordLength) {
+      setErrorMessage(`Mật khẩu mới phải có tối thiểu ${minPasswordLength} ký tự.`);
       return;
     }
 
@@ -236,7 +254,7 @@ export const AuthForgotPasswordScreen: React.FC<AuthForgotPasswordScreenProps> =
                 type={showPassword ? 'text' : 'password'}
                 value={newPassword}
                 onChange={e => setNewPassword(e.target.value)}
-                placeholder="Tối thiểu 8 ký tự, chữ & số"
+                placeholder={`Tối thiểu ${minPasswordLength} ký tự, chữ & số`}
                 className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-[#0a0e22] border border-white/10 text-white focus:border-cyan-400 focus:outline-none"
               />
               <button

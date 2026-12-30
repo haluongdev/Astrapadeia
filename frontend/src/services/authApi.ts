@@ -15,6 +15,12 @@ export type ApiUser = {
   vipExpiresAt?: string | null;
 };
 
+export interface PublicAuthConfig {
+  registrationEnabled: boolean;
+  minPasswordLength: number;
+  sessionIdleMinutes: number;
+}
+
 export interface RegisterPayload {
   fullName: string;
   email: string;
@@ -51,6 +57,9 @@ export interface PersonalDataExport {
 }
 
 export const authApi = {
+  publicConfig: () =>
+    request<PublicAuthConfig>('/api/auth/config', { skipUnauthorizedHandler: true }),
+
   register: (body: RegisterPayload) =>
     request<{
       status: 'pending';
@@ -100,6 +109,12 @@ export const authApi = {
     request<{ profile: Record<string, any> }>('/api/profile', { method: 'PATCH', body }),
 
   exportProfile: () => request<PersonalDataExport>('/api/profile/export'),
+
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: boolean; message: string; revokedOtherSessions?: number }>('/api/profile/change-password', {
+      method: 'POST',
+      body: { currentPassword, newPassword },
+    }),
 
   requestDeletion: () =>
     request<{ status: string; message: string; deletionRequest?: DeletionRequestItem | null }>('/api/profile/delete-request', { method: 'POST', body: {} }),

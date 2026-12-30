@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   UserPlus,
   Mail,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { ScreenId } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { authApi } from '../../services/authApi';
 import { GoogleLogoSvg } from '../common/GoogleAuthModal';
 
 interface AuthRegisterScreenProps {
@@ -19,7 +20,9 @@ interface AuthRegisterScreenProps {
 }
 
 export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNavigate }) => {
-  const { registerWithEmailOtp } = useApp();
+  const { registerWithEmailOtp, systemConfig } = useApp();
+  const [registrationEnabled, setRegistrationEnabled] = useState<boolean>(systemConfig.allowRegistration !== false);
+  const [minPasswordLength, setMinPasswordLength] = useState<number>(Math.max(8, systemConfig.minPasswordLength || 8));
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [grade, setGrade] = useState<'10' | '11' | '12'>('12');
@@ -31,9 +34,30 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    void authApi
+      .publicConfig()
+      .then((cfg) => {
+        if (!active || !cfg) return;
+        setRegistrationEnabled(cfg.registrationEnabled !== false);
+        if (typeof cfg.minPasswordLength === 'number' && cfg.minPasswordLength >= 8) {
+          setMinPasswordLength(cfg.minPasswordLength);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
+    if (!registrationEnabled) {
+      setErrorMessage('Hệ thống đang tạm dừng đăng ký tài khoản mới. Vui lòng quay lại sau.');
+      return;
+    }
     if (!name.trim() || !email.trim() || !password || !confirmPassword) {
       setErrorMessage('Vui lòng nhập đầy đủ thông tin bắt buộc.');
       return;
@@ -42,8 +66,8 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
       setErrorMessage('Địa chỉ Gmail/Email không hợp lệ.');
       return;
     }
-    if (password.length < 8) {
-      setErrorMessage('Mật khẩu phải có ít nhất 8 ký tự.');
+    if (password.length < minPasswordLength) {
+      setErrorMessage(`Mật khẩu phải có ít nhất ${minPasswordLength} ký tự.`);
       return;
     }
     if (password !== confirmPassword) {
@@ -121,6 +145,18 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
           <div className="flex-1 h-px bg-white/10" />
         </div>
 
+        {!registrationEnabled && (
+          <div role="alert" className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs flex items-start gap-2.5 animate-fadeIn">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+            <div>
+              <div className="font-bold text-amber-300">Tạm dừng đăng ký tài khoản mới</div>
+              <p className="mt-0.5 leading-relaxed">
+                Quản trị viên hiện đang tạm đóng chức năng đăng ký mới. Nếu bạn đã có tài khoản, vui lòng đăng nhập như bình thường.
+              </p>
+            </div>
+          </div>
+        )}
+
         {errorMessage && (
           <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2 animate-fadeIn">
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
@@ -194,9 +230,10 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
               <input
                 type={showPassword ? 'text' : 'password'}
                 value={password}
+                disabled={!registrationEnabled}
                 onChange={e => setPassword(e.target.value)}
-                placeholder="Tối thiểu 8 ký tự, chữ & số"
-                className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-[#0a0e22] border border-white/10 text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none transition"
+                placeholder={`Tối thiểu ${minPasswordLength} ký tự, chữ & số`}
+                className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-[#0a0e22] border border-white/10 text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none transition disabled:opacity-50"
               />
               <button
                 type="button"
@@ -253,10 +290,12 @@ export const AuthRegisterScreen: React.FC<AuthRegisterScreenProps> = ({ onNaviga
 
           <button
             type="submit"
-            disabled={isLoading}
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 via-indigo-500 to-purple-600 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20 hover:brightness-110 transition interactive-bounce disabled:opacity-50"
+            disabled={isLoading || !registrationEnabled}
+            className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 via-indigo-500 to-purple-600 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20 hover:brightness-110 transition interactive-bounce disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isLoading ? (
+            {!registrationEnabled ? (
+              <span>Đăng ký mới đang tạm đóng</span>
+            ) : isLoading ? (
               <span>Đang gửi mã OTP về Gmail...</span>
             ) : (
               <>

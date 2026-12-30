@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace Scholyx\Modules\Profile\Services;
 
 use PDO;
+use Scholyx\Modules\Auth\Repositories\AccountRepository;
+use Scholyx\Modules\Auth\Repositories\SessionRepository;
 use Scholyx\Modules\Profile\Repositories\ProfileRepository;
 use Scholyx\Modules\Profile\Validators\ProfileValidator;
+use Scholyx\Modules\System\Repositories\SystemRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Database\UnitOfWork;
 use Scholyx\Shared\Exceptions\BadRequestException;
+use Scholyx\Shared\Security\Hash;
 
 final class ProfileService
 {
@@ -95,6 +99,75 @@ final class ProfileService
             }
             return ['profile' => $profile];
         });
+    }
+
+    /**
+     * Đổi mật khẩu cho người dùng đang đăng nhập (áp dụng `minimum_password_length` động,
+     * xác thực mật khẩu hiện tại, thu hồi các phiên thiết bị khác và ghi `audit_logs`).
+     *
+     * @param array<string, mixed> $account
+     * @return array{ok: bool, message: string, revokedOtherSessions: int}
+     */
+    public function changePassword(array $account, mixed $rawBody): array
+    {
+        $body = is_array($rawBody) ? $rawBody : [];
+        $currentPassword = $body['currentPassword'] ?? null;
+        $newPassword = $body['newPassword'] ?? null;
+
+        $pdo = DatabaseConnection::getInstance();
+        $minPwdLen = SystemRepository::getIntSetting($pdo, 'minimum_password_length', 8, 8, 128);
+
+        if (
+            !is_string($currentPassword)
+            || $currentPassword === ''
+            || strlen($currentPassword) > 1024
+            || !is_string($newPassword)
+            || strlen($newPassword) > 1024
+        ) {
+            throw new BadRequestException('Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới hợp lệ');
+        }
+        if (strlen($newPassword) < $minPwdLen) {
+            throw new BadRequestException("Mật khẩu mới phải có tối thiểu {$minPwdLen} ký tự");
+        }
+        if ($newPassword === $currentPassword) {
+            throw new BadRequestException('Mật khẩu mới phải khác mật khẩu hiện tại');
+        }
+
+        $accountId = (string)($account['id'] ?? '');
+        $currentSid = isset($account['sid']) && is_string($account['sid']) ? $account['sid'] : null;
+
+        $result = UnitOfWork::withTransaction(static function (PDO $txPdo) use ($accountId, $currentSid, $currentPassword, $newPassword): array|BadRequestException {
+            $accounts = new AccountRepository($txPdo);
+            $row = $accounts->findByIdForUpdate($accountId);
+            if ($row === null || (string)($row['status'] ?? '') !== 'active') {
+                throw new BadRequestException('Tài khoản không hợp lệ hoặc không còn hoạt động');
+            }
+
+            if (!Hash::verifyPassword((string)($row['password_hash'] ?? ''), $currentPassword)) {
+                (new AuditLogRepository($txPdo))->record($accountId, 'PASSWORD_CHANGE_FAILED', $accountId, [
+                    'reason' => 'invalid_current_password',
+                ]);
+                return new BadRequestException('Mật khẩu hiện tại không chính xác', 'INVALID_CURRENT_PASSWORD');
+            }
+
+            $newHash = Hash::hashPassword($newPassword);
+            $accounts->resetPassword($accountId, $newHash);
+            $revokedOthers = (new SessionRepository($txPdo))->revokeOtherSessionsForAccount($accountId, $currentSid);
+            (new AuditLogRepository($txPdo))->record($accountId, 'PASSWORD_CHANGE_SUCCESS', $accountId, [
+                'revokedOtherSessions' => $revokedOthers,
+            ]);
+
+            return [
+                'ok' => true,
+                'message' => 'Đổi mật khẩu thành công',
+                'revokedOtherSessions' => $revokedOthers,
+            ];
+        });
+
+        if ($result instanceof BadRequestException) {
+            throw $result;
+        }
+        return $result;
     }
 
     /**

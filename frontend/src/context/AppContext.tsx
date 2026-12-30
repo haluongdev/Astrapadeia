@@ -7,7 +7,11 @@ import {
   loadLearningResource,
   normalizeServerSubjectId,
 } from '../utils/loadLearningResource';
-import { DEFAULT_SYSTEM_LIMITS } from '../utils/studentPhase2Helpers';
+import {
+  DEFAULT_SYSTEM_LIMITS,
+  mapServerTransactionToUi,
+  type ApiStudentTransactionRow,
+} from '../utils/studentPhase2Helpers';
 import { mergeDynamicLimitsIntoSystemConfig } from '../utils/qtvPhase2Helpers';
 import {
   GAMIFICATION_SCOPED_KEYS,
@@ -158,6 +162,7 @@ interface AppContextType {
   recordRankedMatchResult: (won: boolean, lpDelta: number, earnedCP: number, matchQuestions?: number) => void;
   createPendingQRTransaction: (planId: string, method: 'vietqr' | 'momo' | 'zalopay' | 'vnpay', coupon?: string) => Promise<Transaction>;
   simulateScanAndPay: (transactionId: string) => Promise<boolean>;
+  refreshTransactions: () => Promise<void>;
   approveTransaction: (transactionId: string) => void;
   rejectTransaction: (transactionId: string) => void;
 
@@ -467,8 +472,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [aiDailyUsage, setAiDailyUsage] = useState<number>(0);
   const [serverAiDailyLimit, setServerAiDailyLimit] = useState<number | null>(null);
 
-  // E-Commerce & Transactions
-  const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
+  // E-Commerce & Transactions (đồng bộ 100% từ PostgreSQL `/api/pre/transactions`, không trộn dữ liệu giả)
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
   const [feedbacks, setFeedbacks] = useState<FeedbackReport[]>(INITIAL_FEEDBACKS);
 
@@ -631,8 +636,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [cmsRevision, setCmsRevision] = useState<number>(0);
   const [learningSyncStatus, setLearningSyncStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const learningGuardRef = useRef(createGenerationGuard(''));
-  const { id: learningUserId, role: learningRole, grade: learningGrade } = currentUser;
-  const learningScope = JSON.stringify([learningUserId, learningRole, learningGrade]);
+  const { id: learningUserId, role: learningRole, grade: learningGrade, vipTier: learningVipTier } = currentUser;
+  const learningScope = JSON.stringify([learningUserId, learningRole, learningGrade, learningVipTier]);
 
   useLayoutEffect(() => {
     learningGuardRef.current.setScope(learningScope);
@@ -640,6 +645,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       learningGuardRef.current.invalidate();
     };
   }, [learningScope]);
+
+  // Reset serverAiDailyLimit mỗi khi đổi tài khoản hoặc hạng VIP (vd: QTV cấp/thu hồi VIP qua visibilitychange)
+  // để giao diện không giữ hạn mức cũ trước khi `aiApi.status()` trả về số mới.
+  useEffect(() => {
+    setServerAiDailyLimit(null);
+    if (learningUserId === 'guest' || learningRole !== 'student') {
+      setTransactions([]);
+    }
+  }, [learningUserId, learningRole, learningVipTier]);
+
+  const refreshTransactions = useCallback(async () => {
+    if (currentUser.id === 'guest' || currentUser.role !== 'student') {
+      setTransactions([]);
+      return;
+    }
+    try {
+      const res = await preApi.myTransactions();
+      if (Array.isArray(res?.items)) {
+        setTransactions(
+          res.items.map((row: ApiStudentTransactionRow) =>
+            mapServerTransactionToUi(row, { id: currentUser.id, name: currentUser.name })
+          )
+        );
+      }
+    } catch {
+      // Giữ trạng thái hiện có nếu mạng tạm gián đoạn
+    }
+  }, [currentUser.id, currentUser.name, currentUser.role]);
 
   // Synchronize learning catalog & user states (bao gồm cả Guest tải danh mục thật từ PostgreSQL)
   const refreshLearningState = useCallback(async () => {
@@ -778,6 +811,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         },
       ),
+      load(
+        'authConfig',
+        () => authApi.publicConfig(),
+        (authCfg) => {
+          if (!authCfg) return;
+          setSystemConfig((prev) => ({
+            ...prev,
+            allowRegistration:
+              typeof authCfg.registrationEnabled === 'boolean'
+                ? authCfg.registrationEnabled
+                : prev.allowRegistration,
+            minPasswordLength:
+              typeof authCfg.minPasswordLength === 'number' && authCfg.minPasswordLength >= 8
+                ? authCfg.minPasswordLength
+                : prev.minPasswordLength,
+            sessionTimeoutMinutes:
+              typeof authCfg.sessionIdleMinutes === 'number' && authCfg.sessionIdleMinutes >= 5
+                ? authCfg.sessionIdleMinutes
+                : prev.sessionTimeoutMinutes,
+          }));
+        },
+      ),
     ];
 
     if (learningRole === 'student' && learningUserId !== 'guest') {
@@ -873,6 +928,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           },
         ),
         load(
+          'myTransactions',
+          () => preApi.myTransactions(),
+          (txRes) => {
+            if (Array.isArray(txRes?.items)) {
+              setTransactions(
+                txRes.items.map((row: ApiStudentTransactionRow) =>
+                  mapServerTransactionToUi(row, { id: learningUserId, name: currentUser.name })
+                )
+              );
+            }
+          },
+        ),
+        load(
           'progressDashboard',
           () => learningApi.getProgressDashboard(),
           (progressRes) => {
@@ -904,7 +972,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (ticket.isCurrent()) {
       setLearningSyncStatus(outcomes.some(Boolean) ? 'ready' : 'error');
     }
-  }, [learningScope, learningUserId, learningRole, learningGrade]);
+  }, [learningScope, learningUserId, learningRole, learningGrade, learningVipTier, currentUser.name]);
 
   const notifyCmsContentChanged = useCallback(() => {
     setCmsRevision((rev) => rev + 1);
@@ -949,7 +1017,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ) {
       void refreshLearningState();
     }
-  }, [currentUser.id, currentUser.role, refreshLearningState]);
+  }, [currentUser.id, currentUser.role, currentUser.vipTier, refreshLearningState]);
 
   // Persist user-scoped data ONLY after hydration matches `currentUser.id` (prevents cross-account leak)
   useEffect(() => {
@@ -1737,25 +1805,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'plan-cosmos': { name: 'Gói PRE 365 ngày', price: 499000, days: 365 },
       'PRE_365': { name: 'Gói PRE 365 ngày', price: 499000, days: 365 },
     };
-    let targetPlan = plansMap[planId] || null;
-    if (!targetPlan) {
-      try {
-        const livePlans = await preApi.plans();
-        const found = (livePlans.items ?? []).find(
-          (p: any) => p.code === planId || p.id === planId
-        );
-        if (found) {
-          targetPlan = {
-            name: String(found.name || planId),
-            price: Number(found.price_vnd ?? 0),
-            days: Number(found.duration_days ?? 30),
-          };
-        }
-      } catch {
-        // Fallback below if catalog fetch fails
+    let targetPlan: { name: string; price: number; days: number } | null = null;
+    try {
+      const livePlans = await preApi.plans();
+      const found = (livePlans.items ?? []).find(
+        (p: any) => p.code === planId || p.id === planId
+      );
+      if (found) {
+        targetPlan = {
+          name: String(found.name || planId),
+          price: Number(found.price_vnd ?? 0),
+          days: Math.max(1, Number(found.duration_days ?? 30)),
+        };
       }
+    } catch {
+      // Fallback below if catalog fetch fails
     }
-    targetPlan = targetPlan || plansMap['PRE_90'];
+    targetPlan = targetPlan || plansMap[planId] || plansMap['PRE_90'];
     let discount = 0;
     if (coupon?.toUpperCase() === 'ASTRA2025' || coupon?.toUpperCase() === 'SCHOLYX2025') {
       discount = Math.round(targetPlan.price * 0.2);
@@ -1783,6 +1849,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       userName: currentUser.name,
       planId,
       planName: targetPlan.name,
+      durationDays: targetPlan.days,
+      isDemo: true,
       amountVND: finalAmount,
       discountVND: discount,
       paymentMethod: method,
@@ -1797,7 +1865,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       customerNote: 'Đang chờ xác nhận thanh toán Demo trên máy chủ'
     };
 
-    setTransactions(prev => [newTxn, ...prev]);
+    setTransactions(prev => [newTxn, ...prev.filter(t => t.id !== newTxn.id)]);
     addAuditLog('TẠO_GIAO_DỊCH_QR_PENDING', `Mã ${newTxn.id}`, `Số tiền: ${finalAmount.toLocaleString('vi-VN')}đ qua ${method.toUpperCase()}`);
     return newTxn;
   };
@@ -1834,6 +1902,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCurrentUser(prev => ({ ...prev, vipTier: 'vip', vipExpiresAt: serverExpiresAt }));
       }
     }
+    void refreshTransactions();
 
     setUserGameStats(gs => ({ ...gs, combatPower: gs.combatPower + 1500, crystals: gs.crystals + 250 }));
     addAuditLog('MÔ_PHỎNG_QR_HOÀN_TẤT', `Giao dịch ${transactionId}`, 'Kích hoạt kỳ hạn VIP trên dang_ky_pre thành công');
@@ -2321,6 +2390,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         recordRankedMatchResult,
         createPendingQRTransaction,
         simulateScanAndPay,
+        refreshTransactions,
         approveTransaction,
         rejectTransaction,
 
