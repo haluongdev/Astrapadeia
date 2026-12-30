@@ -9,6 +9,7 @@ Cổng gọi LLM chuẩn cho Astrapeidia AI Service.
 import json
 import os
 import random
+import re
 import threading
 import time
 from contextvars import ContextVar, Token
@@ -23,8 +24,11 @@ from dotenv import load_dotenv
 ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
+DEFAULT_GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+DEFAULT_OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+
 LLM_API_KEY = os.getenv("LLM_API_KEY") or os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY")
-LLM_URL = os.getenv("LLM_URL", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+LLM_URL = os.getenv("LLM_URL", DEFAULT_GEMINI_URL)
 LLM_MODEL = os.getenv("LLM_MODEL") or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
 LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT_SECONDS", "25"))
 
@@ -112,8 +116,105 @@ class UsageAccumulator:
             }
 
 
+@dataclass(frozen=True)
+class LlmRuntimeConfig:
+    """Cấu hình LLM động theo từng request nội bộ đã xác thực từ PHP (ẩn api_key khỏi repr/log)."""
+
+    provider: str = "gemini"
+    model: Optional[str] = None
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
+
+    def __repr__(self) -> str:
+        masked = "***" if (self.api_key or "").strip() else ""
+        return (
+            f"LlmRuntimeConfig(provider={self.provider!r}, model={self.model!r}, "
+            f"api_key={masked!r}, base_url={self.base_url!r})"
+        )
+
+
 _USAGE_CTX: ContextVar[Optional[UsageAccumulator]] = ContextVar("astrapeidia_llm_usage", default=None)
 _STEP_CTX: ContextVar[str] = ContextVar("astrapeidia_llm_step", default="generation")
+_LLM_CONFIG_CTX: ContextVar[Optional[LlmRuntimeConfig]] = ContextVar("astrapeidia_llm_config", default=None)
+
+_KEY_QUERY_RE = re.compile(r"([?&]key=)[^&\s\"']+", re.IGNORECASE)
+_BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]{12,}", re.IGNORECASE)
+_KNOWN_SECRET_RE = re.compile(r"\b(?:AIza[0-9A-Za-z_\-]{16,}|sk-[A-Za-z0-9_\-]{16,})\b")
+
+
+def normalize_llm_runtime_config(
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
+) -> Optional[LlmRuntimeConfig]:
+    p = str(provider or "").strip().lower()
+    m = str(model or "").strip() or None
+    k = str(api_key or "").strip().strip('"').strip("'") or None
+    u = str(base_url or "").strip() or None
+    if not (p or m or k or u):
+        return None
+    eff_provider = p if p in ("gemini", "openai") else "gemini"
+    if u and not (u.startswith("https://") or u.startswith("http://")):
+        u = None
+    return LlmRuntimeConfig(provider=eff_provider, model=m, api_key=k, base_url=u)
+
+
+def bind_llm_config(cfg: Optional[LlmRuntimeConfig]) -> Token:
+    return _LLM_CONFIG_CTX.set(cfg)
+
+
+def reset_llm_config(token: Token) -> None:
+    _LLM_CONFIG_CTX.reset(token)
+
+
+def get_active_llm_config() -> Optional[LlmRuntimeConfig]:
+    return _LLM_CONFIG_CTX.get()
+
+
+class _UseLlmConfig:
+    """Context manager không dùng generator để tránh `gen.throw()` trên frozen exception (LLMFailure)."""
+
+    def __init__(self, cfg: Optional[LlmRuntimeConfig]) -> None:
+        self._cfg = cfg
+        self._token: Optional[Token] = None
+
+    def __enter__(self) -> Optional[LlmRuntimeConfig]:
+        self._token = _LLM_CONFIG_CTX.set(self._cfg)
+        return self._cfg
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+        if self._token is not None:
+            _LLM_CONFIG_CTX.reset(self._token)
+            self._token = None
+        return False
+
+
+def use_llm_config(cfg: Optional[LlmRuntimeConfig]) -> _UseLlmConfig:
+    return _UseLlmConfig(cfg)
+
+
+def redact_secret(text: Any, secret: Optional[str] = None) -> str:
+    """Gỡ bỏ API key khỏi chuỗi lỗi/URL/log để đảm bảo không bao giờ lộ cleartext key."""
+    out = str(text or "")
+    if not out:
+        return ""
+    candidates: List[str] = []
+    if secret:
+        candidates.append(secret.strip())
+    active = _LLM_CONFIG_CTX.get()
+    if active and active.api_key:
+        candidates.append(active.api_key.strip())
+    for raw in candidates:
+        if len(raw) >= 8:
+            out = out.replace(raw, "[REDACTED]")
+            encoded = quote(raw, safe="")
+            if encoded and encoded != raw:
+                out = out.replace(encoded, "[REDACTED]")
+    out = _KEY_QUERY_RE.sub(r"\1[REDACTED]", out)
+    out = _BEARER_RE.sub(r"\1[REDACTED]", out)
+    out = _KNOWN_SECRET_RE.sub("[REDACTED]", out)
+    return out
 
 
 def create_usage_accumulator() -> UsageAccumulator:
@@ -260,7 +361,7 @@ class LLMFailure(Exception):
         return s
 
 
-def _parse_failure(resp: requests.Response, model: str) -> LLMFailure:
+def _parse_failure(resp: requests.Response, model: str, secret: Optional[str] = None) -> LLMFailure:
     status = resp.status_code
     text = (resp.text or "").strip()
     err_msg = ""
@@ -273,7 +374,7 @@ def _parse_failure(resp: requests.Response, model: str) -> LLMFailure:
     except Exception:
         pass
 
-    msg = err_msg or text or f"HTTP {status}"
+    msg = redact_secret(err_msg or text or f"HTTP {status}", secret)
     msg_l = msg.lower()
     err_type_l = err_type.lower()
 
@@ -312,10 +413,49 @@ def _compute_backoff(attempt: int, base: float = 0.8, cap: float = 4.0) -> float
     return min(cap, base * max(1, attempt))
 
 
-def _resolve_model_chain(model: Optional[str], fallback_models: Optional[Sequence[str]]) -> List[str]:
-    primary = (model or os.getenv("LLM_MODEL") or os.getenv("GEMINI_MODEL") or LLM_MODEL).strip()
+def _resolve_provider() -> str:
+    cfg = _LLM_CONFIG_CTX.get()
+    if cfg is not None and cfg.provider in ("gemini", "openai"):
+        return cfg.provider
+    env_provider = (os.getenv("AI_PROVIDER") or "").strip().lower()
+    if env_provider in ("gemini", "openai"):
+        return env_provider
+    env_url = (os.getenv("LLM_URL") or LLM_URL or "").lower()
+    if "api.openai.com" in env_url:
+        return "openai"
+    return "gemini"
+
+
+def _resolve_url(provider: Optional[str] = None) -> str:
+    eff_provider = provider or _resolve_provider()
+    cfg = _LLM_CONFIG_CTX.get()
+    if eff_provider == "openai":
+        if cfg is not None and cfg.base_url:
+            return cfg.base_url
+        return (os.getenv("OPENAI_BASE_URL") or DEFAULT_OPENAI_URL).strip() or DEFAULT_OPENAI_URL
+    if cfg is not None and cfg.base_url and "api.openai.com" not in cfg.base_url.lower():
+        return cfg.base_url
+    return (os.getenv("LLM_URL") or LLM_URL or DEFAULT_GEMINI_URL).strip() or DEFAULT_GEMINI_URL
+
+
+def _resolve_model_chain(
+    model: Optional[str],
+    fallback_models: Optional[Sequence[str]],
+    provider: Optional[str] = None,
+) -> List[str]:
+    eff_provider = provider or _resolve_provider()
+    cfg = _LLM_CONFIG_CTX.get()
+    cfg_model = (cfg.model or "").strip() if cfg is not None else ""
+    if eff_provider == "openai":
+        primary = (model or cfg_model or os.getenv("OPENAI_MODEL") or "gpt-4o-mini").strip()
+    else:
+        primary = (model or cfg_model or os.getenv("LLM_MODEL") or os.getenv("GEMINI_MODEL") or LLM_MODEL).strip()
+
     if fallback_models is not None:
         fallbacks = [str(m).strip() for m in fallback_models if str(m).strip()]
+    elif eff_provider == "openai":
+        env_openai_fb = [m.strip() for m in os.getenv("OPENAI_FALLBACK_MODELS", "").split(",") if m.strip()]
+        fallbacks = env_openai_fb if env_openai_fb else (["gpt-4o-mini"] if primary != "gpt-4o-mini" else [])
     else:
         env_fb = [m.strip() for m in os.getenv("LLM_FALLBACK_MODELS", "").split(",") if m.strip()]
         fallbacks = env_fb if env_fb else ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-latest", "gemini-2.5-flash"]
@@ -326,13 +466,20 @@ def _resolve_model_chain(model: Optional[str], fallback_models: Optional[Sequenc
     return chain
 
 
-def _resolve_api_key() -> str:
-    api_key = os.getenv("LLM_API_KEY") or os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY") or LLM_API_KEY
+def _resolve_api_key(provider: Optional[str] = None) -> str:
+    eff_provider = provider or _resolve_provider()
+    cfg = _LLM_CONFIG_CTX.get()
+    if cfg is not None and cfg.api_key:
+        api_key = cfg.api_key
+    elif eff_provider == "openai":
+        api_key = os.getenv("OPENAI_API_KEY") or os.getenv("LLM_API_KEY") or LLM_API_KEY
+    else:
+        api_key = os.getenv("LLM_API_KEY") or os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY") or LLM_API_KEY
     cleaned = (api_key or "").strip().strip('"').strip("'")
     if not cleaned:
         raise LLMFailure(
             kind="auth",
-            message="LLM_API_KEY / GEMINI_API_KEY chưa được cấu hình trong biến môi trường",
+            message="LLM_API_KEY / GEMINI_API_KEY chưa được cấu hình trong biến môi trường hoặc cấu hình AI hệ thống",
             status_code=401,
         )
     if len(cleaned) < 8 or any(ch.isspace() for ch in cleaned):
@@ -340,7 +487,7 @@ def _resolve_api_key() -> str:
             kind="auth",
             message=(
                 f"LLM_API_KEY / GEMINI_API_KEY không hợp lệ (độ dài={len(cleaned)} ký tự hoặc chứa khoảng trắng). "
-                "Vui lòng điền API key thật vào ai_service/.env (và backend/.env)."
+                "Vui lòng kiểm tra lại API key trong Cấu hình AI hệ thống hoặc tệp .env."
             ),
             status_code=401,
         )
@@ -379,10 +526,11 @@ def generate_answer(
     max_tokens: Optional[int] = None,
 ) -> str:
     """Sinh câu trả lời văn bản nhanh qua OpenAI-compatible endpoint với HTTP Keep-Alive."""
-    api_key = _resolve_api_key()
-    model_chain = _resolve_model_chain(model, fallback_models)
+    provider = _resolve_provider()
+    api_key = _resolve_api_key(provider)
+    model_chain = _resolve_model_chain(model, fallback_models, provider)
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    url = os.getenv("LLM_URL") or LLM_URL
+    url = _resolve_url(provider)
     last_failure: Optional[LLMFailure] = None
 
     messages = _build_chat_messages(prompt, system_instruction=system_instruction, history=history)
@@ -400,11 +548,11 @@ def generate_answer(
             try:
                 response = _HTTP_SESSION.post(url, headers=headers, json=payload, timeout=LLM_TIMEOUT)
             except requests.Timeout as exc:
-                last_failure = LLMFailure(kind="timeout", message=str(exc), model=m)
+                last_failure = LLMFailure(kind="timeout", message=redact_secret(str(exc), api_key), model=m)
                 _sleep_with_jitter(_compute_backoff(attempt))
                 continue
             except requests.RequestException as exc:
-                last_failure = LLMFailure(kind="network", message=str(exc), model=m)
+                last_failure = LLMFailure(kind="network", message=redact_secret(str(exc), api_key), model=m)
                 _sleep_with_jitter(_compute_backoff(attempt))
                 continue
 
@@ -416,7 +564,7 @@ def generate_answer(
                 )
                 return data["choices"][0]["message"]["content"].strip()
 
-            failure = _parse_failure(response, model=m)
+            failure = _parse_failure(response, model=m, secret=api_key)
             last_failure = failure
             if failure.kind == "auth":
                 raise failure
@@ -445,14 +593,15 @@ def stream_answer(
     - Xoay `model_chain` tự động nếu model đầu lỗi trước khi phát token đầu tiên.
     - Nếu lỗi xảy ra sau khi đã phát token, ném LLMFailure ngay để lớp trên phát `event: error`.
     """
-    api_key = _resolve_api_key()
-    model_chain = _resolve_model_chain(model, fallback_models)
+    provider = _resolve_provider()
+    api_key = _resolve_api_key(provider)
+    model_chain = _resolve_model_chain(model, fallback_models, provider)
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
         "Accept": "text/event-stream",
     }
-    url = os.getenv("LLM_URL") or LLM_URL
+    url = _resolve_url(provider)
     last_failure: Optional[LLMFailure] = None
     messages = _build_chat_messages(prompt, system_instruction=system_instruction, history=history)
 
@@ -488,7 +637,7 @@ def stream_answer(
                     stream=True,
                 )
                 if response.status_code != 200:
-                    failure = _parse_failure(response, model=m)
+                    failure = _parse_failure(response, model=m, secret=api_key)
                     last_failure = failure
                     if failure.kind == "auth":
                         raise failure
@@ -560,13 +709,13 @@ def stream_answer(
             except LLMFailure:
                 raise
             except requests.Timeout as exc:
-                failure = LLMFailure(kind="timeout", message=str(exc), model=m)
+                failure = LLMFailure(kind="timeout", message=redact_secret(str(exc), api_key), model=m)
                 if yielded_any:
                     raise failure
                 last_failure = failure
                 break
             except requests.RequestException as exc:
-                failure = LLMFailure(kind="network", message=str(exc), model=m)
+                failure = LLMFailure(kind="network", message=redact_secret(str(exc), api_key), model=m)
                 if yielded_any:
                     raise failure
                 last_failure = failure
@@ -588,6 +737,33 @@ def stream_answer(
     raise last_failure or LLMFailure(kind="unknown", message="Không nhận được luồng phản hồi từ LLM")
 
 
+def _build_openai_multimodal_messages(
+    prompt: str,
+    *,
+    system_instruction: Optional[str] = None,
+    image_base64: Optional[str] = None,
+    image_mime: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    messages: List[Dict[str, Any]] = []
+    if system_instruction and system_instruction.strip():
+        messages.append({"role": "system", "content": system_instruction.strip()})
+    if image_base64:
+        clean_b64 = image_base64.split(",", 1)[-1].strip()
+        mime = image_mime or "image/jpeg"
+        messages.append(
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{clean_b64}"}},
+                ],
+            }
+        )
+    else:
+        messages.append({"role": "user", "content": prompt})
+    return messages
+
+
 def generate_multimodal_answer(
     prompt: str,
     *,
@@ -602,12 +778,49 @@ def generate_multimodal_answer(
     max_output_tokens: int = 2048,
 ) -> Tuple[str, List[Dict[str, str]], str]:
     """
-    Gọi trực tiếp Gemini Native API để xử lý đa phương thức (hình ảnh, âm thanh)
-    và/hoặc tìm kiếm nguồn web có trích dẫn (Google Search Grounding).
+    Gọi LLM đa phương thức (Gemini Native API hỗ trợ ảnh/âm thanh/Google Search Grounding,
+    hoặc OpenAI-compatible Vision Chat Completions khi provider='openai').
     Trả về: (noi_dung_tra_loi, danh_sach_nguon_web, ten_model_da_dung).
     """
-    api_key = _resolve_api_key()
-    model_chain = _resolve_model_chain(model, None)
+    provider = _resolve_provider()
+    api_key = _resolve_api_key(provider)
+    model_chain = _resolve_model_chain(model, None, provider)
+
+    if provider == "openai":
+        url = _resolve_url("openai")
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        messages = _build_openai_multimodal_messages(
+            prompt,
+            system_instruction=system_instruction,
+            image_base64=image_base64,
+            image_mime=image_mime,
+        )
+        last_failure: Optional[LLMFailure] = None
+        for m in model_chain:
+            payload: Dict[str, Any] = {
+                "model": m,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max(128, int(max_output_tokens)),
+            }
+            try:
+                resp = _HTTP_SESSION.post(url, headers=headers, json=payload, timeout=LLM_TIMEOUT)
+            except requests.RequestException as exc:
+                last_failure = LLMFailure(kind="network", message=redact_secret(str(exc), api_key), model=m)
+                continue
+            if resp.status_code == 200:
+                data = resp.json()
+                answer_text = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+                used_model = str(data.get("model") or m)
+                if answer_text:
+                    record_usage(data.get("usage") or data.get("usageMetadata"), model=used_model)
+                    return answer_text, [], used_model
+            failure = _parse_failure(resp, model=m, secret=api_key)
+            last_failure = failure
+            if failure.kind == "auth":
+                raise failure
+            continue
+        raise last_failure or LLMFailure(kind="unknown", message="Không thể gọi OpenAI đa phương thức")
 
     parts: List[Dict[str, Any]] = []
     if image_base64:
@@ -645,7 +858,7 @@ def generate_multimodal_answer(
         try:
             resp = _HTTP_SESSION.post(endpoint, headers=native_headers, json=body, timeout=LLM_TIMEOUT)
         except requests.RequestException as exc:
-            last_failure = LLMFailure(kind="network", message=str(exc), model=m)
+            last_failure = LLMFailure(kind="network", message=redact_secret(str(exc), api_key), model=m)
             continue
 
         if resp.status_code == 200:
@@ -672,7 +885,7 @@ def generate_multimodal_answer(
                 )
                 return answer_text, web_sources, m
 
-        failure = _parse_failure(resp, model=m)
+        failure = _parse_failure(resp, model=m, secret=api_key)
         last_failure = failure
         if failure.kind == "auth":
             raise failure
@@ -696,11 +909,121 @@ def stream_multimodal_answer(
 ) -> Iterator[str]:
     """
     Stream từng token thật từ Gemini Native SSE endpoint (`:streamGenerateContent?alt=sse`)
-    cho các bài toán đa phương thức cần giữ ảnh đồ thị/hình học hoặc âm thanh ở Bước 2.
-    Tự động đọc `usageMetadata` vào `UsageAccumulator` hiện hành.
+    hoặc OpenAI Vision SSE (`stream: true`) khi provider='openai'.
+    Tự động đọc usage vào `UsageAccumulator` hiện hành.
     """
-    api_key = _resolve_api_key()
-    model_chain = _resolve_model_chain(model, None)
+    provider = _resolve_provider()
+    api_key = _resolve_api_key(provider)
+    model_chain = _resolve_model_chain(model, None, provider)
+    bound_acc = _USAGE_CTX.get()
+    bound_step = _STEP_CTX.get()
+
+    if provider == "openai":
+        url = _resolve_url("openai")
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+        }
+        messages = _build_openai_multimodal_messages(
+            prompt,
+            system_instruction=system_instruction,
+            image_base64=image_base64,
+            image_mime=image_mime,
+        )
+        last_failure: Optional[LLMFailure] = None
+        for m in model_chain:
+            payload: Dict[str, Any] = {
+                "model": m,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max(128, int(max_output_tokens)),
+                "stream": True,
+                "stream_options": {"include_usage": True},
+            }
+            yielded_any = False
+            recorded = False
+            stream_usage: Optional[Dict[str, Any]] = None
+            stream_model = m
+            response: Optional[requests.Response] = None
+            try:
+                response = _HTTP_SESSION.post(
+                    url,
+                    headers=headers,
+                    json=payload,
+                    timeout=(10, LLM_TIMEOUT),
+                    stream=True,
+                )
+                if response.status_code != 200:
+                    failure = _parse_failure(response, model=m, secret=api_key)
+                    last_failure = failure
+                    if failure.kind == "auth":
+                        raise failure
+                    continue
+                response.encoding = "utf-8"
+                for raw_line in response.iter_lines(decode_unicode=True):
+                    if raw_line is None:
+                        continue
+                    line = raw_line.strip()
+                    if not line or line.startswith(":") or not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if not data_str or data_str == "[DONE]":
+                        break
+                    try:
+                        chunk_json = json.loads(data_str)
+                    except Exception:
+                        continue
+                    if isinstance(chunk_json, dict):
+                        if chunk_json.get("model"):
+                            stream_model = str(chunk_json["model"])
+                        chunk_usage = chunk_json.get("usage") or chunk_json.get("usageMetadata")
+                        if isinstance(chunk_usage, dict) and normalize_usage(chunk_usage) is not None:
+                            stream_usage = chunk_usage
+                    choices = chunk_json.get("choices") if isinstance(chunk_json, dict) else None
+                    if not isinstance(choices, list) or not choices:
+                        continue
+                    delta_obj = (choices[0] or {}).get("delta") if isinstance(choices[0], dict) else None
+                    txt = delta_obj.get("content") if isinstance(delta_obj, dict) else None
+                    if isinstance(txt, str) and txt:
+                        yielded_any = True
+                        yield txt
+                if yielded_any:
+                    record_usage(
+                        stream_usage,
+                        model=stream_model,
+                        step=_STEP_CTX.get() or bound_step,
+                        accumulator=_USAGE_CTX.get() or bound_acc,
+                    )
+                    recorded = True
+                    return
+                last_failure = LLMFailure(kind="unknown", message="Luồng OpenAI đa phương thức trả về rỗng", model=m)
+            except LLMFailure:
+                raise
+            except requests.Timeout as exc:
+                failure = LLMFailure(kind="timeout", message=redact_secret(str(exc), api_key), model=m)
+                if yielded_any:
+                    raise failure
+                last_failure = failure
+            except requests.RequestException as exc:
+                failure = LLMFailure(kind="network", message=redact_secret(str(exc), api_key), model=m)
+                if yielded_any:
+                    raise failure
+                last_failure = failure
+            finally:
+                if yielded_any and not recorded:
+                    record_usage(
+                        stream_usage,
+                        model=stream_model,
+                        step=_STEP_CTX.get() or bound_step,
+                        accumulator=_USAGE_CTX.get() or bound_acc,
+                    )
+                if response is not None:
+                    try:
+                        response.close()
+                    except Exception:
+                        pass
+        raise last_failure or LLMFailure(kind="unknown", message="Không thể stream từ OpenAI đa phương thức")
 
     parts: List[Dict[str, Any]] = []
     if image_base64:
@@ -729,8 +1052,6 @@ def stream_multimodal_answer(
         body["systemInstruction"] = {"parts": [{"text": system_instruction.strip()}]}
 
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream", "x-goog-api-key": api_key}
-    bound_acc = _USAGE_CTX.get()
-    bound_step = _STEP_CTX.get()
     last_failure: Optional[LLMFailure] = None
     encoded_key = quote(api_key, safe="")
 
@@ -749,7 +1070,7 @@ def stream_multimodal_answer(
                 stream=True,
             )
             if response.status_code != 200:
-                failure = _parse_failure(response, model=m)
+                failure = _parse_failure(response, model=m, secret=api_key)
                 last_failure = failure
                 if failure.kind == "auth":
                     raise failure
@@ -798,12 +1119,12 @@ def stream_multimodal_answer(
         except LLMFailure:
             raise
         except requests.Timeout as exc:
-            failure = LLMFailure(kind="timeout", message=str(exc), model=m)
+            failure = LLMFailure(kind="timeout", message=redact_secret(str(exc), api_key), model=m)
             if yielded_any:
                 raise failure
             last_failure = failure
         except requests.RequestException as exc:
-            failure = LLMFailure(kind="network", message=str(exc), model=m)
+            failure = LLMFailure(kind="network", message=redact_secret(str(exc), api_key), model=m)
             if yielded_any:
                 raise failure
             last_failure = failure

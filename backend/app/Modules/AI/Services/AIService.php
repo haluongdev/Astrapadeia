@@ -97,45 +97,119 @@ final class AIService
         }
 
         if ($dbKey !== '' && strlen($dbKey) >= 16) {
-            $prov = $dbProvider !== '' ? $dbProvider : ($envProvider !== '' ? $envProvider : 'gemini');
+            $prov = in_array($dbProvider, ['gemini', 'openai'], true)
+                ? $dbProvider
+                : ($envProvider !== '' ? $envProvider : 'gemini');
             $model = $dbModel !== '' ? $dbModel : ($prov === 'openai' ? $envOpenAiModel : $envGeminiModel);
             return [
                 'provider' => $prov,
                 'apiKey' => $dbKey,
                 'model' => $model,
-                'baseUrl' => $envOpenAiUrl,
+                'baseUrl' => $prov === 'openai' ? $envOpenAiUrl : '',
                 'source' => 'system_settings',
             ];
         }
 
-        if (($envProvider === 'openai' || ($envGeminiKey === '' && $envOpenAiKey !== '')) && $envOpenAiKey !== '') {
+        $effectiveProvider = in_array($dbProvider, ['gemini', 'openai'], true) ? $dbProvider : $envProvider;
+
+        if (($effectiveProvider === 'openai' || ($effectiveProvider === '' && $envGeminiKey === '' && $envOpenAiKey !== '')) && $envOpenAiKey !== '') {
             return [
                 'provider' => 'openai',
                 'apiKey' => $envOpenAiKey,
-                'model' => $envOpenAiModel ?: 'gpt-4o-mini',
+                'model' => $dbModel !== '' ? $dbModel : ($envOpenAiModel ?: 'gpt-4o-mini'),
                 'baseUrl' => $envOpenAiUrl,
                 'source' => 'env',
             ];
         }
 
         $geminiKey = $envGeminiKey !== '' ? $envGeminiKey : $envGenericKey;
-        if ($geminiKey !== '' && strlen($geminiKey) >= 16) {
+        if ($effectiveProvider !== 'openai' && $geminiKey !== '' && strlen($geminiKey) >= 16) {
             return [
                 'provider' => 'gemini',
                 'apiKey' => $geminiKey,
-                'model' => $envGeminiModel ?: 'gemini-2.5-flash',
+                'model' => $dbModel !== '' ? $dbModel : ($envGeminiModel ?: 'gemini-2.5-flash'),
                 'baseUrl' => '',
                 'source' => 'env',
             ];
         }
 
+        $fallbackProv = in_array($effectiveProvider, ['gemini', 'openai'], true) ? $effectiveProvider : 'gemini';
+        $fallbackModel = $dbModel !== ''
+            ? $dbModel
+            : ($fallbackProv === 'openai' ? ($envOpenAiModel ?: 'gpt-4o-mini') : ($envGeminiModel ?: 'gemini-2.5-flash'));
+
         return [
-            'provider' => $envProvider ?: 'gemini',
+            'provider' => $fallbackProv,
             'apiKey' => '',
-            'model' => $envGeminiModel ?: 'gemini-2.5-flash',
-            'baseUrl' => $envOpenAiUrl,
+            'model' => $fallbackModel,
+            'baseUrl' => $fallbackProv === 'openai' ? $envOpenAiUrl : '',
             'source' => 'none',
         ];
+    }
+
+    /**
+     * Tạo cấu hình LLM động gửi nội bộ sang Python AI Service (chỉ qua kênh X-Internal-Key).
+     * Tuyệt đối KHÔNG ghi `api_key` ra log/audit/DB.
+     *
+     * @param array{provider: string, apiKey: string, model: string, baseUrl: string, source?: string}|null $cfg
+     * @return array<string, string>|null
+     */
+    public static function buildPythonLlmConfig(?array $cfg = null): ?array
+    {
+        $resolved = $cfg ?? self::resolveLlmConfig();
+        $provider = strtolower(trim((string)($resolved['provider'] ?? '')));
+        $model = trim((string)($resolved['model'] ?? ''));
+        $apiKey = trim((string)($resolved['apiKey'] ?? ''));
+        $baseUrl = trim((string)($resolved['baseUrl'] ?? ''));
+
+        if ($apiKey === '') {
+            // Chỉ gửi override provider/model nếu QTV đã lưu cấu hình vào system_settings nhưng giữ key ở .env Python
+            $hasDbOverride = false;
+            try {
+                $repo = new AIRepository(DatabaseConnection::getInstance());
+                $dbP = $repo->getSystemSettingValue('ai_provider');
+                $dbM = $repo->getSystemSettingValue('ai_model');
+                $hasDbOverride = (is_string($dbP) && trim($dbP) !== '') || (is_string($dbM) && trim($dbM) !== '');
+            } catch (\Throwable) {
+            }
+            if (!$hasDbOverride) {
+                return null;
+            }
+        }
+
+        $out = [
+            'provider' => in_array($provider, ['gemini', 'openai'], true) ? $provider : 'gemini',
+        ];
+        if ($model !== '') {
+            $out['model'] = $model;
+        }
+        if ($apiKey !== '') {
+            $out['api_key'] = $apiKey;
+        }
+        if ($out['provider'] === 'openai' && $baseUrl !== '') {
+            $out['base_url'] = $baseUrl;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Loại bỏ cleartext API key khỏi thông báo lỗi trước khi gửi về client hoặc ghi log.
+     */
+    private static function redactSecret(?string $text, ?string $secret = null): string
+    {
+        $out = (string)($text ?? '');
+        if ($out === '') {
+            return '';
+        }
+        $cleanSecret = trim((string)($secret ?? ''));
+        if ($cleanSecret !== '' && strlen($cleanSecret) >= 8) {
+            $out = str_replace([$cleanSecret, rawurlencode($cleanSecret)], '[REDACTED]', $out);
+        }
+        $out = preg_replace('/([?&]key=)[^&\s"\']+/i', '$1[REDACTED]', $out) ?? $out;
+        $out = preg_replace('/(Bearer\s+)[A-Za-z0-9._\-]{12,}/i', '$1[REDACTED]', $out) ?? $out;
+        $out = preg_replace('/\b(?:AIza[0-9A-Za-z_\-]{16,}|sk-[A-Za-z0-9_\-]{16,})\b/', '[REDACTED]', $out) ?? $out;
+        return $out;
     }
 
     public static function isGeminiConfigured(): bool
@@ -195,6 +269,7 @@ final class AIService
         $headers = ['Content-Type: application/json'];
         if ($internalKey !== '') {
             $headers[] = 'X-Internal-Key: ' . $internalKey;
+            $headers[] = 'X-Internal-Service-Key: ' . $internalKey;
         }
 
         $ch = curl_init($url);
@@ -239,6 +314,7 @@ final class AIService
         $headers = ['Accept: application/json'];
         if ($internalKey !== '') {
             $headers[] = 'X-Internal-Key: ' . $internalKey;
+            $headers[] = 'X-Internal-Service-Key: ' . $internalKey;
         }
         $ch = curl_init($url);
         if ($ch === false) {
@@ -308,14 +384,19 @@ final class AIService
      */
     public static function analyzeRoadmapSummary(array $payload): ?string
     {
+        $cfg = self::resolveLlmConfig();
         if (self::isPythonAiConfigured()) {
-            $res = self::callPythonAiService('/chat/roadmap-analyze', $payload, 6);
+            $pyPayload = $payload;
+            $llmCfg = self::buildPythonLlmConfig($cfg);
+            if ($llmCfg !== null) {
+                $pyPayload['llm_config'] = $llmCfg;
+            }
+            $res = self::callPythonAiService('/chat/roadmap-analyze', $pyPayload, 6);
             if ($res !== null && is_string($res['summary'] ?? null) && trim($res['summary']) !== '') {
                 return trim($res['summary']);
             }
         }
 
-        $cfg = self::resolveLlmConfig();
         if ($cfg['apiKey'] === '') {
             return null;
         }
@@ -1247,9 +1328,10 @@ final class AIService
 
     /**
      * @param array<string, mixed> $prep
+     * @param array{provider: string, apiKey: string, model: string, baseUrl: string, source?: string}|null $cfg
      * @return array<string, mixed>
      */
-    private static function buildPythonChatPayload(array $prep): array
+    private static function buildPythonChatPayload(array $prep, ?array $cfg = null): array
     {
         $pyPayload = [
             'question' => (string)$prep['prompt'],
@@ -1276,6 +1358,10 @@ final class AIService
         if (!empty($prep['audioBase64'])) {
             $pyPayload['audio_base64'] = (string)$prep['audioBase64'];
             $pyPayload['audio_mime'] = (string)($prep['audioMime'] ?: 'audio/webm');
+        }
+        $llmCfg = self::buildPythonLlmConfig($cfg);
+        if ($llmCfg !== null) {
+            $pyPayload['llm_config'] = $llmCfg;
         }
         return $pyPayload;
     }
@@ -1326,7 +1412,7 @@ final class AIService
         try {
             // 1. Primary path: Python AI Microservice (`/chat` hỗ trợ RAG + đa phương thức ảnh/âm thanh + nguồn ngoài 3 tầng)
             if (self::isPythonAiConfigured()) {
-                $pyRes = self::callPythonAiService('/chat', self::buildPythonChatPayload($prep));
+                $pyRes = self::callPythonAiService('/chat', self::buildPythonChatPayload($prep, $cfg));
                 if ($pyRes !== null && is_string($pyRes['answer'] ?? null) && trim($pyRes['answer']) !== '') {
                     $replyText = trim($pyRes['answer']);
                     $mode = 'live_python_rag';
@@ -1664,7 +1750,7 @@ final class AIService
                     }
                 };
 
-                $pyRes = $this->streamPythonSse('/chat/stream', self::buildPythonChatPayload($prep), $onPythonFrame);
+                $pyRes = $this->streamPythonSse('/chat/stream', self::buildPythonChatPayload($prep, $cfg), $onPythonFrame);
 
                 if (!empty($pyRes['aborted'])) {
                     if (trim($fullReply) === '') {
@@ -1675,7 +1761,10 @@ final class AIService
 
                 if ($upstreamError !== null) {
                     $refundOnce();
-                    $emit('error', $upstreamError);
+                    $emit('error', [
+                        'message' => self::redactSecret((string)($upstreamError['message'] ?? ''), $cfg['apiKey']),
+                        'code' => (string)($upstreamError['code'] ?? 'AI_STREAM_ERROR'),
+                    ]);
                     return;
                 }
 
@@ -1698,8 +1787,9 @@ final class AIService
                     // Chỉ fallback sang đường dự phòng PHP nếu Python không kết nối được (httpStatus === 0) trước khi phát frame nào.
                     if ($emittedAnyToClient || (int)($pyRes['httpStatus'] ?? 0) >= 400) {
                         $refundOnce();
+                        $safeErr = self::redactSecret((string)($pyRes['error'] ?? ''), $cfg['apiKey']);
                         $emit('error', [
-                            'message' => (string)($pyRes['error'] ?: 'Kết nối tới dịch vụ AI bị gián đoạn. Lượt hỏi đã được hoàn lại.'),
+                            'message' => $safeErr !== '' ? $safeErr : 'Kết nối tới dịch vụ AI bị gián đoạn. Lượt hỏi đã được hoàn lại.',
                             'code' => 'AI_UPSTREAM_STREAM_FAILED',
                         ]);
                         return;
@@ -1869,6 +1959,7 @@ final class AIService
         ];
         if ($internalKey !== '') {
             $headers[] = 'X-Internal-Key: ' . $internalKey;
+            $headers[] = 'X-Internal-Service-Key: ' . $internalKey;
         }
 
         $ch = curl_init($url);
@@ -2318,17 +2409,23 @@ final class AIService
 
         $explanation = '';
         $mode = 'fallback';
+        $cfg = self::resolveLlmConfig();
 
         try {
             if (self::isPythonAiConfigured()) {
-                $pyRes = self::callPythonAiService('/chat/explain-mistake', [
+                $explainPayload = [
                     'question_content' => $qContent,
                     'student_answer' => $studentAnswer,
                     'correct_answer' => $correctStr,
                     'official_explanation' => $officialExp,
                     'subject_name' => $subjectName,
                     'topic_name' => $topicName,
-                ], 20);
+                ];
+                $llmCfg = self::buildPythonLlmConfig($cfg);
+                if ($llmCfg !== null) {
+                    $explainPayload['llm_config'] = $llmCfg;
+                }
+                $pyRes = self::callPythonAiService('/chat/explain-mistake', $explainPayload, 20);
                 if ($pyRes !== null && is_string($pyRes['explanation'] ?? null) && trim($pyRes['explanation']) !== '') {
                     $explanation = trim($pyRes['explanation']);
                     $mode = 'live_python_rag';
@@ -2336,7 +2433,6 @@ final class AIService
             }
 
             if ($explanation === '') {
-                $cfg = self::resolveLlmConfig();
                 if ($cfg['apiKey'] !== '') {
                     $prompt = sprintf(
                         "Bạn là gia sư AI môn %s (chủ đề: %s).\nHọc sinh vừa làm sai câu hỏi sau:\n"
@@ -2390,10 +2486,21 @@ final class AIService
             throw new BadRequestException('Thiếu thông tin đánh giá hoặc báo cáo');
         }
 
-        $repo = new AIRepository(DatabaseConnection::getInstance());
+        $pdo = DatabaseConnection::getInstance();
+        $repo = new AIRepository($pdo);
         $updated = $repo->recordFeedback($accountId, $messageId, $helpful, $reportReason);
         if (!$updated) {
             throw new BadRequestException('Không tìm thấy tin nhắn AI thuộc tài khoản của bạn');
+        }
+
+        try {
+            (new AuditLogRepository($pdo))->record($accountId, 'AI_FEEDBACK_SUBMIT', 'tin_nhan_ai:' . $messageId, [
+                'messageId' => $messageId,
+                'helpful' => $helpful,
+                'reported' => $reportReason !== null && $reportReason !== '',
+            ]);
+        } catch (\Throwable) {
+            // Fail-safe audit logging
         }
 
         return ['ok' => true];
@@ -3608,6 +3715,12 @@ final class AIService
             if ($apiKey !== '') {
                 $repo->upsertSystemSettingValue('ai_api_key', $apiKey, $actorId);
             }
+            // Tuyệt đối không ghi cleartext api_key vào audit_logs
+            (new AuditLogRepository($pdo))->record($actorId, 'AI_CONFIG_UPDATE', 'ai_config', [
+                'provider' => $provider,
+                'model' => $model !== '' ? $model : null,
+                'apiKeyUpdated' => $apiKey !== '',
+            ]);
         });
 
         return $this->getAiConfig();
@@ -3634,19 +3747,33 @@ final class AIService
             return ['ok' => false, 'message' => 'Chưa nhập API Key để kiểm tra.'];
         }
 
-        $reply = self::invokeLlm(
-            $cfg,
-            'Trả lời đúng 1 câu tiếng Việt ngắn gọn xác nhận kết nối thành công.',
-            [['role' => 'user', 'content' => 'Xin chào Cosmos, xác nhận kết nối API AI!']],
-            0.0,
-            64
-        );
+        $pythonVerified = false;
+        $reply = null;
+        if (self::isPythonAiConfigured() && self::checkPythonHealth()) {
+            $llmCfg = self::buildPythonLlmConfig($cfg);
+            $pyTest = self::callPythonAiService('/chat/test-llm', $llmCfg !== null ? ['llm_config' => $llmCfg] : [], 15);
+            if ($pyTest !== null && !empty($pyTest['ok']) && is_string($pyTest['reply'] ?? null) && trim($pyTest['reply']) !== '') {
+                $reply = trim($pyTest['reply']);
+                $pythonVerified = true;
+            }
+        }
+
+        if ($reply === null) {
+            $reply = self::invokeLlm(
+                $cfg,
+                'Trả lời đúng 1 câu tiếng Việt ngắn gọn xác nhận kết nối thành công.',
+                [['role' => 'user', 'content' => 'Xin chào Cosmos, xác nhận kết nối API AI!']],
+                0.0,
+                64
+            );
+        }
 
         if ($reply === null) {
             return [
                 'ok' => false,
                 'provider' => $cfg['provider'],
                 'model' => $cfg['model'],
+                'pythonVerified' => false,
                 'message' => 'Không kết nối được tới LLM API. Hãy kiểm tra lại API Key, tên model hoặc mạng Internet.',
             ];
         }
@@ -3655,6 +3782,7 @@ final class AIService
             'ok' => true,
             'provider' => $cfg['provider'],
             'model' => $cfg['model'],
+            'pythonVerified' => $pythonVerified,
             'reply' => $reply,
             'message' => 'Kết nối AI thật thành công!',
         ];

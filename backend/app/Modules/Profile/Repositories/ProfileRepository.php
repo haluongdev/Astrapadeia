@@ -127,9 +127,58 @@ final class ProfileRepository
 
     public function hasOpenDeletionRequest(string $accountId): bool
     {
-        $stmt = $this->pdo->prepare("SELECT id FROM deletion_requests WHERE account_id = :id AND status = 'new' LIMIT 1");
+        return $this->findOpenDeletionRequest($accountId) !== null;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findOpenDeletionRequest(string $accountId): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT id, status, reason, review_note, created_at, handled_at
+             FROM deletion_requests
+             WHERE account_id = :id AND status IN ('new', 'in_review')
+             ORDER BY created_at DESC, id DESC
+             LIMIT 1"
+        );
         $stmt->execute([':id' => $accountId]);
-        return (bool)$stmt->fetch(PDO::FETCH_ASSOC);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ? self::normalizeDeletionRequestRow($row) : null;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function listDeletionRequestsForAccount(string $accountId, int $limit = 10): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT id, status, reason, review_note, created_at, handled_at
+             FROM deletion_requests
+             WHERE account_id = :id
+             ORDER BY created_at DESC, id DESC
+             LIMIT :lim'
+        );
+        $stmt->bindValue(':id', $accountId);
+        $stmt->bindValue(':lim', max(1, min(50, $limit)), PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return array_map([self::class, 'normalizeDeletionRequestRow'], $rows);
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private static function normalizeDeletionRequestRow(array $row): array
+    {
+        if (isset($row['created_at']) && $row['created_at'] !== null) {
+            $row['created_at'] = DatabaseConnection::toIso8601((string)$row['created_at']) ?? (string)$row['created_at'];
+        }
+        if (isset($row['handled_at']) && $row['handled_at'] !== null) {
+            $row['handled_at'] = DatabaseConnection::toIso8601((string)$row['handled_at']) ?? (string)$row['handled_at'];
+        }
+        return $row;
     }
 
     public function createDeletionRequest(string $accountId): void
@@ -161,7 +210,7 @@ final class ProfileRepository
         $profile = $profRow ? self::normalizeProfileRow($profRow) : null;
 
         $reqStmt = $this->pdo->prepare(
-            'SELECT status, created_at, handled_at FROM deletion_requests WHERE account_id = :id ORDER BY created_at DESC'
+            'SELECT id, status, reason, review_note, created_at, handled_at FROM deletion_requests WHERE account_id = :id ORDER BY created_at DESC, id DESC'
         );
         $reqStmt->execute([':id' => $accountId]);
         $requests = $reqStmt->fetchAll(PDO::FETCH_ASSOC);

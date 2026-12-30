@@ -400,14 +400,14 @@ final class SystemRepository
     ): array {
         $offset = ($page - 1) * $limit;
         $stmt = $this->pdo->prepare(
-            "SELECT d.id, d.account_id, d.status, d.reason, d.handled_by, d.created_at, d.handled_at,
+            "SELECT d.id, d.account_id, d.status, d.reason, d.review_note, d.handled_by, d.created_at, d.handled_at,
                     a.email, a.full_name, h.full_name AS handled_by_name, h.email AS handled_by_email,
                     COUNT(*) OVER()::int AS total
              FROM deletion_requests d
              LEFT JOIN accounts a ON a.id = d.account_id
              LEFT JOIN accounts h ON h.id = d.handled_by
              WHERE (CAST(? AS text) = '' OR d.status = ?)
-               AND (CAST(? AS text) = '' OR COALESCE(a.email,'') ILIKE '%'||?||'%' OR COALESCE(a.full_name,'') ILIKE '%'||?||'%' OR COALESCE(d.reason,'') ILIKE '%'||?||'%' OR CAST(d.account_id AS text) = ?)
+               AND (CAST(? AS text) = '' OR COALESCE(a.email,'') ILIKE '%'||?||'%' OR COALESCE(a.full_name,'') ILIKE '%'||?||'%' OR COALESCE(d.reason,'') ILIKE '%'||?||'%' OR COALESCE(d.review_note,'') ILIKE '%'||?||'%' OR CAST(d.account_id AS text) = ?)
                AND (CAST(? AS text) = '' OR d.created_at >= CAST(NULLIF(?, '') AS date))
                AND (CAST(? AS text) = '' OR d.created_at < (CAST(NULLIF(?, '') AS date) + INTERVAL '1 day'))
              ORDER BY d.created_at DESC, d.id DESC
@@ -420,12 +420,13 @@ final class SystemRepository
         $stmt->bindValue(5, $q);
         $stmt->bindValue(6, $q);
         $stmt->bindValue(7, $q);
-        $stmt->bindValue(8, $start);
+        $stmt->bindValue(8, $q);
         $stmt->bindValue(9, $start);
-        $stmt->bindValue(10, $end);
+        $stmt->bindValue(10, $start);
         $stmt->bindValue(11, $end);
-        $stmt->bindValue(12, $limit, PDO::PARAM_INT);
-        $stmt->bindValue(13, $offset, PDO::PARAM_INT);
+        $stmt->bindValue(12, $end);
+        $stmt->bindValue(13, $limit, PDO::PARAM_INT);
+        $stmt->bindValue(14, $offset, PDO::PARAM_INT);
         $stmt->execute();
 
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -468,18 +469,20 @@ final class SystemRepository
         return $row ?: null;
     }
 
-    public function updateDeletionRequestStatus(string $id, string $status, string $actorId): void
+    public function updateDeletionRequestStatus(string $id, string $status, string $actorId, ?string $reviewNote = null): void
     {
         $upd = $this->pdo->prepare(
             "UPDATE deletion_requests
              SET status = :status,
                  handled_by = :actor,
+                 review_note = :review_note,
                  handled_at = CASE WHEN :status_check = 'rejected' THEN now() ELSE NULL END
              WHERE id = :id"
         );
         $upd->execute([
             ':status' => $status,
             ':actor' => $actorId,
+            ':review_note' => $reviewNote,
             ':status_check' => $status,
             ':id' => $id,
         ]);

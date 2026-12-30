@@ -25,7 +25,8 @@ BEGIN
     ('tai_lieu_tri_thuc','rag_version','bigint',true), ('tai_lieu_tri_thuc','rag_job_id','uuid',false),
     ('tai_lieu_tri_thuc','rag_job_state','text',true), ('tai_lieu_tri_thuc','rag_job_at','timestamp with time zone',false),
     ('tai_lieu_tri_thuc','rag_checksum','text',false), ('tai_lieu_tri_thuc_doan','rag_version','bigint',true),
-    ('tai_lieu_tri_thuc_doan','embedding_model','text',false), ('tai_lieu_tri_thuc_doan','ts_vector','tsvector',false)
+    ('tai_lieu_tri_thuc_doan','embedding_model','text',false), ('tai_lieu_tri_thuc_doan','ts_vector','tsvector',false),
+    ('deletion_requests','review_note','text',false)
   ) AS v(tbl,col,typ,required) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('public.'||r.tbl) AND a.attname=r.col
       AND NOT a.attisdropped AND format_type(a.atttypid,a.atttypmod)=r.typ AND a.attnotnull=r.required) THEN

@@ -149,6 +149,14 @@ final class CurriculumService
             if ($tier === 'free' && ($accountId === null || $accountId === '')) {
                 throw new UnauthorizedException('Vui lòng đăng nhập để truy cập bài giảng này.');
             }
+            if ($tier !== 'public' && $accountId !== null && $accountId !== '') {
+                if (!(new AccountRepository($pdo))->hasPermission($accountId, 'content.published.view')) {
+                    throw new ForbiddenException(
+                        'Tài khoản của bạn hiện không có quyền xem học liệu đã xuất bản (content.published.view).',
+                        'FORBIDDEN'
+                    );
+                }
+            }
             if ($tier === 'vip') {
                 if ($accountId === null || $accountId === '') {
                     throw new UnauthorizedException('Vui lòng đăng nhập tài khoản VIP để truy cập bài giảng này.');

@@ -58,7 +58,7 @@ Route::prefix('auth')->group(static function (): void {
 });
 
 // 3. Profile (`/api/profile/*`)
-Route::prefix('profile')->middleware('auth:scholyx')->group(static function (): void {
+Route::prefix('profile')->middleware(['auth:scholyx', 'scholyx.permission:profile.self'])->group(static function (): void {
     Route::get('/', [ProfileApiController::class, 'get']);
     Route::patch('/', [ProfileApiController::class, 'update']);
     Route::post('/delete-request', [ProfileApiController::class, 'requestDeletion']);
@@ -145,9 +145,9 @@ Route::prefix('admin')->middleware('auth:scholyx')->group(static function (): vo
     });
 });
 
-// 5. Student PRE/VIP Plans (public) & Demo Bridge (`/api/pre/*`, authenticated student only)
+// 5. Student PRE/VIP Plans (public) & Demo Bridge (`/api/pre/*`, authenticated student with `vip.self`)
 Route::get('/pre/plans', [BillingApiController::class, 'studentPlans']);
-Route::prefix('pre')->middleware(['auth:scholyx', 'scholyx.role:student'])->group(static function (): void {
+Route::prefix('pre')->middleware(['auth:scholyx', 'scholyx.role:student', 'scholyx.permission:vip.self'])->group(static function (): void {
     Route::get('/transactions', [BillingApiController::class, 'myTransactions']);
     Route::post('/transactions', [BillingApiController::class, 'createTransaction']);
     Route::post('/transactions/{id}/simulate', [BillingApiController::class, 'simulateTransaction']);
@@ -254,11 +254,13 @@ Route::prefix('cms')->middleware('auth:scholyx')->group(static function (): void
 Route::prefix('ai')->group(static function (): void {
     Route::get('/status', [AIApiController::class, 'status']);
     Route::middleware('auth:scholyx')->group(static function (): void {
-        Route::get('/history', [AIApiController::class, 'history']);
-        Route::post('/chat', [AIApiController::class, 'chat']);
-        Route::post('/chat/stream', [AIApiController::class, 'streamChat']);
-        Route::post('/messages/{messageId}/feedback', [AIApiController::class, 'feedback']);
-        Route::post('/explain-mistake', [AIApiController::class, 'explainMistake']);
+        Route::middleware('scholyx.permission:ai.self')->group(static function (): void {
+            Route::get('/history', [AIApiController::class, 'history']);
+            Route::post('/chat', [AIApiController::class, 'chat']);
+            Route::post('/chat/stream', [AIApiController::class, 'streamChat']);
+            Route::post('/messages/{messageId}/feedback', [AIApiController::class, 'feedback']);
+            Route::post('/explain-mistake', [AIApiController::class, 'explainMistake']);
+        });
 
         // QTND RAG Management & Vector Indexing
         Route::middleware('scholyx.permission:cms.rag')->group(static function (): void {
@@ -325,7 +327,7 @@ Route::prefix('courses')->group(static function (): void {
     Route::get('/topics', [CourseApiController::class, 'listTopics']);
 
     Route::get('/enrollments/me', [CourseApiController::class, 'myEnrollments'])
-        ->middleware('auth:scholyx');
+        ->middleware(['auth:scholyx', 'scholyx.permission:content.published.view']);
     Route::post('/enroll', [CourseApiController::class, 'enroll'])
         ->middleware(['auth:scholyx', 'scholyx.permission:content.published.view']);
     Route::post('/{courseId}/enroll', [CourseApiController::class, 'enroll'])
@@ -336,9 +338,9 @@ Route::prefix('courses')->group(static function (): void {
 Route::prefix('lessons')->group(static function (): void {
     Route::get('/', [LessonApiController::class, 'list']);
     Route::get('/progress/me', [LessonApiController::class, 'myProgress'])
-        ->middleware('auth:scholyx');
+        ->middleware(['auth:scholyx', 'scholyx.permission:content.published.view']);
     Route::get('/continue', [LessonApiController::class, 'continueLearning'])
-        ->middleware('auth:scholyx');
+        ->middleware(['auth:scholyx', 'scholyx.permission:content.published.view']);
     Route::get('/{lessonId}', [LessonApiController::class, 'detail']);
     Route::get('/{lessonId}/assets/{assetId}/file', [CmsAssetApiController::class, 'lessonFile'])
         ->whereUuid('assetId');
@@ -396,10 +398,14 @@ Route::prefix('exams')->group(static function (): void {
 
 // 14. Exam & Practice Attempts (`/api/attempts/*`)
 Route::prefix('attempts')->middleware('auth:scholyx')->group(static function (): void {
-    Route::get('/', [AttemptApiController::class, 'myAttempts']);
-    Route::get('/{attemptId}', [AttemptApiController::class, 'detail']);
-    Route::patch('/{attemptId}/answers', [AttemptApiController::class, 'saveAnswers']);
-    Route::post('/{attemptId}/submit', [AttemptApiController::class, 'submit']);
+    Route::get('/', [AttemptApiController::class, 'myAttempts'])
+        ->middleware('scholyx.permission:study.practice');
+    Route::get('/{attemptId}', [AttemptApiController::class, 'detail'])
+        ->middleware('scholyx.permission:study.practice,cms.grading');
+    Route::patch('/{attemptId}/answers', [AttemptApiController::class, 'saveAnswers'])
+        ->middleware('scholyx.permission:study.practice');
+    Route::post('/{attemptId}/submit', [AttemptApiController::class, 'submit'])
+        ->middleware('scholyx.permission:study.practice');
 });
 
 // 15. Grading & Regrade Queue (`/api/grading/*`)
@@ -465,7 +471,8 @@ Route::prefix('curriculum')->group(static function (): void {
 
     // Học sinh đăng nhập: gửi bình luận bài giảng & sinh bộ câu hỏi luyện tập theo quota
     Route::middleware('auth:scholyx')->group(static function (): void {
-        Route::post('/lessons/{lessonId}/comments', [CurriculumApiController::class, 'addComment']);
+        Route::post('/lessons/{lessonId}/comments', [CurriculumApiController::class, 'addComment'])
+            ->middleware('scholyx.permission:content.published.view,cms.lessons');
         Route::get('/practice/assembled-set', [CurriculumApiController::class, 'assemblePracticeSet7030'])
             ->middleware('scholyx.permission:study.practice');
     });

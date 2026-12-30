@@ -115,10 +115,11 @@ def _parse_ranking_indices(raw_text: str, total: int) -> Optional[List[int]]:
 
 
 def _rerank_via_llm(query: str, candidates: List[Dict], timeout_seconds: float) -> Optional[List[int]]:
-    api_key = llm._resolve_api_key()
-    model_chain = llm._resolve_model_chain(os.getenv("RERANKER_LLM_MODEL"), None)
+    provider = llm._resolve_provider()
+    api_key = llm._resolve_api_key(provider)
+    model_chain = llm._resolve_model_chain(os.getenv("RERANKER_LLM_MODEL"), None, provider)
     model_name = model_chain[0] if model_chain else llm.LLM_MODEL
-    url = os.getenv("LLM_URL") or llm.LLM_URL
+    url = llm._resolve_url(provider)
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
     prompt = _build_llm_rerank_prompt(query, candidates, get_reranker_snippet_chars())

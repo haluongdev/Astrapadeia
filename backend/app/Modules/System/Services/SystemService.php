@@ -337,7 +337,7 @@ final class SystemService
 
     /**
      * @param array<string, mixed> $body
-     * @return array{ok: bool, status: string}
+     * @return array{ok: bool, status: string, reviewNote: string}
      */
     public function reviewDeletion(string $actorId, string $id, array $body): array
     {
@@ -360,7 +360,20 @@ final class SystemService
             if (!in_array($row['status'], ['new', 'in_review'], true)) {
                 throw new BadRequestException('Yêu cầu đã kết thúc');
             }
-            $repo->updateDeletionRequestStatus($id, (string)$status, $actorId);
+            $repo->updateDeletionRequestStatus($id, (string)$status, $actorId, $reason);
+            if (!empty($row['account_id'])) {
+                $notifTitle = $status === 'rejected'
+                    ? 'Yêu cầu xóa dữ liệu đã bị từ chối'
+                    : 'Yêu cầu xóa dữ liệu đang được xem xét';
+                $notifDesc = ($status === 'rejected' ? 'Lý do từ chối: ' : 'Ghi chú từ QTV: ') . mb_substr($reason, 0, 220);
+                $repo->insertNotification(
+                    (string)$row['account_id'],
+                    'he_thong',
+                    $notifTitle,
+                    $notifDesc,
+                    'profile-settings'
+                );
+            }
             (new AuditLogRepository($pdo))->record($actorId, 'DATA_DELETION_REVIEW', $id, [
                 'oldStatus' => $row['status'],
                 'newStatus' => $status,
@@ -369,7 +382,7 @@ final class SystemService
             ]);
         });
 
-        return ['ok' => true, 'status' => (string)$status];
+        return ['ok' => true, 'status' => (string)$status, 'reviewNote' => $reason];
     }
 
     /**

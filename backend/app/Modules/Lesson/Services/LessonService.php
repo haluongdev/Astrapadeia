@@ -6,6 +6,7 @@ namespace Scholyx\Modules\Lesson\Services;
 
 use PDO;
 use Illuminate\Support\Facades\DB;
+use Scholyx\Modules\Auth\Repositories\AccountRepository;
 use Scholyx\Modules\Curriculum\Services\CurriculumService;
 use Scholyx\Modules\Cms\Repositories\AssetRepository;
 use Scholyx\Modules\Course\Validators\CourseValidator;
@@ -47,12 +48,19 @@ final class LessonService
         $grade = CourseValidator::optionalGradeFilter($query['grade'] ?? null);
         $search = Guards::optionalString($query['search'] ?? null, 120);
 
-        $repo = new LessonRepository(DatabaseConnection::getInstance());
+        $pdo = DatabaseConnection::getInstance();
+        $repo = new LessonRepository($pdo);
         $allowedAccessTiers = ['public'];
+        $canViewPublished = false;
         if ($accountId !== null && $accountId !== '') {
-            $allowedAccessTiers = ['public', 'free'];
-            if ($repo->hasActiveVipEntitlement($accountId)) {
-                $allowedAccessTiers[] = 'vip';
+            $accountRepo = new AccountRepository($pdo);
+            $canViewPublished = $accountRepo->hasPermission($accountId, 'content.published.view')
+                || $accountRepo->hasPermission($accountId, 'cms.lessons');
+            if ($canViewPublished) {
+                $allowedAccessTiers = ['public', 'free'];
+                if ($repo->hasActiveVipEntitlement($accountId)) {
+                    $allowedAccessTiers[] = 'vip';
+                }
             }
         }
 
@@ -94,7 +102,7 @@ final class LessonService
         }
         unset($lessonRow);
 
-        $progress = ($accountId !== null && $accountId !== '') ? $repo->listProgressByAccount($accountId) : [];
+        $progress = ($accountId !== null && $accountId !== '' && $canViewPublished) ? $repo->listProgressByAccount($accountId) : [];
 
         return [
             'items' => $lessons,
@@ -110,16 +118,30 @@ final class LessonService
     public function requireVisibleLesson(mixed $rawLessonId, ?string $accountId = null): array
     {
         $lessonId = LessonValidator::assertLessonId($rawLessonId);
-        $repo = new LessonRepository(DatabaseConnection::getInstance());
+        $pdo = DatabaseConnection::getInstance();
+        $repo = new LessonRepository($pdo);
         $lesson = $repo->findById($lessonId);
 
         if (!self::isLessonHierarchyPublished($lesson)) {
             throw new NotFoundException('Không tìm thấy bài giảng');
         }
-        if (($lesson['muc_truy_cap'] ?? '') !== 'public' && !$accountId) {
+        $tier = (string)($lesson['muc_truy_cap'] ?? 'free');
+        if ($tier !== 'public' && !$accountId) {
             throw new ForbiddenException('Vui lòng đăng nhập để xem bài giảng này');
         }
-        if (($lesson['muc_truy_cap'] ?? '') === 'vip') {
+        if ($tier !== 'public' && $accountId) {
+            $accountRepo = new AccountRepository($pdo);
+            if (
+                !$accountRepo->hasPermission($accountId, 'content.published.view')
+                && !$accountRepo->hasPermission($accountId, 'cms.lessons')
+            ) {
+                throw new ForbiddenException(
+                    'Tài khoản của bạn hiện không có quyền xem học liệu đã xuất bản (content.published.view).',
+                    'FORBIDDEN'
+                );
+            }
+        }
+        if ($tier === 'vip') {
             if (!$accountId) {
                 throw new ForbiddenException('Bài giảng này dành riêng cho thành viên VIP');
             }

@@ -18,11 +18,14 @@ app = FastAPI(title="Astrapeidia AI Service", version="1.1.0")   # không bật 
 
 @app.middleware("http")
 async def internal_key(req: Request, call_next):
+    req.state.internal_authenticated = False
     if req.url.path == "/health":
         return await call_next(req)
     key = os.getenv("AI_INTERNAL_KEY", "")
-    if not key or not secrets.compare_digest(req.headers.get("x-internal-key", ""), key):
+    provided = req.headers.get("x-internal-key") or req.headers.get("x-internal-service-key") or ""
+    if not key or not secrets.compare_digest(provided, key):
         return JSONResponse({"detail": "unauthorized"}, status_code=401)
+    req.state.internal_authenticated = True
     return await call_next(req)
 
 

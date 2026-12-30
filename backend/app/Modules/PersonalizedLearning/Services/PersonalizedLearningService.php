@@ -19,6 +19,21 @@ use Scholyx\Shared\Exceptions\NotFoundException;
 
 final class PersonalizedLearningService
 {
+    /**
+     * Optional seam to intercept roadmap LLM analysis in tests without hitting external network.
+     *
+     * @var (callable(array<string, mixed>): ?string)|null
+     */
+    private $roadmapAnalyzer;
+
+    /**
+     * @param (callable(array<string, mixed>): ?string)|null $roadmapAnalyzer
+     */
+    public function __construct(?callable $roadmapAnalyzer = null)
+    {
+        $this->roadmapAnalyzer = $roadmapAnalyzer;
+    }
+
     private static function requireVip(PDO $pdo, string $accountId): void
     {
         if (!VipEntitlementService::hasActiveVip($pdo, $accountId)) {
@@ -26,6 +41,17 @@ final class PersonalizedLearningService
                 'Tính năng Lộ trình học cá nhân hóa AI chỉ dành cho tài khoản VIP/PRE.',
                 'VIP_REQUIRED'
             );
+        }
+    }
+
+    private static function refundReservedAiTurn(string $accountId): void
+    {
+        try {
+            UnitOfWork::withTransaction(static function (PDO $txPdo) use ($accountId): void {
+                (new AIRepository($txPdo))->decrementDailyUsage($accountId);
+            }, [UnitOfWork::LOCK_AI_QUOTA_NAMESPACE, UnitOfWork::hashUuidToInt($accountId)]);
+        } catch (\Throwable) {
+            // Fail-safe refund
         }
     }
 
@@ -59,6 +85,11 @@ final class PersonalizedLearningService
     }
 
     /**
+     * Tạo hoặc làm mới lộ trình học cá nhân hóa theo mô hình 3 pha an toàn DB:
+     * - Pha 1 (Tx1 ngắn): kiểm tra VIP, cập nhật hồ sơ + tiến độ chủ đề, giữ chỗ nguyên tử 1 lượt AI quota (nếu đủ điều kiện).
+     * - Pha 2 (NGOÀI DB transaction & advisory lock): gọi LLM phân tích tổng quan; hoàn lượt nếu AI không trả kết quả/lỗi.
+     * - Pha 3 (Tx2 ngắn): tắt lộ trình cũ và ghi lộ trình, 3 chặng, nhiệm vụ mới.
+     *
      * @return array<string, mixed>
      */
     public function generateOrRefreshRoadmap(string $accountId, mixed $rawBody): array
@@ -66,7 +97,9 @@ final class PersonalizedLearningService
         $input = PersonalizedLearningValidator::validateGenerateRoadmapInput($rawBody);
         self::requireVip(DatabaseConnection::getInstance(), $accountId);
 
-        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId, $input): array {
+        // Pha 1 (Tx1 ngắn): cập nhật hồ sơ, tính thành thạo chủ đề và giữ chỗ nguyên tử 1 lượt AI quota (nếu bật).
+        $phase1 = UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId, $input): array {
+            self::requireVip($pdo, $accountId);
             $repo = new PersonalizedLearningRepository($pdo);
             $progressRepo = new ProgressRepository($pdo);
 
@@ -115,28 +148,6 @@ final class PersonalizedLearningService
             );
             $avgMastery = count($prioritizedTopics) > 0 ? round($sumMastery / count($prioritizedTopics), 2) : 0.0;
 
-            $weakAssessment = [
-                'evaluatedAt' => gmdate('Y-m-d\TH:i:s.v\Z'),
-                'weakTopicIds' => array_map(
-                    static fn(array $t): string => (string)$t['ma_chu_de'],
-                    array_slice($prioritizedTopics, 0, 6)
-                ),
-                'averageMastery' => $avgMastery,
-            ];
-
-            $deactStmt = $pdo->prepare(
-                "UPDATE lo_trinh_hoc_tap SET dang_ap_dung = false WHERE ma_ho_so = :hs AND dang_ap_dung = true"
-            );
-            $deactStmt->execute([':hs' => $profile['ma_ho_so']]);
-
-            $verStmt = $pdo->prepare(
-                "SELECT COALESCE(MAX(phien_ban), 0)::int + 1 AS next_ver FROM lo_trinh_hoc_tap WHERE ma_ho_so = :hs"
-            );
-            $verStmt->execute([':hs' => $profile['ma_ho_so']]);
-            $verRow = $verStmt->fetch(PDO::FETCH_ASSOC);
-            $nextVer = (int)($verRow['next_ver'] ?? 1);
-            $maLoTrinh = sprintf('LT_%s_V%d', $profile['ma_ho_so'], $nextVer);
-
             $daysUntilExam = 90;
             if ($input['targetExamDate'] !== null) {
                 $targetTs = strtotime($input['targetExamDate']);
@@ -146,7 +157,7 @@ final class PersonalizedLearningService
             }
             $timeWarning = ($daysUntilExam * $input['dailyStudyMinutes']) < (count($prioritizedTopics) * 90);
 
-            $aiNote = 'Lộ trình cá nhân hóa được tạo tự động bởi hệ thống dựa trên kết quả làm bài và mục tiêu môn học.';
+            $aiQuotaReserved = false;
             $aiRepo = new AIRepository($pdo);
             if (
                 $aiRepo->isAiEnabledInSystemSettings()
@@ -155,139 +166,216 @@ final class PersonalizedLearningService
                 UnitOfWork::acquireAdvisoryLock($pdo, UnitOfWork::LOCK_AI_QUOTA_NAMESPACE, UnitOfWork::hashUuidToInt($accountId));
                 $aiQuota = $aiRepo->getQuota($accountId);
                 if ($aiQuota['remainingToday'] > 0) {
-                    $aiSummary = AIService::analyzeRoadmapSummary([
-                        'lop_dang_hoc' => (int)($profile['lop_dang_hoc'] ?? 12),
-                        'so_phut_hoc_moi_ngay' => $input['dailyStudyMinutes'],
-                        'days_until_exam' => $daysUntilExam,
-                        'average_mastery' => $avgMastery,
-                        'weak_topics' => array_slice($prioritizedTopics, 0, 6),
-                    ]);
-                    if ($aiSummary !== null && trim($aiSummary) !== '') {
-                        $aiNote = trim($aiSummary);
-                        $weakAssessment['aiSummary'] = $aiNote;
-                        $aiRepo->incrementDailyUsage($accountId);
-                    }
+                    $aiRepo->incrementDailyUsage($accountId);
+                    $aiQuotaReserved = true;
                 }
             }
-
-            $vnToday = AIRepository::VN_TODAY_SQL;
-            $insRoadmap = $pdo->prepare(
-                "INSERT INTO lo_trinh_hoc_tap (
-                   ma_lo_trinh, ma_ho_so, phien_ban, danh_gia_diem_yeu,
-                   dang_ap_dung, ngay_bat_dau, ngay_ket_thuc, canh_bao_thieu_thoi_gian, ghi_chu
-                 )
-                 VALUES (
-                   :lt, :hs, :ver, CAST(:weak AS jsonb),
-                   true, {$vnToday}, GREATEST(COALESCE(CAST(:end_date AS date), ({$vnToday} + INTERVAL '90 days')::date), {$vnToday}), :warn, :note
-                 )
-                 RETURNING
-                   ma_lo_trinh, ma_ho_so, phien_ban, danh_gia_diem_yeu,
-                   dang_ap_dung, ngay_bat_dau, ngay_ket_thuc, canh_bao_thieu_thoi_gian, ghi_chu"
-            );
-            $insRoadmap->bindValue(':lt', $maLoTrinh);
-            $insRoadmap->bindValue(':hs', $profile['ma_ho_so']);
-            $insRoadmap->bindValue(':ver', $nextVer, PDO::PARAM_INT);
-            $insRoadmap->bindValue(':weak', json_encode($weakAssessment, JSON_UNESCAPED_UNICODE));
-            $insRoadmap->bindValue(':end_date', $input['targetExamDate']);
-            $insRoadmap->bindValue(':warn', $timeWarning, PDO::PARAM_BOOL);
-            $insRoadmap->bindValue(':note', $aiNote);
-            $insRoadmap->execute();
-            $roadmap = $insRoadmap->fetch(PDO::FETCH_ASSOC) ?: [];
-            $roadmap['danh_gia_diem_yeu'] = DatabaseConnection::decodeJson($roadmap['danh_gia_diem_yeu'] ?? '{}', []);
-
-            $stageDefinitions = [
-                [
-                    'thu_tu' => 1,
-                    'loai_chang' => 'lay_goc_nhan_biet',
-                    'muc_tieu' => 'Nắm vững kiến thức nền tảng và câu hỏi mức Nhận biết',
-                    'trang_thai' => 'dang_hoc',
-                    'nguong_dat' => 0.7,
-                ],
-                [
-                    'thu_tu' => 2,
-                    'loai_chang' => 'ren_thong_hieu',
-                    'muc_tieu' => 'Rèn kỹ năng giải nhanh câu hỏi Thông hiểu và Đúng/Sai 4 mệnh đề',
-                    'trang_thai' => 'chua_hoc',
-                    'nguong_dat' => 0.75,
-                ],
-                [
-                    'thu_tu' => 3,
-                    'loai_chang' => 'luyen_van_dung',
-                    'muc_tieu' => 'Chinh phục câu trả lời ngắn Vận dụng và luyện đề tổng hợp',
-                    'trang_thai' => 'chua_hoc',
-                    'nguong_dat' => 0.8,
-                ],
-            ];
-
-            $createdStageIds = [];
-            foreach ($stageDefinitions as $st) {
-                $maChang = sprintf('CH_%s_%d', $maLoTrinh, $st['thu_tu']);
-                $createdStageIds[] = $maChang;
-                $stStmt = $pdo->prepare(
-                    "INSERT INTO chang_hoc_tap (
-                       ma_chang, ma_lo_trinh, thu_tu, loai_chang, muc_tieu_can_dat, trang_thai, nguong_dat, ngay_bat_dau
-                     )
-                     VALUES (:ch, :lt, :ord, :loai, :muc_tieu, :status, :nguong, ({$vnToday} + ((CAST(:ord_offset AS int) - 1) * INTERVAL '14 days'))::date)"
-                );
-                $stStmt->execute([
-                    ':ch' => $maChang,
-                    ':lt' => $maLoTrinh,
-                    ':ord' => $st['thu_tu'],
-                    ':ord_offset' => $st['thu_tu'],
-                    ':loai' => $st['loai_chang'],
-                    ':muc_tieu' => $st['muc_tieu'],
-                    ':status' => $st['trang_thai'],
-                    ':nguong' => $st['nguong_dat'],
-                ]);
-            }
-
-            $selectedTopics = array_slice($prioritizedTopics, 0, 7);
-            foreach ($selectedTopics as $i => $topic) {
-                $maNhiemVu = sprintf('NV_%s_D%d', $maLoTrinh, $i + 1);
-                $weekNum = intdiv($i, 7) + 1;
-                if ($topic['cap_do'] === 'yeu') {
-                    $reason = sprintf(
-                        'Chủ đề đang ở mức Yếu (%d%%) — ưu tiên củng cố ngay',
-                        (int)round(((float)$topic['mastery_ratio']) * 100)
-                    );
-                } elseif (!empty($topic['la_trong_tam'])) {
-                    $reason = 'Chủ đề trọng tâm trong cấu trúc đề thi THPT 2026';
-                } else {
-                    $reason = 'Ôn tập theo tiến độ tiêu chuẩn';
-                }
-
-                $nvStmt = $pdo->prepare(
-                    "INSERT INTO nhiem_vu_hoc_tap (
-                       ma_nhiem_vu, ma_chang, ma_chu_de, tuan,
-                       ngay_hoc, ly_do_de_xuat, thu_tu_trong_ngay, so_phut_du_kien, trang_thai
-                     )
-                     VALUES (
-                       :nv, :ch, :cd, :tuan,
-                       ({$vnToday} + (CAST(:day_offset AS int) * INTERVAL '1 day'))::date,
-                       :reason, 1, :mins, 'chua_lam'
-                     )"
-                );
-                $nvStmt->execute([
-                    ':nv' => $maNhiemVu,
-                    ':ch' => $createdStageIds[0],
-                    ':cd' => $topic['ma_chu_de'],
-                    ':tuan' => $weekNum,
-                    ':day_offset' => $i,
-                    ':reason' => $reason,
-                    ':mins' => min($input['dailyStudyMinutes'], 60),
-                ]);
-            }
-
-            $stages = $repo->listStages($maLoTrinh);
-            $tasks = $repo->listTasks($maLoTrinh);
 
             return [
                 'profile' => $profile,
-                'roadmap' => $roadmap,
-                'stages' => $stages,
-                'tasks' => $tasks,
+                'prioritizedTopics' => $prioritizedTopics,
+                'avgMastery' => $avgMastery,
+                'daysUntilExam' => $daysUntilExam,
+                'timeWarning' => $timeWarning,
+                'aiQuotaReserved' => $aiQuotaReserved,
             ];
         });
+
+        $profile = $phase1['profile'];
+        $prioritizedTopics = $phase1['prioritizedTopics'];
+        $avgMastery = (float)$phase1['avgMastery'];
+        $daysUntilExam = (int)$phase1['daysUntilExam'];
+        $timeWarning = (bool)$phase1['timeWarning'];
+        $aiQuotaReserved = (bool)$phase1['aiQuotaReserved'];
+
+        // Pha 2 (NGOÀI DB Transaction & Advisory Lock): gọi Python AI / LLM để không giữ kết nối hoặc khóa DB khi chờ mạng.
+        $aiNote = 'Lộ trình cá nhân hóa được tạo tự động bởi hệ thống dựa trên kết quả làm bài và mục tiêu môn học.';
+        $aiSummaryUsed = false;
+        if ($aiQuotaReserved) {
+            $analyzer = $this->roadmapAnalyzer ?? static fn(array $payload): ?string => AIService::analyzeRoadmapSummary($payload);
+            $aiSummary = null;
+            try {
+                $aiSummary = $analyzer([
+                    'lop_dang_hoc' => (int)($profile['lop_dang_hoc'] ?? 12),
+                    'so_phut_hoc_moi_ngay' => $input['dailyStudyMinutes'],
+                    'days_until_exam' => $daysUntilExam,
+                    'average_mastery' => $avgMastery,
+                    'weak_topics' => array_slice($prioritizedTopics, 0, 6),
+                ]);
+            } catch (\Throwable) {
+                $aiSummary = null;
+            }
+
+            if (is_string($aiSummary) && trim($aiSummary) !== '') {
+                $aiNote = trim($aiSummary);
+                $aiSummaryUsed = true;
+            } else {
+                self::refundReservedAiTurn($accountId);
+            }
+        }
+
+        // Pha 3 (Tx2 ngắn): lưu lộ trình mới, 3 chặng và danh sách nhiệm vụ.
+        try {
+            return UnitOfWork::withTransaction(static function (PDO $pdo) use (
+                $profile,
+                $prioritizedTopics,
+                $avgMastery,
+                $timeWarning,
+                $input,
+                $aiNote,
+                $aiSummaryUsed
+            ): array {
+                $repo = new PersonalizedLearningRepository($pdo);
+
+                $weakAssessment = [
+                    'evaluatedAt' => gmdate('Y-m-d\TH:i:s.v\Z'),
+                    'weakTopicIds' => array_map(
+                        static fn(array $t): string => (string)$t['ma_chu_de'],
+                        array_slice($prioritizedTopics, 0, 6)
+                    ),
+                    'averageMastery' => $avgMastery,
+                ];
+                if ($aiSummaryUsed) {
+                    $weakAssessment['aiSummary'] = $aiNote;
+                }
+
+                $deactStmt = $pdo->prepare(
+                    "UPDATE lo_trinh_hoc_tap SET dang_ap_dung = false WHERE ma_ho_so = :hs AND dang_ap_dung = true"
+                );
+                $deactStmt->execute([':hs' => $profile['ma_ho_so']]);
+
+                $verStmt = $pdo->prepare(
+                    "SELECT COALESCE(MAX(phien_ban), 0)::int + 1 AS next_ver FROM lo_trinh_hoc_tap WHERE ma_ho_so = :hs"
+                );
+                $verStmt->execute([':hs' => $profile['ma_ho_so']]);
+                $verRow = $verStmt->fetch(PDO::FETCH_ASSOC);
+                $nextVer = (int)($verRow['next_ver'] ?? 1);
+                $maLoTrinh = sprintf('LT_%s_V%d', $profile['ma_ho_so'], $nextVer);
+
+                $vnToday = AIRepository::VN_TODAY_SQL;
+                $insRoadmap = $pdo->prepare(
+                    "INSERT INTO lo_trinh_hoc_tap (
+                       ma_lo_trinh, ma_ho_so, phien_ban, danh_gia_diem_yeu,
+                       dang_ap_dung, ngay_bat_dau, ngay_ket_thuc, canh_bao_thieu_thoi_gian, ghi_chu
+                     )
+                     VALUES (
+                       :lt, :hs, :ver, CAST(:weak AS jsonb),
+                       true, {$vnToday}, GREATEST(COALESCE(CAST(:end_date AS date), ({$vnToday} + INTERVAL '90 days')::date), {$vnToday}), :warn, :note
+                     )
+                     RETURNING
+                       ma_lo_trinh, ma_ho_so, phien_ban, danh_gia_diem_yeu,
+                       dang_ap_dung, ngay_bat_dau, ngay_ket_thuc, canh_bao_thieu_thoi_gian, ghi_chu"
+                );
+                $insRoadmap->bindValue(':lt', $maLoTrinh);
+                $insRoadmap->bindValue(':hs', $profile['ma_ho_so']);
+                $insRoadmap->bindValue(':ver', $nextVer, PDO::PARAM_INT);
+                $insRoadmap->bindValue(':weak', json_encode($weakAssessment, JSON_UNESCAPED_UNICODE));
+                $insRoadmap->bindValue(':end_date', $input['targetExamDate']);
+                $insRoadmap->bindValue(':warn', $timeWarning, PDO::PARAM_BOOL);
+                $insRoadmap->bindValue(':note', $aiNote);
+                $insRoadmap->execute();
+                $roadmap = $insRoadmap->fetch(PDO::FETCH_ASSOC) ?: [];
+                $roadmap['danh_gia_diem_yeu'] = DatabaseConnection::decodeJson($roadmap['danh_gia_diem_yeu'] ?? '{}', []);
+
+                $stageDefinitions = [
+                    [
+                        'thu_tu' => 1,
+                        'loai_chang' => 'lay_goc_nhan_biet',
+                        'muc_tieu' => 'Nắm vững kiến thức nền tảng và câu hỏi mức Nhận biết',
+                        'trang_thai' => 'dang_hoc',
+                        'nguong_dat' => 0.7,
+                    ],
+                    [
+                        'thu_tu' => 2,
+                        'loai_chang' => 'ren_thong_hieu',
+                        'muc_tieu' => 'Rèn kỹ năng giải nhanh câu hỏi Thông hiểu và Đúng/Sai 4 mệnh đề',
+                        'trang_thai' => 'chua_hoc',
+                        'nguong_dat' => 0.75,
+                    ],
+                    [
+                        'thu_tu' => 3,
+                        'loai_chang' => 'luyen_van_dung',
+                        'muc_tieu' => 'Chinh phục câu trả lời ngắn Vận dụng và luyện đề tổng hợp',
+                        'trang_thai' => 'chua_hoc',
+                        'nguong_dat' => 0.8,
+                    ],
+                ];
+
+                $createdStageIds = [];
+                foreach ($stageDefinitions as $st) {
+                    $maChang = sprintf('CH_%s_%d', $maLoTrinh, $st['thu_tu']);
+                    $createdStageIds[] = $maChang;
+                    $stStmt = $pdo->prepare(
+                        "INSERT INTO chang_hoc_tap (
+                           ma_chang, ma_lo_trinh, thu_tu, loai_chang, muc_tieu_can_dat, trang_thai, nguong_dat, ngay_bat_dau
+                         )
+                         VALUES (:ch, :lt, :ord, :loai, :muc_tieu, :status, :nguong, ({$vnToday} + ((CAST(:ord_offset AS int) - 1) * INTERVAL '14 days'))::date)"
+                    );
+                    $stStmt->execute([
+                        ':ch' => $maChang,
+                        ':lt' => $maLoTrinh,
+                        ':ord' => $st['thu_tu'],
+                        ':ord_offset' => $st['thu_tu'],
+                        ':loai' => $st['loai_chang'],
+                        ':muc_tieu' => $st['muc_tieu'],
+                        ':status' => $st['trang_thai'],
+                        ':nguong' => $st['nguong_dat'],
+                    ]);
+                }
+
+                $selectedTopics = array_slice($prioritizedTopics, 0, 7);
+                foreach ($selectedTopics as $i => $topic) {
+                    $maNhiemVu = sprintf('NV_%s_D%d', $maLoTrinh, $i + 1);
+                    $weekNum = intdiv($i, 7) + 1;
+                    if ($topic['cap_do'] === 'yeu') {
+                        $reason = sprintf(
+                            'Chủ đề đang ở mức Yếu (%d%%) — ưu tiên củng cố ngay',
+                            (int)round(((float)$topic['mastery_ratio']) * 100)
+                        );
+                    } elseif (!empty($topic['la_trong_tam'])) {
+                        $reason = 'Chủ đề trọng tâm trong cấu trúc đề thi THPT 2026';
+                    } else {
+                        $reason = 'Ôn tập theo tiến độ tiêu chuẩn';
+                    }
+
+                    $nvStmt = $pdo->prepare(
+                        "INSERT INTO nhiem_vu_hoc_tap (
+                           ma_nhiem_vu, ma_chang, ma_chu_de, tuan,
+                           ngay_hoc, ly_do_de_xuat, thu_tu_trong_ngay, so_phut_du_kien, trang_thai
+                         )
+                         VALUES (
+                           :nv, :ch, :cd, :tuan,
+                           ({$vnToday} + (CAST(:day_offset AS int) * INTERVAL '1 day'))::date,
+                           :reason, 1, :mins, 'chua_lam'
+                         )"
+                    );
+                    $nvStmt->execute([
+                        ':nv' => $maNhiemVu,
+                        ':ch' => $createdStageIds[0],
+                        ':cd' => $topic['ma_chu_de'],
+                        ':tuan' => $weekNum,
+                        ':day_offset' => $i,
+                        ':reason' => $reason,
+                        ':mins' => min($input['dailyStudyMinutes'], 60),
+                    ]);
+                }
+
+                $stages = $repo->listStages($maLoTrinh);
+                $tasks = $repo->listTasks($maLoTrinh);
+
+                return [
+                    'profile' => $profile,
+                    'roadmap' => $roadmap,
+                    'stages' => $stages,
+                    'tasks' => $tasks,
+                ];
+            });
+        } catch (\Throwable $e) {
+            if ($aiSummaryUsed) {
+                self::refundReservedAiTurn($accountId);
+            }
+            throw $e;
+        }
     }
 
     /**

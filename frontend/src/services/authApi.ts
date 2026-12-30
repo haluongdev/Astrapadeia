@@ -26,9 +26,20 @@ export interface RegisterPayload {
   privacyVersion: string;
 }
 
+export interface DeletionRequestItem {
+  id: string;
+  status: 'new' | 'in_review' | 'rejected' | 'done';
+  reason?: string | null;
+  review_note?: string | null;
+  created_at: string;
+  handled_at?: string | null;
+}
+
 export interface ProfileResponse {
   user: Omit<ApiUser, 'role'>;
   profile: Record<string, any> | null;
+  deletionRequest?: DeletionRequestItem | null;
+  deletionRequests?: DeletionRequestItem[];
 }
 
 export interface PersonalDataExport {
@@ -90,5 +101,6 @@ export const authApi = {
 
   exportProfile: () => request<PersonalDataExport>('/api/profile/export'),
 
-  requestDeletion: () => request<{ status: string; message: string }>('/api/profile/delete-request', { method: 'POST', body: {} }),
+  requestDeletion: () =>
+    request<{ status: string; message: string; deletionRequest?: DeletionRequestItem | null }>('/api/profile/delete-request', { method: 'POST', body: {} }),
 };

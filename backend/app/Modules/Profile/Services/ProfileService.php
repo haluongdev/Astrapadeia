@@ -41,16 +41,25 @@ final class ProfileService
 
     /**
      * @param array<string, mixed> $account
-     * @return array{user: array<string, mixed>, profile: array<string, mixed>|null}
+     * @return array{
+     *   user: array<string, mixed>,
+     *   profile: array<string, mixed>|null,
+     *   deletionRequest: array<string, mixed>|null,
+     *   deletionRequests: array<int, array<string, mixed>>
+     * }
      */
     public function getProfile(array $account): array
     {
         $pdo = DatabaseConnection::getInstance();
         $repo = new ProfileRepository($pdo);
-        $profile = $repo->findByAccount((string)$account['id']);
+        $accountId = (string)$account['id'];
+        $profile = $repo->findByAccount($accountId);
+        $deletionRequests = $repo->listDeletionRequestsForAccount($accountId, 10);
         return [
             'user' => self::publicUser($pdo, $account),
             'profile' => $profile,
+            'deletionRequest' => $deletionRequests[0] ?? null,
+            'deletionRequests' => $deletionRequests,
         ];
     }
 
@@ -65,6 +74,7 @@ final class ProfileService
 
         return UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId, $patch): array {
             $repo = new ProfileRepository($pdo);
+            $prevProfile = $repo->findByAccount($accountId);
             if ($patch['touchesAccount']) {
                 $repo->updateAccountBasics($accountId, $patch['grade'], $patch['fullName']);
             }
@@ -72,28 +82,57 @@ final class ProfileService
             if ($profile === null) {
                 throw new BadRequestException('Tài khoản không có quyền lưu hồ sơ Student');
             }
+            $audit = new AuditLogRepository($pdo);
+            $audit->record($accountId, 'PROFILE_UPDATE', $accountId, [
+                'touchesAccount' => (bool)$patch['touchesAccount'],
+                'aiPersonalizationChanged' => $patch['aiPersonalization'] !== null,
+            ]);
+            if ($patch['aiPersonalization'] !== null) {
+                $audit->record($accountId, 'AI_CONSENT_UPDATE', $accountId, [
+                    'old' => $prevProfile !== null ? (bool)$prevProfile['ai_personalization'] : null,
+                    'new' => (bool)$patch['aiPersonalization'],
+                ]);
+            }
             return ['profile' => $profile];
         });
     }
 
     /**
      * @param array<string, mixed> $account
-     * @return array{status: string, message: string}
+     * @return array{status: string, message: string, deletionRequest: array<string, mixed>|null}
      */
     public function requestDeletion(array $account): array
     {
         $accountId = (string)$account['id'];
-        UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId): void {
+        $result = UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId): array {
             $repo = new ProfileRepository($pdo);
-            if (!$repo->hasOpenDeletionRequest($accountId)) {
+            $open = $repo->findOpenDeletionRequest($accountId);
+            $created = false;
+            if ($open === null) {
                 $repo->createDeletionRequest($accountId);
+                $open = $repo->findOpenDeletionRequest($accountId);
+                $created = true;
             }
-            (new AuditLogRepository($pdo))->record($accountId, 'DATA_DELETION_REQUEST', $accountId);
+            $status = (string)($open['status'] ?? 'new');
+            (new AuditLogRepository($pdo))->record($accountId, 'DATA_DELETION_REQUEST', $accountId, [
+                'status' => $status,
+                'created' => $created,
+            ]);
+            return [
+                'status' => $status,
+                'deletionRequest' => $open,
+            ];
         });
 
+        $status = $result['status'];
+        $message = $status === 'in_review'
+            ? 'Yêu cầu xóa dữ liệu của bạn đang được Quản trị viên xem xét'
+            : 'Đã tiếp nhận yêu cầu xóa dữ liệu; yêu cầu chưa được thực thi';
+
         return [
-            'status' => 'new',
-            'message' => 'Đã tiếp nhận yêu cầu xóa dữ liệu; yêu cầu chưa được thực thi',
+            'status' => $status,
+            'message' => $message,
+            'deletionRequest' => $result['deletionRequest'],
         ];
     }
 
@@ -103,8 +142,17 @@ final class ProfileService
      */
     public function exportMyData(array $account): array
     {
-        $repo = new ProfileRepository(DatabaseConnection::getInstance());
-        $data = $repo->exportOwnedData((string)$account['id']);
+        $pdo = DatabaseConnection::getInstance();
+        $accountId = (string)$account['id'];
+        $repo = new ProfileRepository($pdo);
+        $data = $repo->exportOwnedData($accountId);
+        try {
+            (new AuditLogRepository($pdo))->record($accountId, 'DATA_EXPORT', $accountId, [
+                'scope' => 'self_service',
+            ]);
+        } catch (\Throwable) {
+            // Fail-safe audit logging
+        }
         return array_merge([
             'exportedAt' => gmdate('Y-m-d\TH:i:s.v\Z'),
             'scope' => 'Account, student profile, and deletion requests only; learning activity export not yet supported',
