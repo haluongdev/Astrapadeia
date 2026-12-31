@@ -1,32 +1,42 @@
 /**
- * PlacementAssessmentPanel.tsx — Bài kiểm tra đánh giá kiến thức đầu vào 10 câu (tự chọn môn, đủ mức độ Dễ -> Khó)
- * làm dữ liệu cho AI sinh lộ trình học tập ban đầu và mở rộng thêm môn mới về sau.
+ * PlacementAssessmentPanel.tsx — Bài kiểm tra đánh giá kiến thức đầu vào (tối đa 10 câu thật từ PostgreSQL,
+ * phân bổ Dễ -> Khó, 100% chấm điểm phía Backend qua `/api/practice/placement/questions` & `/api/practice/placement/grade`).
+ * Tuyệt đối không dùng câu hỏi mẫu cứng hay chấm điểm phía client.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Sparkles,
   CheckCircle2,
+  XCircle,
+  MinusCircle,
   ArrowRight,
   RotateCcw,
   Target,
   Brain,
   Award,
-  BookOpen
+  BookOpen,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
-import { Question, Subject } from '../../types';
-import { LESSON_QUESTION_BANK } from '../../data/curriculum/lessonQuestionBank';
+import type { Question, Subject } from '../../types';
 import { RichLessonContent } from '../common/RichLessonContent';
+import {
+  learningApi,
+  type ApiPlacementGradeResponse,
+  type ApiQuestion,
+} from '../../services/learningApi';
+import { toServerSubjectCode } from '../../utils/loadLearningResource';
 import {
   loadUserPlacement,
   savePlacementResult,
-  type PlacementLevelBreakdown,
   type PlacementSubjectResult,
 } from '../../services/studyPreferencesStore';
 
 interface PlacementAssessmentPanelProps {
   userId: string;
   subjects: Subject[];
-  allQuestions: Question[];
+  /** Giữ tương thích ngược prop cũ — không sử dụng cho chấm điểm hoặc fallback dữ liệu giả. */
+  allQuestions?: Question[];
   initialSubjectId?: string;
   onCompleted?: (result: PlacementSubjectResult) => void;
   onClose?: () => void;
@@ -41,119 +51,40 @@ const LEVEL_META: Record<LevelKey, { label: string; color: string }> = {
   van_dung_cao: { label: 'Khó (Vận dụng cao)', color: 'text-rose-300 bg-rose-500/15 border-rose-500/30' },
 };
 
-/** Tạo bộ câu hỏi dự phòng chuẩn THPT nếu môn được chọn có ít hơn 10 câu trắc nghiệm. */
-function buildFallbackQuestionsForSubject(subjectId: string, subjectName: string, needed: number): Question[] {
-  const templates: Array<{ level: LevelKey; topic: string; content: string; options: string[]; ans: number; exp: string }> = [
-    {
-      level: 'nhan_biet',
-      topic: `Kiến thức nền tảng ${subjectName}`,
-      content: `Trong chương trình ${subjectName} THPT, bước đầu tiên quan trọng nhất khi tiếp cận một chuyên đề trọng tâm là gì?`,
-      options: ['Nắm vững khái niệm cốt lõi và định nghĩa chuẩn', 'Học thuộc đáp án không cần hiểu bản chất', 'Bỏ qua phần lý thuyết nền tảng', 'Chỉ làm câu vận dụng cao ngay từ đầu'],
-      ans: 0,
-      exp: 'Nắm vững khái niệm cốt lõi giúp xử lý chắc chắn nhóm câu Nhận biết và Thông hiểu.',
-    },
-    {
-      level: 'nhan_biet',
-      topic: `Hệ thống hóa kiến thức ${subjectName}`,
-      content: `Phương pháp nào giúp ghi nhớ lâu các quy luật, công thức hoặc mốc sự kiện của môn ${subjectName}?`,
-      options: ['Tóm tắt theo sơ đồ ý và làm bài tập củng cố ngay', 'Đọc lướt một lần trước ngày thi', 'Không ghi chú lại lỗi sai', 'Học rời rạc không liên kết chương'],
-      ans: 0,
-      exp: 'Kết hợp kiến thức trọng tâm ngắn gọn với bài tập củng cố ngay sau bài giảng tăng khả năng ghi nhớ vượt trội.',
-    },
-    {
-      level: 'thong_hieu',
-      topic: `Phân tích dạng bài ${subjectName}`,
-      content: `Khi gặp câu hỏi mức Thông hiểu môn ${subjectName}, chiến lược xử lý hiệu quả nhất là gì?`,
-      options: ['Xác định từ khóa trọng tâm và đối chiếu trực tiếp quy luật/công thức liên quan', 'Chọn ngẫu nhiên đáp án dài nhất', 'Bỏ qua dữ kiện điều kiện của đề', 'Không kiểm tra lại đơn vị hay ngữ cảnh'],
-      ans: 0,
-      exp: 'Phân tích từ khóa và điều kiện đề bài giúp tránh bẫy suy luận ở mức Thông hiểu.',
-    },
-    {
-      level: 'van_dung',
-      topic: `Vận dụng liên chương ${subjectName}`,
-      content: `Đặc trưng của câu hỏi mức Vận dụng trong đề thi THPT môn ${subjectName} là gì?`,
-      options: ['Kết hợp từ 2 đơn vị kiến thức trở lên để giải quyết tình huống mới', 'Chỉ hỏi lại nguyên văn một định nghĩa', 'Không liên quan đến chương trình THPT', 'Luôn chỉ có 1 bước suy luận trực tiếp'],
-      ans: 0,
-      exp: 'Câu Vận dụng yêu cầu kết nối kiến thức giữa các chuyên đề để xử lý bài toán thực tiễn hoặc tổng hợp.',
-    },
-    {
-      level: 'van_dung_cao',
-      topic: `Tối ưu điểm 9+ môn ${subjectName}`,
-      content: `Để chinh phục nhóm câu Vận dụng cao (mục tiêu 9+ môn ${subjectName}), học sinh cần ưu tiên rèn kỹ năng nào?`,
-      options: ['Phân tích bản chất sâu, nhận diện bẫy nâng cao và phân bổ thời gian làm đề hợp lý', 'Chỉ làm đi làm lại câu nhận biết', 'Bỏ qua bước kiểm chứng lại kết quả', 'Không phân tích lại các câu đã làm sai'],
-      ans: 0,
-      exp: 'Câu Vận dụng cao phân loại thí sinh ở tư duy bản chất, kỹ năng kiểm chứng và quản trị thời gian.',
-    },
-  ];
+const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
-  const out: Question[] = [];
-  for (let i = 0; i < needed; i++) {
-    const t = templates[i % templates.length];
-    out.push({
-      id: `PLACE_FB_${subjectId}_${i + 1}`,
-      subjectId,
-      grade: 12,
-      chapterId: `${subjectId.toUpperCase()}_CH1`,
-      topic: t.topic,
-      type: 'choice',
-      level: t.level,
-      content: t.content,
-      options: t.options,
-      correctOptionIndex: t.ans,
-      explanation: t.exp,
-      accessTier: 'free',
-      status: 'published',
-      points: 1,
-    });
-  }
-  return out;
+function mapApiLevelToUi(mucDo?: string | null): LevelKey {
+  if (mucDo === 'biet' || mucDo === 'nhan_biet') return 'nhan_biet';
+  if (mucDo === 'hieu' || mucDo === 'thong_hieu') return 'thong_hieu';
+  if (mucDo === 'van_dung_cao') return 'van_dung_cao';
+  if (mucDo === 'van_dung') return 'van_dung';
+  return 'thong_hieu';
 }
 
-/** Tuyển chọn đúng 10 câu hỏi từ Dễ -> Khó (3 Nhận biết, 3 Thông hiểu, 2 Vận dụng, 2 Vận dụng cao). */
-function assemblePlacement10(subjectId: string, subjectName: string, pool: Question[]): Question[] {
-  const choicePool = pool.filter(
-    q => q.subjectId === subjectId && q.type === 'choice' && Array.isArray(q.options) && q.options.length >= 2
-  );
+interface PlacementQuizItem {
+  id: string;
+  topic: string;
+  level: LevelKey;
+  content: string;
+  options: string[];
+}
 
-  const pickByLevel = (level: LevelKey, count: number, usedIds: Set<string>): Question[] => {
-    const matching = choicePool.filter(q => q.level === level && !usedIds.has(q.id));
-    const picked = matching.slice(0, count);
-    picked.forEach(q => usedIds.add(q.id));
-    return picked;
+function mapApiQuestionToPlacementItem(q: ApiQuestion): PlacementQuizItem {
+  const rawOptions = Array.isArray(q.du_lieu_cau_hoi?.phuong_an)
+    ? q.du_lieu_cau_hoi.phuong_an.map((o: unknown) => String(o))
+    : [];
+  return {
+    id: q.ma_cau_hoi,
+    topic: q.ten_chu_de || q.ma_chu_de || 'Chuyên đề THPT',
+    level: mapApiLevelToUi(q.muc_do),
+    content: q.noi_dung,
+    options: rawOptions,
   };
-
-  const used = new Set<string>();
-  const selected: Question[] = [
-    ...pickByLevel('nhan_biet', 3, used),
-    ...pickByLevel('thong_hieu', 3, used),
-    ...pickByLevel('van_dung', 2, used),
-    ...pickByLevel('van_dung_cao', 2, used),
-  ];
-
-  // Bù thêm từ cùng môn nếu còn thiếu
-  if (selected.length < 10) {
-    for (const q of choicePool) {
-      if (selected.length >= 10) break;
-      if (!used.has(q.id)) {
-        used.add(q.id);
-        selected.push(q);
-      }
-    }
-  }
-
-  // Bù câu chuẩn dự phòng nếu môn chưa đủ 10 câu trắc nghiệm
-  if (selected.length < 10) {
-    selected.push(...buildFallbackQuestionsForSubject(subjectId, subjectName, 10 - selected.length));
-  }
-
-  const order: Record<string, number> = { nhan_biet: 1, thong_hieu: 2, van_dung: 3, van_dung_cao: 4 };
-  return selected.slice(0, 10).sort((a, b) => (order[a.level] || 2) - (order[b.level] || 2));
 }
 
 export const PlacementAssessmentPanel: React.FC<PlacementAssessmentPanelProps> = ({
   userId,
   subjects,
-  allQuestions,
   initialSubjectId,
   onCompleted,
   onClose,
@@ -161,118 +92,128 @@ export const PlacementAssessmentPanel: React.FC<PlacementAssessmentPanelProps> =
   const existingState = useMemo(() => loadUserPlacement(userId), [userId]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(initialSubjectId || subjects[0]?.id || 'toan');
   const [stage, setStage] = useState<'pick' | 'quiz' | 'result'>(initialSubjectId ? 'quiz' : 'pick');
+  const [quizQuestions, setQuizQuestions] = useState<PlacementQuizItem[]>([]);
+  const [resolvedSubjectName, setResolvedSubjectName] = useState<string>('');
+  const [loadingQuestions, setLoadingQuestions] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [result, setResult] = useState<PlacementSubjectResult | null>(null);
+  const [gradedResponse, setGradedResponse] = useState<ApiPlacementGradeResponse | null>(null);
 
-  const selectedSubject = subjects.find(s => s.id === selectedSubjectId) || subjects[0];
+  const fetchControllerRef = useRef<AbortController | null>(null);
 
-  const mergedPool = useMemo(() => {
-    const map = new Map<string, Question>();
-    for (const q of LESSON_QUESTION_BANK) map.set(q.id, q);
-    for (const q of allQuestions) map.set(q.id, q);
-    return Array.from(map.values());
-  }, [allQuestions]);
+  const selectedSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0];
+  const displaySubjectName = resolvedSubjectName || selectedSubject?.name || selectedSubjectId;
 
-  const quizQuestions = useMemo(
-    () => assemblePlacement10(selectedSubjectId, selectedSubject?.name || selectedSubjectId, mergedPool),
-    [selectedSubjectId, selectedSubject?.name, mergedPool]
+  const loadQuestionsForSubject = useCallback(
+    async (subId: string) => {
+      fetchControllerRef.current?.abort();
+      const controller = new AbortController();
+      fetchControllerRef.current = controller;
+
+      setLoadingQuestions(true);
+      setLoadError(null);
+      setSubmitError(null);
+      setQuizQuestions([]);
+      setAnswers({});
+      setResult(null);
+      setGradedResponse(null);
+
+      try {
+        const subObj = subjects.find((s) => s.id === subId);
+        const serverCode = toServerSubjectCode(subObj?.code || subId);
+        const res = await learningApi.getPlacementQuestions(serverCode, {
+          limit: 10,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setResolvedSubjectName(res.subjectName || subObj?.name || subId);
+        const mapped = Array.isArray(res.items)
+          ? res.items.map(mapApiQuestionToPlacementItem).filter((it) => it.options.length >= 2)
+          : [];
+        setQuizQuestions(mapped);
+      } catch (err: unknown) {
+        if (controller.signal.aborted) return;
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : 'Không thể tải bộ câu hỏi đánh giá đầu vào từ máy chủ. Vui lòng thử lại.'
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingQuestions(false);
+        }
+      }
+    },
+    [subjects]
   );
+
+  useEffect(() => {
+    if (stage === 'quiz' && selectedSubjectId) {
+      void loadQuestionsForSubject(selectedSubjectId);
+    }
+    return () => {
+      fetchControllerRef.current?.abort();
+    };
+  }, [stage, selectedSubjectId, loadQuestionsForSubject]);
 
   const answeredCount = Object.keys(answers).length;
 
   const handleStartSubject = (subId: string) => {
     setSelectedSubjectId(subId);
-    setAnswers({});
-    setResult(null);
     setStage('quiz');
   };
 
-  const handleSubmitQuiz = () => {
-    const breakdown: PlacementLevelBreakdown = {
-      nhan_biet: { total: 0, correct: 0 },
-      thong_hieu: { total: 0, correct: 0 },
-      van_dung: { total: 0, correct: 0 },
-      van_dung_cao: { total: 0, correct: 0 },
-    };
+  const handleSubmitQuiz = async () => {
+    if (quizQuestions.length === 0 || submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
 
-    const topicStats: Record<string, { total: number; correct: number }> = {};
-    let correctCount = 0;
-
-    for (const q of quizQuestions) {
-      const lvl: LevelKey =
-        q.level === 'nhan_biet' || q.level === 'thong_hieu' || q.level === 'van_dung' || q.level === 'van_dung_cao'
-          ? q.level
-          : 'thong_hieu';
-      breakdown[lvl].total += 1;
-
-      const topic = q.topic || selectedSubject?.name || 'Chuyên đề THPT';
-      if (!topicStats[topic]) topicStats[topic] = { total: 0, correct: 0 };
-      topicStats[topic].total += 1;
-
-      const isRight = answers[q.id] === q.correctOptionIndex;
-      if (isRight) {
-        correctCount += 1;
-        breakdown[lvl].correct += 1;
-        topicStats[topic].correct += 1;
+    try {
+      const serverCode = toServerSubjectCode(selectedSubject?.code || selectedSubjectId);
+      const payloadAnswers: Record<string, number | null> = {};
+      for (const q of quizQuestions) {
+        payloadAnswers[q.id] = typeof answers[q.id] === 'number' ? answers[q.id] : null;
       }
+
+      const graded = await learningApi.gradePlacement({
+        subjectId: serverCode,
+        questionIds: quizQuestions.map((q) => q.id),
+        answers: payloadAnswers,
+      });
+
+      const payload: PlacementSubjectResult = {
+        subjectId: selectedSubjectId,
+        subjectName: graded.subjectName || displaySubjectName,
+        completedAt: graded.completedAt || new Date().toISOString(),
+        totalQuestions: graded.totalQuestions,
+        correctCount: graded.correctCount,
+        score10: graded.score10,
+        abilityLevel: graded.abilityLevel,
+        levelBreakdown: graded.levelBreakdown,
+        weakTopics: graded.weakTopics ?? [],
+        strongTopics: graded.strongTopics ?? [],
+        aiRoadmapSummary: graded.aiRoadmapSummary,
+        recommendedSteps: graded.recommendedSteps ?? [],
+      };
+
+      savePlacementResult(userId, payload);
+      setGradedResponse(graded);
+      setResult(payload);
+      setStage('result');
+      onCompleted?.(payload);
+    } catch (err: unknown) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể chấm bài đánh giá đầu vào trên máy chủ. Vui lòng thử lại.'
+      );
+    } finally {
+      setSubmitting(false);
     }
-
-    const score10 = Number(((correctCount / quizQuestions.length) * 10).toFixed(1));
-    const abilityLevel: PlacementSubjectResult['abilityLevel'] =
-      score10 >= 8.5 ? 'gioi' : score10 >= 6.5 ? 'kha' : score10 >= 4.5 ? 'trung_binh' : 'co_ban';
-
-    const weakTopics = Object.entries(topicStats)
-      .filter(([, s]) => s.correct / s.total < 0.6)
-      .map(([t]) => t)
-      .slice(0, 4);
-    const strongTopics = Object.entries(topicStats)
-      .filter(([, s]) => s.correct / s.total >= 0.75)
-      .map(([t]) => t)
-      .slice(0, 4);
-
-    const subName = selectedSubject?.name || selectedSubjectId;
-    const recommendedSteps =
-      abilityLevel === 'co_ban'
-        ? [
-            `Giai đoạn 1 (Tuần 1-2): Học chắc video nền tảng và Kiến thức trọng tâm các chuyên đề yếu (${weakTopics.slice(0, 2).join(', ') || subName}).`,
-            `Giai đoạn 2 (Tuần 3-4): Luyện bộ câu hỏi Nhận biết & Thông hiểu (tỷ lệ 70/30) đạt trên 80% độ chính xác.`,
-            `Giai đoạn 3 (Tuần 5+): Làm đề thi thử chuẩn THPT và dùng Trợ lý AI giải thích từng lỗi sai.`,
-          ]
-        : abilityLevel === 'trung_binh'
-          ? [
-              `Giai đoạn 1 (Tuần 1-2): Lấp lỗ hổng các phần còn hổng (${weakTopics.slice(0, 2).join(', ') || 'Thông hiểu - Vận dụng'}).`,
-              `Giai đoạn 2 (Tuần 3-4): Tăng tốc luyện bài tập Vận dụng theo từng bài giảng video.`,
-              `Giai đoạn 3 (Tuần 5+): Thi thử bấm giờ 1 đề/tuần để tối ưu tốc độ làm bài.`,
-            ]
-          : [
-              `Giai đoạn 1 (Tuần 1-2): Rà soát nhanh lỗi sai ở nhóm câu Vận dụng & Vận dụng cao.`,
-              `Giai đoạn 2 (Tuần 3-4): Chuyên sâu bộ câu hỏi mở rộng 30% và đề thi thật các năm môn ${subName}.`,
-              `Giai đoạn 3 (Tuần 5+): Tối ưu chiến thuật đạt 9+ cùng Trợ lý AI phân tích chi tiết từng câu phân loại.`,
-            ];
-
-    const aiRoadmapSummary = `Đánh giá đầu vào môn ${subName}: ${correctCount}/${quizQuestions.length} câu đúng (${score10}/10 điểm). AI đã tự động thiết lập lộ trình 3 giai đoạn phù hợp trình độ ${
-      abilityLevel === 'gioi' ? 'Giỏi' : abilityLevel === 'kha' ? 'Khá' : abilityLevel === 'trung_binh' ? 'Trung bình' : 'Nền tảng'
-    }.`;
-
-    const payload: PlacementSubjectResult = {
-      subjectId: selectedSubjectId,
-      subjectName: subName,
-      completedAt: new Date().toISOString(),
-      totalQuestions: quizQuestions.length,
-      correctCount,
-      score10,
-      abilityLevel,
-      levelBreakdown: breakdown,
-      weakTopics,
-      strongTopics,
-      aiRoadmapSummary,
-      recommendedSteps,
-    };
-
-    savePlacementResult(userId, payload);
-    setResult(payload);
-    setStage('result');
-    onCompleted?.(payload);
   };
 
   return (
@@ -286,17 +227,17 @@ export const PlacementAssessmentPanel: React.FC<PlacementAssessmentPanelProps> =
           </div>
           <h3 className="text-lg sm:text-xl font-extrabold text-white font-space mt-0.5">
             {stage === 'pick'
-              ? 'Chọn Môn Làm Bài Đánh Giá 10 Câu (Dễ → Khó)'
+              ? 'Chọn Môn Làm Bài Đánh Giá Đầu Vào (Tối Đa 10 Câu)'
               : stage === 'quiz'
-                ? `Bài Đánh Giá 10 Câu — Môn ${selectedSubject?.name || ''}`
-                : `Kết Quả & Lộ Trình AI — Môn ${result?.subjectName || ''}`}
+                ? `Bài Đánh Giá${quizQuestions.length > 0 ? ` ${quizQuestions.length} Câu` : ''} — Môn ${displaySubjectName}`
+                : `Kết Quả & Lộ Trình AI — Môn ${result?.subjectName || displaySubjectName}`}
           </h3>
         </div>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300"
+            className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer"
           >
             Đóng
           </button>
@@ -307,18 +248,17 @@ export const PlacementAssessmentPanel: React.FC<PlacementAssessmentPanelProps> =
       {stage === 'pick' && (
         <div className="space-y-4">
           <p className="text-slate-300 leading-relaxed">
-            Chọn một môn bạn muốn AI đánh giá trình độ hiện tại (gồm <strong>10 câu hỏi từ Dễ → Trung bình → Khá → Khó</strong>).
-            Sau này khi muốn thêm môn mới, bạn chỉ cần làm thêm bài 10 câu của môn đó để AI bổ sung lộ trình riêng.
+            Chọn một môn bạn muốn hệ thống đánh giá trình độ hiện tại (tuyển chọn tối đa <strong>10 câu hỏi trắc nghiệm thật từ ngân hàng đề</strong> theo độ khó Dễ → Khó và chấm điểm hoàn toàn phía máy chủ).
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {subjects.map(sub => {
+            {subjects.map((sub) => {
               const done = existingState.subjects[sub.id];
               return (
                 <button
                   key={sub.id}
                   type="button"
                   onClick={() => handleStartSubject(sub.id)}
-                  className="p-3.5 rounded-xl bg-[#0a0f25] hover:bg-indigo-600/20 border border-white/10 hover:border-cyan-400/60 text-left transition flex flex-col justify-between gap-2"
+                  className="p-3.5 rounded-xl bg-[#0a0f25] hover:bg-indigo-600/20 border border-white/10 hover:border-cyan-400/60 text-left transition flex flex-col justify-between gap-2 cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-bold text-white flex items-center gap-1.5">
@@ -336,7 +276,7 @@ export const PlacementAssessmentPanel: React.FC<PlacementAssessmentPanelProps> =
                     )}
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    {done ? 'Bấm để làm lại & cập nhật lộ trình AI' : '10 câu • Nhận biết → Vận dụng cao'}
+                    {done ? 'Bấm để làm lại & cập nhật lộ trình AI' : 'Tối đa 10 câu thật • Nhận biết → Vận dụng'}
                   </div>
                 </button>
               );
@@ -345,81 +285,149 @@ export const PlacementAssessmentPanel: React.FC<PlacementAssessmentPanelProps> =
         </div>
       )}
 
-      {/* BƯỚC 2: LÀM BÀI 10 CÂU (KHÔNG Ô CUỘN MẤT CHỮ) */}
+      {/* BƯỚC 2: LÀM BÀI ĐÁNH GIÁ */}
       {stage === 'quiz' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#0a0f25] border border-cyan-500/25">
-            <span className="text-slate-200">
-              Đã chọn: <strong className="text-cyan-300">{answeredCount}/{quizQuestions.length}</strong> câu
-            </span>
-            <button
-              type="button"
-              onClick={() => setStage('pick')}
-              className="text-cyan-300 hover:underline font-semibold"
-            >
-              Đổi môn khác
-            </button>
-          </div>
-
-          <div className="space-y-3.5">
-            {quizQuestions.map((q, idx) => {
-              const lvlKey: LevelKey =
-                q.level === 'nhan_biet' || q.level === 'thong_hieu' || q.level === 'van_dung' || q.level === 'van_dung_cao'
-                  ? q.level
-                  : 'thong_hieu';
-              const meta = LEVEL_META[lvlKey];
-              return (
-                <div key={q.id} className="p-4 rounded-xl bg-[#0a0f25] border border-white/10 space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="font-semibold text-white leading-relaxed">
-                      <span className="text-cyan-300 mr-1.5">Câu {idx + 1}:</span>
-                      <RichLessonContent content={q.content} />
-                    </div>
-                    <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${meta.color}`}>
-                      {meta.label}
+          {loadingQuestions ? (
+            <div className="p-8 rounded-xl bg-[#0a0f25] border border-white/10 flex flex-col items-center justify-center gap-3 text-slate-300">
+              <Loader2 className="w-6 h-6 animate-spin text-cyan-400" />
+              <span>Đang tải câu hỏi thật môn {displaySubjectName} từ máy chủ…</span>
+            </div>
+          ) : loadError ? (
+            <div className="p-5 rounded-xl bg-rose-500/10 border border-rose-500/35 space-y-3">
+              <div className="flex items-start gap-2 text-rose-200">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>{loadError}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void loadQuestionsForSubject(selectedSubjectId)}
+                  className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+                >
+                  Thử tải lại
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStage('pick')}
+                  className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 font-semibold cursor-pointer"
+                >
+                  Chọn môn khác
+                </button>
+              </div>
+            </div>
+          ) : quizQuestions.length === 0 ? (
+            <div className="p-6 rounded-xl bg-[#0a0f25] border border-dashed border-white/15 text-center space-y-3">
+              <BookOpen className="w-8 h-8 text-slate-500 mx-auto" />
+              <div className="text-sm font-bold text-white">
+                Môn {displaySubjectName} chưa có câu hỏi đánh giá đầu vào
+              </div>
+              <p className="text-slate-400 max-w-md mx-auto leading-relaxed">
+                Hiện ngân hàng câu hỏi trắc nghiệm đã xuất bản cho môn này đang trống. Ban biên tập sẽ bổ sung sớm — bạn vui lòng chọn môn học khác để làm bài đánh giá đầu vào.
+              </p>
+              <button
+                type="button"
+                onClick={() => setStage('pick')}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+              >
+                Chọn môn học khác
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#0a0f25] border border-cyan-500/25">
+                <span className="text-slate-200">
+                  Đã chọn: <strong className="text-cyan-300">{answeredCount}/{quizQuestions.length}</strong> câu
+                  {quizQuestions.length < 10 && (
+                    <span className="text-slate-400 ml-1.5">
+                      (hiện có {quizQuestions.length} câu trắc nghiệm đã xuất bản cho môn này)
                     </span>
-                  </div>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setStage('pick')}
+                  className="text-cyan-300 hover:underline font-semibold cursor-pointer"
+                >
+                  Đổi môn khác
+                </button>
+              </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {(q.options || []).map((opt, optIdx) => {
-                      const picked = answers[q.id] === optIdx;
-                      return (
-                        <button
-                          key={optIdx}
-                          type="button"
-                          onClick={() => setAnswers(prev => ({ ...prev, [q.id]: optIdx }))}
-                          className={`p-2.5 rounded-lg border text-left transition ${
-                            picked
-                              ? 'bg-indigo-600/35 border-cyan-400 text-white'
-                              : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
-                          }`}
-                        >
-                          <RichLessonContent content={opt} />
-                        </button>
-                      );
-                    })}
-                  </div>
+              <div className="space-y-3.5">
+                {quizQuestions.map((q, idx) => {
+                  const meta = LEVEL_META[q.level] ?? LEVEL_META.thong_hieu;
+                  return (
+                    <div key={q.id} className="p-4 rounded-xl bg-[#0a0f25] border border-white/10 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-semibold text-white leading-relaxed">
+                          <span className="text-cyan-300 mr-1.5">Câu {idx + 1}:</span>
+                          <RichLessonContent content={q.content} />
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${meta.color}`}>
+                          {meta.label}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {q.options.map((opt, optIdx) => {
+                          const picked = answers[q.id] === optIdx;
+                          return (
+                            <button
+                              key={optIdx}
+                              type="button"
+                              onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: optIdx }))}
+                              className={`p-2.5 rounded-lg border text-left transition cursor-pointer flex items-start gap-2 ${
+                                picked
+                                  ? 'bg-indigo-600/35 border-cyan-400 text-white'
+                                  : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+                              }`}
+                            >
+                              <span className="font-mono font-bold text-cyan-300 shrink-0">
+                                {OPTION_LETTERS[optIdx] ?? `${optIdx + 1}`}.
+                              </span>
+                              <RichLessonContent content={opt} mode="inline" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {submitError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 text-rose-200 flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{submitError}</span>
                 </div>
-              );
-            })}
-          </div>
+              )}
 
-          <div className="flex items-center justify-between gap-3 pt-2">
-            <span className="text-slate-400">
-              {answeredCount < quizQuestions.length
-                ? `Bạn còn ${quizQuestions.length - answeredCount} câu chưa chọn (vẫn có thể nộp ngay).`
-                : 'Đã hoàn thành đủ 10/10 câu! Bấm Nộp bài để AI phân tích lộ trình.'}
-            </span>
-            <button
-              type="button"
-              onClick={handleSubmitQuiz}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold flex items-center gap-2 shadow-lg"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>Nộp Bài & Tạo Lộ Trình AI</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
+              <div className="flex items-center justify-between gap-3 pt-2 flex-wrap">
+                <span className="text-slate-400">
+                  {answeredCount < quizQuestions.length
+                    ? `Bạn còn ${quizQuestions.length - answeredCount} câu chưa chọn (câu bỏ trống sẽ tính 0 điểm).`
+                    : `Đã hoàn thành đủ ${quizQuestions.length}/${quizQuestions.length} câu! Bấm Nộp bài để máy chủ chấm điểm.`}
+                </span>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleSubmitQuiz()}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-50 text-white font-bold flex items-center gap-2 shadow-lg cursor-pointer"
+                >
+                  {submitting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-4 h-4" />
+                  )}
+                  <span>{submitting ? 'Đang chấm điểm...' : 'Nộp Bài & Tạo Lộ Trình AI'}</span>
+                  {!submitting && <ArrowRight className="w-4 h-4" />}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -436,14 +444,16 @@ export const PlacementAssessmentPanel: React.FC<PlacementAssessmentPanelProps> =
             </div>
             <div className="text-center px-4 py-2 rounded-xl bg-[#0a0f25] border border-emerald-400/40 shrink-0">
               <div className="text-2xl font-extrabold text-cyan-300 font-mono">{result.score10}/10</div>
-              <div className="text-[11px] text-slate-400">{result.correctCount}/{result.totalQuestions} câu đúng</div>
+              <div className="text-[11px] text-slate-400">
+                {result.correctCount}/{result.totalQuestions} câu đúng
+              </div>
             </div>
           </div>
 
           {/* Phân tích 4 mức độ */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {(Object.keys(LEVEL_META) as LevelKey[]).map(lvl => {
-              const st = result.levelBreakdown[lvl];
+            {(Object.keys(LEVEL_META) as LevelKey[]).map((lvl) => {
+              const st = result.levelBreakdown[lvl] ?? { total: 0, correct: 0 };
               return (
                 <div key={lvl} className="p-3 rounded-xl bg-[#0a0f25] border border-white/10">
                   <div className="text-[11px] text-slate-400">{LEVEL_META[lvl].label}</div>
@@ -471,11 +481,65 @@ export const PlacementAssessmentPanel: React.FC<PlacementAssessmentPanelProps> =
             </ul>
           </div>
 
+          {/* Chi tiết chấm từng câu từ máy chủ */}
+          {gradedResponse && gradedResponse.items.length > 0 && (
+            <div className="p-4 rounded-xl bg-[#0a0f25] border border-white/10 space-y-2.5">
+              <div className="font-bold text-white text-xs uppercase tracking-wider">
+                Chi tiết chấm điểm ({gradedResponse.correctCount} đúng · {gradedResponse.wrongCount} sai · {gradedResponse.unansweredCount} bỏ trống)
+              </div>
+              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                {gradedResponse.items.map((item, idx) => {
+                  const pickedLabel =
+                    typeof item.selectedOptionIndex === 'number'
+                      ? OPTION_LETTERS[item.selectedOptionIndex] ?? String(item.selectedOptionIndex + 1)
+                      : 'Bỏ trống';
+                  const correctLabel =
+                    typeof item.correctOptionIndex === 'number'
+                      ? OPTION_LETTERS[item.correctOptionIndex] ?? String(item.correctOptionIndex + 1)
+                      : '—';
+                  return (
+                    <div
+                      key={item.questionId}
+                      className={`p-2.5 rounded-lg border space-y-1 ${
+                        item.isCorrect
+                          ? 'bg-emerald-500/10 border-emerald-500/25'
+                          : item.isUnanswered
+                            ? 'bg-slate-800/40 border-slate-700'
+                            : 'bg-rose-500/10 border-rose-500/25'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-white flex items-center gap-1.5">
+                          {item.isCorrect ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : item.isUnanswered ? (
+                            <MinusCircle className="w-3.5 h-3.5 text-slate-400" />
+                          ) : (
+                            <XCircle className="w-3.5 h-3.5 text-rose-400" />
+                          )}
+                          <span>Câu {idx + 1} · {item.topicName}</span>
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-300">
+                          Chọn: <strong>{pickedLabel}</strong> · Đáp án: <strong className="text-emerald-300">{correctLabel}</strong>
+                        </span>
+                      </div>
+                      {item.explanation && (
+                        <div className="text-[11px] text-slate-300 pl-5">
+                          <RichLessonContent content={item.explanation} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <button
               type="button"
               onClick={() => setStage('pick')}
-              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-cyan-200 font-semibold flex items-center gap-1.5"
+              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-cyan-200 font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Làm bài đánh giá thêm môn khác</span>
@@ -484,7 +548,7 @@ export const PlacementAssessmentPanel: React.FC<PlacementAssessmentPanelProps> =
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center gap-1.5"
+                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Bắt đầu học theo lộ trình</span>
                 <ArrowRight className="w-4 h-4" />

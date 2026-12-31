@@ -72,4 +72,23 @@ final class PracticeController
     {
         return ScholyxJsonResponse::make($this->service->resolveMistake(ScholyxRequestInput::actorId($req), ScholyxRequestInput::route($req, 'questionId')));
     }
+
+    public function getPlacementQuestions(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->getPlacementQuestions(
+            ScholyxRequestInput::actorId($req),
+            [
+                'subjectId' => $req->query('subjectId'),
+                'limit' => $req->query('limit'),
+            ]
+        ));
+    }
+
+    public function gradePlacement(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore($this->service->gradePlacement(
+            ScholyxRequestInput::actorId($req),
+            ScholyxRequestInput::body($req)
+        ));
+    }
 }

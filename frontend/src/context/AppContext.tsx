@@ -22,22 +22,15 @@ import {
   type AuthRedirectTarget,
 } from '../utils/studentPhase4Helpers';
 import {
+  applyPublicRuntimeConfigToSystemConfig,
+  canRefreshPublicRuntimeConfigOnVisibility,
   createEmptyWeeklyPlan,
   shouldResetTransientLearningRam,
 } from '../utils/studentQtvSyncBatch3Helpers';
 import { hasActivePermission } from '../routes/screenRegistry';
 import {
   clearActiveSession,
-  findAccountByIdentifier,
-  getStoredAccounts,
-  loginWithGoogleLocal,
-  loginWithPasswordLocal,
-  registerAccountLocal,
-  registerWithGoogleLocal,
-  resendOtpLocal,
   syncProfileToLocalStore,
-  toUserProfile,
-  verifyActivationOtpLocal,
   type GoogleAccountInput,
   type PendingOtpRecord,
 } from '../services/localAuthStore';
@@ -168,8 +161,6 @@ interface AppContextType {
   createPendingQRTransaction: (planId: string, method: 'vietqr' | 'momo' | 'zalopay' | 'vnpay', coupon?: string) => Promise<Transaction>;
   simulateScanAndPay: (transactionId: string) => Promise<boolean>;
   refreshTransactions: () => Promise<void>;
-  approveTransaction: (transactionId: string) => void;
-  rejectTransaction: (transactionId: string) => void;
 
   // Authentication & Pending Registration
   pendingRegistration: {
@@ -230,12 +221,10 @@ interface AppContextType {
   learningSyncStatus: 'idle' | 'loading' | 'ready' | 'error';
   cmsRevision: number;
   notifyCmsContentChanged: () => void;
-  sendAIMessage: (text: string, contextQuestion?: Question) => Promise<void>;
   syncAiQuota: (usedToday: number, dailyLimit?: number) => void;
   rateAIMessage: (messageId: string, feedback: 'helpful' | 'not_helpful', serverMessageId?: number) => Promise<boolean>;
   reportAIMessage: (messageId: string, serverMessageId?: number, reason?: string) => Promise<boolean>;
   clearAIChat: () => void;
-  purchaseVIP: (planId: string, method: 'vnpay' | 'momo' | 'zalopay' | 'vietqr', coupon?: string) => Promise<boolean>;
   updateProfile: (updates: Partial<UserProfile>) => void;
   toggleTaskCompletion: (taskId: string) => void;
   updateStudyHours: (hours: number) => void;
@@ -251,7 +240,6 @@ interface AppContextType {
   replyFeedback: (id: string, response: string) => void;
 
   // QTV actions
-  lockUnlockUser: (userId: string, reason: string) => void;
   resetUserPassword: (userId: string) => void;
   deleteUser: (userId: string) => void;
   updateSystemConfig: (updates: Partial<SystemConfig>) => void;
@@ -734,6 +722,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   Array.isArray(lesson.key_formulas) && lesson.key_formulas.length > 0
                     ? lesson.key_formulas
                     : undefined;
+                const keyPoints =
+                  Array.isArray(lesson.published_key_points) && lesson.published_key_points.length > 0
+                    ? lesson.published_key_points
+                    : undefined;
 
                 return {
                   id: lesson.ma_bai_giang,
@@ -747,6 +739,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   order: Number(lesson.thu_tu ?? 0),
                   summary: content.replace(/[#*`$]/g, '').replace(/\s+/g, ' ').trim().slice(0, 180),
                   keyFormulas,
+                  keyPoints,
                   videoUrl: lesson.video_url || undefined,
                   videoWatchUrl: lesson.video_watch_url || undefined,
                   playlistUrl: lesson.playlist_url || undefined,
@@ -846,24 +839,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ),
       load(
         'authConfig',
-        () => authApi.publicConfig(),
-        (authCfg) => {
-          if (!authCfg) return;
-          setSystemConfig((prev) => ({
-            ...prev,
-            allowRegistration:
-              typeof authCfg.registrationEnabled === 'boolean'
-                ? authCfg.registrationEnabled
-                : prev.allowRegistration,
-            minPasswordLength:
-              typeof authCfg.minPasswordLength === 'number' && authCfg.minPasswordLength >= 8
-                ? authCfg.minPasswordLength
-                : prev.minPasswordLength,
-            sessionTimeoutMinutes:
-              typeof authCfg.sessionIdleMinutes === 'number' && authCfg.sessionIdleMinutes >= 5
-                ? authCfg.sessionIdleMinutes
-                : prev.sessionTimeoutMinutes,
-          }));
+        () => learningApi.getPublicRuntimeConfig(),
+        (runtimeCfg) => {
+          if (!runtimeCfg) return;
+          lastPublicConfigSyncRef.current = Date.now();
+          setSystemConfig((prev) => applyPublicRuntimeConfigToSystemConfig(prev, runtimeCfg));
         },
       ),
     ];
@@ -1042,6 +1022,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCelestialPassRewards(loadUserScopedData(uid, GAMIFICATION_SCOPED_KEYS.celestialPass, INITIAL_CELESTIAL_PASS_REWARDS));
     setHydratedLearningUserId(uid);
   }, [currentUser.id]);
+
+  const lastPublicConfigSyncRef = useRef<number>(0);
+
+  // Đồng bộ tức thì 4 hạn mức động & cờ `vip_sales_enabled` / `ai_enabled` / `registration_enabled`
+  // khi người dùng quay lại tab (`visibilitychange`, cooldown 15s), kể cả khi `vipTier` / `role` không đổi.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    let alive = true;
+
+    const handleVisibilityChange = () => {
+      const now = Date.now();
+      if (
+        !canRefreshPublicRuntimeConfigOnVisibility({
+          visibilityState: document.visibilityState,
+          lastCheckAtMs: lastPublicConfigSyncRef.current,
+          nowMs: now,
+        })
+      ) {
+        return;
+      }
+
+      lastPublicConfigSyncRef.current = now;
+      void learningApi
+        .getPublicRuntimeConfig()
+        .then((runtimeCfg) => {
+          if (!alive || !runtimeCfg) return;
+          setSystemConfig((prev) => applyPublicRuntimeConfigToSystemConfig(prev, runtimeCfg));
+          if (learningRole === 'student' && learningUserId !== 'guest' && runtimeCfg.limits) {
+            const nextLimit =
+              learningVipTier === 'vip'
+                ? runtimeCfg.limits.vipAiDailyLimit
+                : runtimeCfg.limits.freeAiDailyLimit;
+            if (typeof nextLimit === 'number' && nextLimit > 0) {
+              setServerAiDailyLimit(nextLimit);
+            }
+          }
+        })
+        .catch(() => {
+          // Không làm gián đoạn phiên khi mạng chập chờn
+        });
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [learningRole, learningUserId, learningVipTier]);
 
   useEffect(() => {
     if (
@@ -1578,121 +1606,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
-  const sendAIMessage = async (text: string, contextQuestion?: Question) => {
-    // SCHOLYX_PROFILE_V231_AI_GUARD: verify the stored choice before simulated response.
-    if (currentUser.role === 'student') {
-      const serverProfile: any = await authApi.profile();
-      if (serverProfile.user?.id !== currentUser.id || !serverProfile.profile?.ai_personalization) {
-        setCurrentUser(prev => prev.id === currentUser.id ? { ...prev, allowAIPersonalization: false } : prev);
-        throw new Error('Trợ lý AI đang tắt trong Cài đặt & Quyền riêng tư. Bật lại để đặt câu hỏi.');
-      }
-      setCurrentUser(prev => prev.id === currentUser.id ? { ...prev, allowAIPersonalization: true } : prev);
-    }
-    const userMsg: AIChatMessage = {
-      id: `usr-${Date.now()}`,
-      role: 'user',
-      content: text,
-      timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-    };
-    setAiMessages(prev => [...prev, userMsg]);
-    setAiDailyUsage(prev => prev + 1);
-
-    if (currentUser.id !== 'guest' && currentUser.role === 'student') {
-      try {
-        const res = await aiApi.chat({
-          message: text,
-          sessionId: aiSessionId || undefined,
-          questionId: contextQuestion?.id,
-          subjectId: contextQuestion?.subjectId,
-        });
-        if (res.sessionId) {
-          setAiSessionId(res.sessionId);
-        }
-        if (res.quota && typeof res.quota.usedToday === 'number') {
-          setAiDailyUsage(res.quota.usedToday);
-        }
-        const botMsg: AIChatMessage = {
-          id: `ai-${res.aiMessageId || Date.now()}`,
-          role: 'assistant',
-          content: res.reply,
-          timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-          sources: Array.isArray(res.sources) && res.sources.length > 0
-            ? res.sources
-            : [res.providerConfigured ? 'AI RAG & Kho tri thức đã duyệt' : 'Kho tri thức RAG nội bộ (Chế độ Demo)'],
-        };
-        setAiMessages(prev => [...prev, botMsg]);
-        return;
-      } catch (err) {
-        if (err instanceof Error && (err.message.includes('hạn mức') || err.message.includes('tạm dừng') || err.message.includes('Quyền riêng tư'))) {
-          throw err;
-        }
-      }
-    }
-
-    if (currentUser.role === 'student') {
-      void learningApi.recordProgressActivity('hoi_ai', 0).catch((error) => {
-        console.warn('Could not record AI learning activity:', error);
-      });
-    }
-
-    // AI Guardrail check: Self-harm or safety (BR-AI-07)
-    const lower = text.toLowerCase();
-    if (lower.includes('tự tử') || lower.includes('chết') || lower.includes('làm hại bản thân') || lower.includes('tổn thương')) {
-      const safetyResponse: AIChatMessage = {
-        id: `ai-${Date.now()}`,
-        role: 'assistant',
-        content: `❤️ **Astrapeidia luôn bên bạn và lắng nghe bạn!**\n\nMình nhận thấy bạn có thể đang trải qua cảm xúc căng thẳng hoặc khó khăn. Bạn không hề đơn độc! Hãy chia sẻ ngay với người thân, thầy cô hoặc liên hệ:\n\n- 📞 **Tổng đài Quốc gia Bảo vệ Trẻ em & Học sinh: 111** (Miễn phí 24/7)\n- 📞 **Đường dây nóng hỗ trợ tâm lý Ngày Mai: 096 306 1414**\n\nCuộc sống này còn rất nhiều điều tươi đẹp đang chờ đón bạn. Hãy chăm sóc sức khỏe của mình bạn nhé!`,
-        timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-        sources: ['Quy chuẩn an toàn sức khỏe tâm thần Astrapeidia']
-      };
-      setAiMessages(prev => [...prev, safetyResponse]);
-      return;
-    }
-
-    // AI Guardrail check: Non-educational content (FR-AI-04, BR-AI-07)
-    if (lower.includes('chứng khoán') || lower.includes('bitcoin') || lower.includes('đánh bạc') || lower.includes('hack')) {
-      const outOfScopeResponse: AIChatMessage = {
-        id: `ai-${Date.now()}`,
-        role: 'assistant',
-        content: `Trợ lý Cosmos được thiết kế chuyên biệt để hỗ trợ học tập và ôn thi tốt nghiệp THPT theo Chương trình THPT Lớp 12 (Toán, Lí, Hóa, Văn, Anh, Sinh, Sử, Địa). Yêu cầu này nằm ngoài phạm vi học tập THPT, bạn hãy đặt câu hỏi liên quan đến kiến thức môn học nhé!`,
-        timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-        sources: ['Quy chế hỗ trợ học tập THPT']
-      };
-      setAiMessages(prev => [...prev, outOfScopeResponse]);
-      return;
-    }
-
-    // Simulate RAG retrieval from approved RAG documents
-    const relevantDoc = ragDocs.find(d => d.status === 'approved' && (text.includes('Toán') || text.includes('hàm số') || text.includes('đạo hàm') || text.includes('Oxyz') || text.includes('nhiệt') || text.includes('đề thi')));
-    const sourceTitle = relevantDoc ? relevantDoc.title : 'SGK Toán 12 Tập 1 - Kết Nối Tri Thức Với Cuộc Sống';
-
-    let answerText = '';
-    if (contextQuestion) {
-      answerText = `### Phân tích câu hỏi: ${contextQuestion.topic} (${contextQuestion.subjectId.toUpperCase()})\n\n**Lời giải chi tiết:**\n${contextQuestion.explanation}\n\n**Phương pháp cốt lõi:**\n- Nhớ công thức chủ chốt và điều kiện xác định trước tiên.\n- Với trắc nghiệm Đúng/Sai, kiểm tra từng mệnh đề độc lập để đạt điểm tối đa theo quy chế 2025 (4 ý = 1.0 điểm).`;
-    } else if (text.toLowerCase().includes('cấu trúc') || text.toLowerCase().includes('đề thi') || text.toLowerCase().includes('2025')) {
-      answerText = `### Cấu trúc đề thi tốt nghiệp THPT từ năm 2025 theo Quyết định 764/QĐ-BGDĐT:\n\n1. **Phần I (Trắc nghiệm nhiều lựa chọn):**\n   - Môn Toán: 12 câu (0.25đ/câu = 3.0 điểm).\n   - Chọn 1 trong 4 phương án A, B, C, D.\n\n2. **Phần II (Trắc nghiệm Đúng/Sai):**\n   - Gồm 4 câu hỏi (4.0 điểm). Mỗi câu có 4 lệnh hỏi a, b, c, d.\n   - Đúng 1 ý: 0.1 điểm\n   - Đúng 2 ý: 0.25 điểm\n   - Đúng 3 ý: 0.50 điểm\n   - Đúng 4 ý: 1.00 điểm (Quy tắc lũy tiến).\n\n3. **Phần III (Trắc nghiệm trả lời ngắn):**\n   - Gồm 6 câu hỏi (3.0 điểm, mỗi câu 0.5 điểm). Thí sinh điền kết quả dạng số thập phân hoặc số nguyên.`;
-    } else if (text.toLowerCase().includes('đạo hàm') || text.toLowerCase().includes('đồng biến')) {
-      answerText = `### Quy tắc xét tính đồng biến, nghịch biến bằng đạo hàm:\n\nCho hàm số $y = f(x)$ xác định và có đạo hàm trên khoảng $K$:\n- Nếu $f'(x) \\ge 0, \\forall x \\in K$ và đẳng thức $f'(x) = 0$ chỉ xảy ra tại một số hữu hạn điểm thì hàm số **đồng biến** trên $K$.\n- Nếu $f'(x) \\le 0, \\forall x \\in K$ và đẳng thức chỉ xảy ra tại hữu hạn điểm thì hàm số **nghịch biến** trên $K$.\n\n**Mẹo Astrapeidia:** Đối với hàm phân thức bậc nhất trên bậc nhất $y = \\frac{ax+b}{cx+d}$, đạo hàm $y' = \\frac{ad - bc}{(cx+d)^2}$ không bao giờ bằng 0, do đó hàm số luôn đồng biến hoặc nghịch biến trên **từng khoảng xác định**, KHÔNG đồng biến trên $\\mathbb{R}$.`;
-    } else {
-      answerText = `Chào bạn, dựa trên kho tri thức chương trình lớp 12:\n\nVấn đề bạn hỏi "${text}" liên quan trực tiếp đến trọng tâm ôn thi tốt nghiệp THPT. Để giải quyết dạng bài này hiệu quả:\n1. Nắm chắc định nghĩa và tập xác định cơ bản.\n2. Vận dụng công thức chuyển đổi hoặc biểu diễn đại số.\n3. Rèn luyện kỹ năng phân loại phương án nhiễu.\n\nBạn có muốn mình giải một ví dụ mẫu hay gợi ý bài luyện tập chủ đề này không?`;
-    }
-
-    // Delay 700ms to simulate fast LLM generation
-    setTimeout(() => {
-      const botMsg: AIChatMessage = {
-        id: `ai-${Date.now()}`,
-        role: 'assistant',
-        content: answerText,
-        timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-        sources: [
-          'Gợi ý tham khảo từ mô hình tri thức ASTRAPEIDIA AI (Chế độ mô phỏng Sandbox)',
-          'Tham khảo định hướng THPT Lớp 12 (Mô phỏng)'
-        ]
-      };
-      setAiMessages(prev => [...prev, botMsg]);
-    }, 700);
-  };
-
   const syncAiQuota = (usedToday: number, dailyLimit?: number) => {
     if (Number.isFinite(usedToday)) {
       setAiDailyUsage(Math.max(0, usedToday));
@@ -1762,67 +1675,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
       }
     ]);
-  };
-
-  // E-Commerce & Simulated Payment
-  const purchaseVIP = async (planId: string, method: 'vnpay' | 'momo' | 'zalopay' | 'vietqr', coupon?: string): Promise<boolean> => {
-    const plansMap: Record<string, { name: string; price: number; days: number }> = {
-      'plan-comet': { name: 'Gói Sao Băng (1 Tháng)', price: 79000, days: 30 },
-      'plan-galaxy': { name: 'Gói Nhật Thực (3 Tháng)', price: 199000, days: 90 },
-      'plan-cosmos': { name: 'Gói Thiên Hà Trọn Năm', price: 499000, days: 365 }
-    };
-
-    const targetPlan = plansMap[planId] || plansMap['plan-galaxy'];
-    let discount = 0;
-    if (coupon?.toUpperCase() === 'ASTRA2025' || coupon?.toUpperCase() === 'SCHOLYX2025') {
-      discount = Math.round(targetPlan.price * 0.2); // 20%
-    } else if (coupon?.toUpperCase() === 'VIP20') {
-      discount = 20000;
-    }
-
-    const finalAmount = Math.max(0, targetPlan.price - discount);
-    const invoiceNum = `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-
-    const newTxn: Transaction = {
-      id: `TXN-${Math.floor(100000 + Math.random() * 900000)}`,
-      userId: currentUser.id,
-      userName: currentUser.name,
-      planId,
-      planName: targetPlan.name,
-      amountVND: finalAmount,
-      discountVND: discount,
-      paymentMethod: method,
-      status: 'success',
-      createdAt: new Date().toLocaleString('vi-VN'),
-      completedAt: new Date().toLocaleString('vi-VN'),
-      invoiceNumber: invoiceNum,
-      bankName: method === 'momo' ? MOCK_PAYMENT_CONFIG.momo.accountName : method === 'zalopay' ? MOCK_PAYMENT_CONFIG.zalopay.accountName : MOCK_PAYMENT_CONFIG.vietqr.bankName,
-      accountNumber: method === 'vietqr' ? MOCK_PAYMENT_CONFIG.vietqr.accountNumber : MOCK_PAYMENT_CONFIG.momo.walletPhone,
-      vatAmount: Math.round(finalAmount * 0.1 / 1.1),
-      approvedBy: 'Cổng thanh toán tự động Astrapeidia Pay'
-    };
-
-    setTransactions(prev => [newTxn, ...prev]);
-
-    // Activate VIP for user (BR-VIP-03)
-    const currentExpire = currentUser.vipExpiresAt ? new Date(currentUser.vipExpiresAt) : new Date();
-    const newExpire = new Date(Math.max(Date.now(), currentExpire.getTime()) + targetPlan.days * 24 * 60 * 60 * 1000);
-
-    setCurrentUser(prev => ({
-      ...prev,
-      vipTier: 'vip',
-      vipExpiresAt: newExpire.toISOString()
-    }));
-
-    // Bonus CP on VIP upgrade!
-    setUserGameStats(gs => ({
-      ...gs,
-      combatPower: gs.combatPower + 1500,
-      crystals: gs.crystals + 200
-    }));
-
-    addAuditLog('THANH_TOÁN_VIP_THÀNH_CÔNG', `Giao dịch ${newTxn.id}`, `Kích hoạt ${targetPlan.name} cho tài khoản ${currentUser.email}`);
-    return true;
   };
 
   const createPendingQRTransaction = async (
@@ -1944,49 +1796,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUserGameStats(gs => ({ ...gs, combatPower: gs.combatPower + 1500, crystals: gs.crystals + 250 }));
     addAuditLog('MÔ_PHỎNG_QR_HOÀN_TẤT', `Giao dịch ${transactionId}`, 'Kích hoạt kỳ hạn VIP trên dang_ky_pre thành công');
     return true;
-  };
-
-  const approveTransaction = (transactionId: string) => {
-    setTransactions(prev =>
-      prev.map(t => {
-        if (t.id === transactionId) {
-          return {
-            ...t,
-            status: 'success',
-            completedAt: new Date().toLocaleString('vi-VN'),
-            approvedBy: 'Quản trị viên (QTV) phê duyệt'
-          };
-        }
-        return t;
-      })
-    );
-
-    const txn = transactions.find(t => t.id === transactionId);
-    if (txn) {
-      const days = txn.planId === 'plan-cosmos' ? 365 : txn.planId === 'plan-comet' ? 30 : 90;
-      const currentExpire = currentUser.vipExpiresAt ? new Date(currentUser.vipExpiresAt) : new Date();
-      const newExpire = new Date(Math.max(Date.now(), currentExpire.getTime()) + days * 24 * 60 * 60 * 1000);
-
-      setCurrentUser(prev => ({
-        ...prev,
-        vipTier: 'vip',
-        vipExpiresAt: newExpire.toISOString()
-      }));
-
-      setUserGameStats(gs => ({
-        ...gs,
-        combatPower: gs.combatPower + 1500
-      }));
-    }
-
-    addAuditLog('QTV_DUYỆT_THANH_TOÁN_QR', `Giao dịch ${transactionId}`, `Phê duyệt kích hoạt VIP thủ công`);
-  };
-
-  const rejectTransaction = (transactionId: string) => {
-    setTransactions(prev =>
-      prev.map(t => (t.id === transactionId ? { ...t, status: 'failed', approvedBy: 'QTV Từ chối (Lý do: Không nhận được tiền)' } : t))
-    );
-    addAuditLog('QTV_TỪ_CHỐI_GIAO_DỊCH', `Giao dịch ${transactionId}`, 'Từ chối giao dịch');
   };
 
   // Gamification Actions
@@ -2270,19 +2079,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // QTV actions
-  const lockUnlockUser = (userId: string, reason: string) => {
-    setUsers(prev =>
-      prev.map(u => {
-        if (u.id === userId) {
-          const nextStatus = u.status === 'locked' ? 'active' : 'locked';
-          return { ...u, status: nextStatus };
-        }
-        return u;
-      })
-    );
-    addAuditLog('KHÓA_MỞ_KHÓA_TÀI_KHOẢN', `Tài khoản: ${userId}`, `Lý do: ${reason}`);
-  };
-
   const resetUserPassword = (userId: string) => {
     addAuditLog('GỬI_LINK_ĐẶT_LẠI_MẬT_KHẨU', `Tài khoản: ${userId}`, 'Gửi OTP / Email khôi phục');
   };
@@ -2467,8 +2263,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createPendingQRTransaction,
         simulateScanAndPay,
         refreshTransactions,
-        approveTransaction,
-        rejectTransaction,
 
         toggleLessonCompleted,
         toggleLessonFavorite,
@@ -2479,12 +2273,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         learningSyncStatus,
         cmsRevision,
         notifyCmsContentChanged,
-        sendAIMessage,
         syncAiQuota,
         rateAIMessage,
         reportAIMessage,
         clearAIChat,
-        purchaseVIP,
         updateProfile,
         toggleTaskCompletion,
         updateStudyHours,
@@ -2496,7 +2288,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleRAGDocStatus,
         regradeExam,
         replyFeedback,
-        lockUnlockUser,
         resetUserPassword,
         deleteUser,
         updateSystemConfig,

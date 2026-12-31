@@ -1490,4 +1490,179 @@ final class PracticeRepository
             ]);
         }
     }
+
+    /**
+     * Tìm môn học đã xuất bản (kèm khóa ôn luyện đã xuất bản hoặc không gán khóa).
+     *
+     * @return array{ma_mon: string, ten_mon: string}|null
+     */
+    public function findPublishedSubjectById(string $subjectId): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT m.ma_mon, m.ten_mon
+             FROM mon_hoc m
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
+             WHERE m.ma_mon = :id
+               AND m.trang_thai = 'published'
+               AND (m.ma_khoa IS NULL OR k.trang_thai = 'published')
+             LIMIT 1"
+        );
+        $stmt->execute([':id' => $subjectId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return null;
+        }
+        return [
+            'ma_mon' => (string)$row['ma_mon'],
+            'ten_mon' => (string)($row['ten_mon'] ?: $row['ma_mon']),
+        ];
+    }
+
+    /**
+     * Tuyển tối đa `$limit` (mặc định 10) câu hỏi trắc nghiệm thật (`nhieu_lua_chon`) cho bài đánh giá đầu vào:
+     * - Bắt buộc `trang_thai = 'published'`, `da_duyet = true`, chuỗi cha (`chu_de`, `mon_hoc`, `khoa_on_luyen`) `published`,
+     *   ngân hàng `active` (nếu có), và có tối thiểu 2 phương án.
+     * - Phân tầng truy cập nghiêm ngặt: Free chỉ nhận `public`/`free`; VIP nhận thêm `vip`.
+     * - Ưu tiên phân bổ theo độ khó Dễ → Khó (`biet`: 4, `hieu`: 3, `van_dung`: 3), bù phần thiếu từ cùng môn
+     *   (nếu môn có ít hơn `$limit` câu thì trả đúng số câu hiện có, tuyệt đối không sinh câu giả).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function listPlacementChoiceQuestions(string $subjectId, bool $includeVip, int $limit = 10): array
+    {
+        $safeLimit = max(1, min(10, $limit));
+        $tierSql = $includeVip
+            ? ''
+            : "AND q.muc_truy_cap IN ('public', 'free') AND (q.ma_ngan_hang IS NULL OR b.muc_truy_cap IN ('public', 'free'))";
+
+        $stmt = $this->pdo->prepare(
+            "SELECT
+               q.ma_cau_hoi, q.ma_ngan_hang, q.ma_chu_de, c.ten_chu_de, c.ma_mon, c.khoi_lop,
+               q.noi_dung, q.dinh_dang_cau, q.muc_do, q.du_lieu_cau_hoi, q.dap_an_dung,
+               q.loi_giai, q.sai_so_cho_phep, q.huong_dan_cham, q.the,
+               CASE
+                 WHEN b.muc_truy_cap = 'vip' OR q.muc_truy_cap = 'vip' THEN 'vip'
+                 WHEN b.muc_truy_cap = 'free' OR q.muc_truy_cap = 'free' THEN 'free'
+                 ELSE 'public'
+               END AS muc_truy_cap,
+               q.trang_thai, q.phien_ban
+             FROM cau_hoi q
+             JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
+             WHERE c.ma_mon = :subject_id
+               AND q.trang_thai = 'published'
+               AND q.da_duyet = true
+               AND q.dinh_dang_cau = 'nhieu_lua_chon'
+               AND c.trang_thai = 'published'
+               AND m.trang_thai = 'published'
+               AND (m.ma_khoa IS NULL OR k.trang_thai = 'published')
+               AND (q.ma_ngan_hang IS NULL OR b.trang_thai = 'active')
+               AND jsonb_typeof(q.du_lieu_cau_hoi->'phuong_an') = 'array'
+               AND jsonb_array_length(q.du_lieu_cau_hoi->'phuong_an') >= 2
+               {$tierSql}
+             ORDER BY RANDOM()
+             LIMIT 60"
+        );
+        $stmt->execute([':subject_id' => $subjectId]);
+        $pool = array_map([QuestionRepository::class, 'normalizeRow'], $stmt->fetchAll(PDO::FETCH_ASSOC));
+
+        if ($pool === []) {
+            return [];
+        }
+
+        $targets = ['biet' => 4, 'hieu' => 3, 'van_dung' => 3];
+        $selected = [];
+        $usedIds = [];
+
+        foreach ($targets as $level => $quota) {
+            $picked = 0;
+            foreach ($pool as $row) {
+                if ($picked >= $quota || count($selected) >= $safeLimit) {
+                    break;
+                }
+                $qid = (string)$row['ma_cau_hoi'];
+                if (!isset($usedIds[$qid]) && (string)($row['muc_do'] ?? '') === $level) {
+                    $usedIds[$qid] = true;
+                    $selected[] = $row;
+                    $picked++;
+                }
+            }
+        }
+
+        if (count($selected) < $safeLimit) {
+            foreach ($pool as $row) {
+                if (count($selected) >= $safeLimit) {
+                    break;
+                }
+                $qid = (string)$row['ma_cau_hoi'];
+                if (!isset($usedIds[$qid])) {
+                    $usedIds[$qid] = true;
+                    $selected[] = $row;
+                }
+            }
+        }
+
+        $levelOrder = ['biet' => 1, 'hieu' => 2, 'van_dung' => 3];
+        usort(
+            $selected,
+            static fn (array $a, array $b): int =>
+                ($levelOrder[(string)($a['muc_do'] ?? 'hieu')] ?? 2)
+                <=> ($levelOrder[(string)($b['muc_do'] ?? 'hieu')] ?? 2)
+        );
+
+        return array_slice($selected, 0, $safeLimit);
+    }
+
+    /**
+     * Chỉ nạp các câu hỏi trắc nghiệm hợp lệ (đã xuất bản, đúng môn, đúng tầng Free/VIP) theo danh sách ID
+     * để chấm bài đánh giá đầu vào phía server — chặn tuyệt đối dò đáp án VIP/draft qua ID giả mạo.
+     *
+     * @param string[] $questionIds
+     * @return array<int, array<string, mixed>>
+     */
+    public function findEligiblePlacementQuestionsByIds(array $questionIds, string $subjectId, bool $includeVip): array
+    {
+        if ($questionIds === []) {
+            return [];
+        }
+        $pgArr = DatabaseConnection::toPgTextArray(array_slice(array_values(array_unique($questionIds)), 0, 10));
+        $tierSql = $includeVip
+            ? ''
+            : "AND q.muc_truy_cap IN ('public', 'free') AND (q.ma_ngan_hang IS NULL OR b.muc_truy_cap IN ('public', 'free'))";
+
+        $stmt = $this->pdo->prepare(
+            "SELECT
+               q.ma_cau_hoi, q.ma_chu_de, c.ten_chu_de, c.ma_mon,
+               q.noi_dung, q.dinh_dang_cau, q.muc_do, q.du_lieu_cau_hoi, q.dap_an_dung, q.loi_giai,
+               CASE
+                 WHEN b.muc_truy_cap = 'vip' OR q.muc_truy_cap = 'vip' THEN 'vip'
+                 WHEN b.muc_truy_cap = 'free' OR q.muc_truy_cap = 'free' THEN 'free'
+                 ELSE 'public'
+               END AS muc_truy_cap,
+               q.trang_thai, q.phien_ban
+             FROM cau_hoi q
+             JOIN chu_de c ON c.ma_chu_de = q.ma_chu_de
+             JOIN mon_hoc m ON m.ma_mon = c.ma_mon
+             LEFT JOIN khoa_on_luyen k ON k.ma_khoa = m.ma_khoa
+             LEFT JOIN ngan_hang_cau_hoi b ON b.ma_ngan_hang = q.ma_ngan_hang
+             WHERE q.ma_cau_hoi = ANY(CAST(:ids AS text[]))
+               AND c.ma_mon = :subject_id
+               AND q.trang_thai = 'published'
+               AND q.da_duyet = true
+               AND q.dinh_dang_cau = 'nhieu_lua_chon'
+               AND c.trang_thai = 'published'
+               AND m.trang_thai = 'published'
+               AND (m.ma_khoa IS NULL OR k.trang_thai = 'published')
+               AND (q.ma_ngan_hang IS NULL OR b.trang_thai = 'active')
+               {$tierSql}"
+        );
+        $stmt->execute([
+            ':ids' => $pgArr,
+            ':subject_id' => $subjectId,
+        ]);
+
+        return array_map([QuestionRepository::class, 'normalizeRow'], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
 }

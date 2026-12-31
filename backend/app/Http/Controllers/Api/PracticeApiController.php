@@ -63,4 +63,14 @@ final class PracticeApiController
     {
         return $this->controller->resolveMistake($request);
     }
+
+    public function getPlacementQuestions(Request $request): JsonResponse
+    {
+        return $this->controller->getPlacementQuestions($request);
+    }
+
+    public function gradePlacement(Request $request): JsonResponse
+    {
+        return $this->controller->gradePlacement($request);
+    }
 }

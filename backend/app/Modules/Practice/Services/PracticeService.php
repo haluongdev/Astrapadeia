@@ -570,4 +570,281 @@ final class PracticeService
             'resolved' => $updated > 0,
         ];
     }
+
+    /**
+     * Trả bộ câu hỏi thật từ PostgreSQL (tối đa 10 câu, tuyệt đối ẩn `dap_an_dung` & `loi_giai`)
+     * cho bài đánh giá năng lực đầu vào `#14`.
+     *
+     * @param array<string, mixed> $query
+     * @return array{
+     *   subjectId: string,
+     *   subjectName: string,
+     *   isVip: bool,
+     *   total: int,
+     *   items: array<int, array<string, mixed>>
+     * }
+     */
+    public function getPlacementQuestions(string $accountId, array $query): array
+    {
+        $rawSubject = CourseValidator::optionalSubjectId($query['subjectId'] ?? null);
+        if ($rawSubject === null || $rawSubject === '') {
+            throw new BadRequestException('Vui lòng chọn môn học cần đánh giá đầu vào.');
+        }
+        $subjectCode = PracticeValidator::normalizeSubjectCode($rawSubject);
+        $limit = isset($query['limit']) && is_numeric($query['limit'])
+            ? max(1, min(10, (int)$query['limit']))
+            : 10;
+
+        $repo = new PracticeRepository(DatabaseConnection::getInstance());
+        $subject = $repo->findPublishedSubjectById($subjectCode);
+        if ($subject === null) {
+            throw new NotFoundException("Môn học '{$subjectCode}' không tồn tại hoặc chưa được xuất bản.");
+        }
+
+        $isVip = $repo->hasActiveVipEntitlement($accountId);
+        $rows = $repo->listPlacementChoiceQuestions($subject['ma_mon'], $isVip, $limit);
+        $sanitized = array_map([QuestionRepository::class, 'sanitizeQuestionForAttempt'], $rows);
+
+        return [
+            'subjectId' => $subject['ma_mon'],
+            'subjectName' => $subject['ten_mon'],
+            'isVip' => $isVip,
+            'total' => count($sanitized),
+            'items' => $sanitized,
+        ];
+    }
+
+    /**
+     * Chấm điểm 100% phía server cho bài kiểm tra đánh giá năng lực đầu vào `#14`:
+     * - Chỉ chấm các câu hỏi thật thỏa điều kiện `published` + `da_duyet` + đúng môn + đúng tầng Free/VIP.
+     * - Câu bỏ trống (`null` / thiếu key) và câu chọn sai luôn đạt 0 điểm (tuyệt đối không có lỗi `undefined === undefined`).
+     *
+     * @return array<string, mixed>
+     */
+    public function gradePlacement(string $accountId, mixed $rawBody): array
+    {
+        if (!is_array($rawBody)) {
+            throw new BadRequestException('Dữ liệu nộp bài đánh giá đầu vào không hợp lệ.');
+        }
+
+        $rawSubject = CourseValidator::optionalSubjectId($rawBody['subjectId'] ?? null);
+        if ($rawSubject === null || $rawSubject === '') {
+            throw new BadRequestException('Thiếu mã môn học khi chấm bài đánh giá đầu vào.');
+        }
+        $subjectCode = PracticeValidator::normalizeSubjectCode($rawSubject);
+
+        $rawQuestionIds = is_array($rawBody['questionIds'] ?? null) ? $rawBody['questionIds'] : [];
+        $rawAnswers = is_array($rawBody['answers'] ?? null) ? $rawBody['answers'] : [];
+
+        $orderedIds = [];
+        foreach ($rawQuestionIds as $qid) {
+            if (is_string($qid) && trim($qid) !== '') {
+                $clean = PracticeValidator::assertPracticeId($qid);
+                if (!in_array($clean, $orderedIds, true)) {
+                    $orderedIds[] = $clean;
+                }
+            }
+            if (count($orderedIds) >= 10) {
+                break;
+            }
+        }
+        if ($orderedIds === [] && $rawAnswers !== []) {
+            foreach (array_keys($rawAnswers) as $qid) {
+                if (is_string($qid) && trim($qid) !== '') {
+                    $clean = PracticeValidator::assertPracticeId($qid);
+                    if (!in_array($clean, $orderedIds, true)) {
+                        $orderedIds[] = $clean;
+                    }
+                }
+                if (count($orderedIds) >= 10) {
+                    break;
+                }
+            }
+        }
+
+        if ($orderedIds === []) {
+            throw new BadRequestException('Cần cung cấp danh sách câu hỏi hợp lệ để chấm bài đánh giá đầu vào.');
+        }
+
+        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId, $subjectCode, $orderedIds, $rawAnswers): array {
+            $repo = new PracticeRepository($pdo);
+            $subject = $repo->findPublishedSubjectById($subjectCode);
+            if ($subject === null) {
+                throw new NotFoundException("Môn học '{$subjectCode}' không tồn tại hoặc chưa được xuất bản.");
+            }
+
+            $isVip = $repo->hasActiveVipEntitlement($accountId);
+            $eligibleRows = $repo->findEligiblePlacementQuestionsByIds($orderedIds, $subject['ma_mon'], $isVip);
+            if ($eligibleRows === []) {
+                throw new BadRequestException('Không có câu hỏi hợp lệ nào thuộc quyền truy cập của bạn để chấm điểm.');
+            }
+
+            $rowMap = [];
+            foreach ($eligibleRows as $row) {
+                $rowMap[(string)$row['ma_cau_hoi']] = $row;
+            }
+
+            $breakdown = [
+                'nhan_biet' => ['total' => 0, 'correct' => 0],
+                'thong_hieu' => ['total' => 0, 'correct' => 0],
+                'van_dung' => ['total' => 0, 'correct' => 0],
+                'van_dung_cao' => ['total' => 0, 'correct' => 0],
+            ];
+            $topicStats = [];
+            $items = [];
+            $correctCount = 0;
+            $wrongCount = 0;
+            $unansweredCount = 0;
+
+            foreach ($orderedIds as $qid) {
+                if (!isset($rowMap[$qid])) {
+                    continue;
+                }
+                $row = $rowMap[$qid];
+
+                $rawPicked = array_key_exists($qid, $rawAnswers) ? $rawAnswers[$qid] : null;
+                $selectedIdx = null;
+                if (is_int($rawPicked) && $rawPicked >= 0) {
+                    $selectedIdx = $rawPicked;
+                } elseif (is_string($rawPicked) && preg_match('/^\d+$/', trim($rawPicked))) {
+                    $selectedIdx = (int)trim($rawPicked);
+                }
+
+                $ansObj = is_array($row['dap_an_dung'] ?? null) ? $row['dap_an_dung'] : [];
+                $correctIdx = null;
+                if (array_key_exists('index', $ansObj) && is_numeric($ansObj['index'])) {
+                    $correctIdx = (int)$ansObj['index'];
+                } elseif (array_key_exists('correctOptionIndex', $ansObj) && is_numeric($ansObj['correctOptionIndex'])) {
+                    $correctIdx = (int)$ansObj['correctOptionIndex'];
+                } elseif (isset($ansObj['dap_an']) && is_string($ansObj['dap_an'])) {
+                    $letterMap = ['A' => 0, 'B' => 1, 'C' => 2, 'D' => 3];
+                    $upper = strtoupper(trim($ansObj['dap_an']));
+                    if (isset($letterMap[$upper])) {
+                        $correctIdx = $letterMap[$upper];
+                    }
+                }
+
+                $isUnanswered = ($selectedIdx === null);
+                $isCorrect = (!$isUnanswered && $correctIdx !== null && $selectedIdx === $correctIdx);
+
+                if ($isUnanswered) {
+                    $unansweredCount++;
+                } elseif ($isCorrect) {
+                    $correctCount++;
+                } else {
+                    $wrongCount++;
+                }
+
+                $uiLevel = match ((string)($row['muc_do'] ?? 'hieu')) {
+                    'biet' => 'nhan_biet',
+                    'hieu' => 'thong_hieu',
+                    'van_dung' => 'van_dung',
+                    'van_dung_cao' => 'van_dung_cao',
+                    default => 'thong_hieu',
+                };
+                $breakdown[$uiLevel]['total']++;
+                if ($isCorrect) {
+                    $breakdown[$uiLevel]['correct']++;
+                }
+
+                $topicName = trim((string)($row['ten_chu_de'] ?? '')) ?: (string)($row['ma_chu_de'] ?? $subject['ten_mon']);
+                if (!isset($topicStats[$topicName])) {
+                    $topicStats[$topicName] = ['total' => 0, 'correct' => 0];
+                }
+                $topicStats[$topicName]['total']++;
+                if ($isCorrect) {
+                    $topicStats[$topicName]['correct']++;
+                }
+
+                $items[] = [
+                    'questionId' => $qid,
+                    'topicId' => (string)$row['ma_chu_de'],
+                    'topicName' => $topicName,
+                    'level' => $uiLevel,
+                    'isCorrect' => $isCorrect,
+                    'isUnanswered' => $isUnanswered,
+                    'selectedOptionIndex' => $selectedIdx,
+                    'correctOptionIndex' => $correctIdx,
+                    'explanation' => (string)($row['loi_giai'] ?? ''),
+                ];
+            }
+
+            $totalQuestions = count($items);
+            if ($totalQuestions === 0) {
+                throw new BadRequestException('Không có câu hỏi hợp lệ nào để chấm điểm.');
+            }
+
+            $score10 = round(($correctCount / $totalQuestions) * 10, 1);
+            $abilityLevel = $score10 >= 8.5
+                ? 'gioi'
+                : ($score10 >= 6.5 ? 'kha' : ($score10 >= 4.5 ? 'trung_binh' : 'co_ban'));
+
+            $weakTopics = [];
+            $strongTopics = [];
+            foreach ($topicStats as $tName => $st) {
+                $ratio = $st['total'] > 0 ? ($st['correct'] / $st['total']) : 0.0;
+                if ($ratio < 0.6 && count($weakTopics) < 4) {
+                    $weakTopics[] = $tName;
+                } elseif ($ratio >= 0.75 && count($strongTopics) < 4) {
+                    $strongTopics[] = $tName;
+                }
+            }
+
+            $subName = $subject['ten_mon'];
+            $weakHint = count($weakTopics) > 0 ? implode(', ', array_slice($weakTopics, 0, 2)) : $subName;
+            $recommendedSteps = match ($abilityLevel) {
+                'co_ban' => [
+                    "Giai đoạn 1 (Tuần 1-2): Học chắc bài giảng nền tảng và Kiến thức trọng tâm các chuyên đề yếu ({$weakHint}).",
+                    'Giai đoạn 2 (Tuần 3-4): Luyện bộ câu hỏi Nhận biết & Thông hiểu (tỷ lệ 70/30) đạt trên 80% độ chính xác.',
+                    'Giai đoạn 3 (Tuần 5+): Làm đề thi thử chuẩn THPT và dùng Trợ lý AI giải thích từng lỗi sai.',
+                ],
+                'trung_binh' => [
+                    "Giai đoạn 1 (Tuần 1-2): Lấp lỗ hổng các chuyên đề còn yếu ({$weakHint}).",
+                    'Giai đoạn 2 (Tuần 3-4): Tăng tốc luyện bài tập Vận dụng theo từng chủ đề trọng tâm.',
+                    'Giai đoạn 3 (Tuần 5+): Thi thử bấm giờ 1 đề/tuần để tối ưu tốc độ làm bài.',
+                ],
+                default => [
+                    "Giai đoạn 1 (Tuần 1-2): Rà soát nhanh lỗi sai ở nhóm câu Vận dụng & chuyên đề cần củng cố ({$weakHint}).",
+                    "Giai đoạn 2 (Tuần 3-4): Chuyên sâu bộ câu hỏi nâng cao và đề thi thử QĐ 764 môn {$subName}.",
+                    'Giai đoạn 3 (Tuần 5+): Tối ưu chiến thuật đạt 9+ cùng Trợ lý AI phân tích chi tiết từng câu phân loại.',
+                ],
+            };
+
+            $abilityLabel = match ($abilityLevel) {
+                'gioi' => 'Giỏi',
+                'kha' => 'Khá',
+                'trung_binh' => 'Trung bình',
+                default => 'Nền tảng',
+            };
+            $aiRoadmapSummary = "Đánh giá đầu vào môn {$subName}: {$correctCount}/{$totalQuestions} câu đúng ({$score10}/10 điểm). Hệ thống đã tự động thiết lập lộ trình 3 giai đoạn phù hợp trình độ {$abilityLabel}.";
+
+            // Ghi nhận hoạt động đánh giá đầu vào vào lịch sử học tập
+            $actStmt = $pdo->prepare(
+                "INSERT INTO hoat_dong_hoc_tap (ma_tai_khoan, loai_hoat_dong, thoi_luong_giay, diem_dat)
+                 VALUES (:acc_id, 'kiem_tra_dau_vao', 0, :score)"
+            );
+            $actStmt->execute([
+                ':acc_id' => $accountId,
+                ':score' => $score10,
+            ]);
+
+            return [
+                'subjectId' => $subject['ma_mon'],
+                'subjectName' => $subName,
+                'completedAt' => gmdate('c'),
+                'totalQuestions' => $totalQuestions,
+                'correctCount' => $correctCount,
+                'wrongCount' => $wrongCount,
+                'unansweredCount' => $unansweredCount,
+                'score10' => $score10,
+                'abilityLevel' => $abilityLevel,
+                'levelBreakdown' => $breakdown,
+                'weakTopics' => $weakTopics,
+                'strongTopics' => $strongTopics,
+                'aiRoadmapSummary' => $aiRoadmapSummary,
+                'recommendedSteps' => $recommendedSteps,
+                'items' => $items,
+            ];
+        });
+    }
 }

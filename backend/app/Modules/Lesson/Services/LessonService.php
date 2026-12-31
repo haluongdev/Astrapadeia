@@ -98,6 +98,17 @@ final class LessonService
                 if ($lid !== '' && isset($videoMetaByLesson[$lid])) {
                     $lessonRow = array_merge($lessonRow, $videoMetaByLesson[$lid]);
                 }
+                $rawKp = $lessonRow['cms_published_key_points'] ?? null;
+                $decodedKp = is_array($rawKp)
+                    ? $rawKp
+                    : (is_string($rawKp) && trim($rawKp) !== '' ? DatabaseConnection::decodeJson($rawKp, []) : []);
+                if (is_array($decodedKp) && $decodedKp !== []) {
+                    $lessonRow['published_key_points'] = array_values($decodedKp);
+                    $lessonRow['key_formulas'] = self::extractKeyFormulas($lessonRow['published_key_points']);
+                } else {
+                    $lessonRow['key_formulas'] = [];
+                }
+                unset($lessonRow['cms_published_key_points']);
             }
         }
         unset($lessonRow);

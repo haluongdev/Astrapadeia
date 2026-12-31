@@ -322,6 +322,7 @@ test('BUG-11: QTV profile & privacy UI strictly hides all Student-only fields wh
   assert.equal(qtndUi.showQtndOrgFields, true);
   assert.equal(qtndUi.showStudyGoalsTab, false);
   assert.equal(qtndUi.showAiPersonalizationToggle, false);
+  assert.equal(qtndUi.showStudentDeletionRequest, false);
   assert.equal(qtndUi.showChangePassword, true);
 });
 

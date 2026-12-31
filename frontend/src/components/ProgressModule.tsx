@@ -13,6 +13,7 @@ import {
   BookOpen
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { hasActivePermission } from '../routes/screenRegistry';
 import { learningApi } from '../services/learningApi';
 import { loadUserPlacement, type PlacementSubjectResult } from '../services/studyPreferencesStore';
 import { PlacementAssessmentPanel } from './learning/PlacementAssessmentPanel';
@@ -51,11 +52,12 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
     weakTopics,
     weeklyPlan,
     subjects,
-    questions,
     updateProfile,
     toggleTaskCompletion,
     updateStudyHours,
   } = useApp();
+
+  const canPractice = hasActivePermission(currentUser, 'study.practice');
 
   const [placementState, setPlacementState] = useState(() => loadUserPlacement(currentUser.id));
   const [showPlacementModal, setShowPlacementModal] = useState(() => Boolean(screenParams?.openPlacement));
@@ -710,14 +712,16 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
               Mỗi môn học đều có bài kiểm tra 10 câu (Dễ → Khó) làm dữ liệu để AI xây dựng lộ trình riêng cho bạn.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowPlacementModal(true)}
-            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs flex items-center gap-2 shadow-md shrink-0"
-          >
-            <BookOpen className="w-4 h-4" />
-            <span>+ Thêm môn / Làm bài kiểm tra 10 câu</span>
-          </button>
+          {canPractice && (
+            <button
+              type="button"
+              onClick={() => setShowPlacementModal(true)}
+              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-xs flex items-center gap-2 shadow-md shrink-0 cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4" />
+              <span>+ Thêm môn / Làm bài kiểm tra 10 câu</span>
+            </button>
+          )}
         </div>
 
         {Object.keys(placementState.subjects).length === 0 ? (
@@ -749,13 +753,12 @@ export const ProgressModule: React.FC<ProgressModuleProps> = ({
         )}
       </div>
 
-      {showPlacementModal && (
+      {showPlacementModal && canPractice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
           <div className="w-full max-w-3xl my-auto p-6 rounded-xl cosmic-card border border-indigo-500/40 max-h-[92vh] overflow-y-auto">
             <PlacementAssessmentPanel
               userId={currentUser.id}
               subjects={subjects}
-              allQuestions={questions}
               onCompleted={(res) => {
                 setPlacementState(loadUserPlacement(currentUser.id));
                 if (!currentUser.targetSubjects?.includes(res.subjectId)) {

@@ -4,6 +4,7 @@
  * implemented in Nhóm 4 & Mock Exam Upgrade.
  */
 import { request } from "./http/apiClient";
+import type { PublicAuthConfig } from "./authApi";
 import type { CmsAsset } from "./lessonCmsApi";
 import type { LessonKeyPoint, UserExamAnswer } from "../types";
 
@@ -357,7 +358,56 @@ export interface ApiMistakeRow {
   userLastAnswerSummary?: string;
 }
 
+export interface ApiPlacementQuestionsResponse {
+  subjectId: string;
+  subjectName: string;
+  isVip: boolean;
+  total: number;
+  items: ApiQuestion[];
+}
+
+export interface ApiPlacementGradeItem {
+  questionId: string;
+  topicId: string;
+  topicName: string;
+  level: "nhan_biet" | "thong_hieu" | "van_dung" | "van_dung_cao";
+  isCorrect: boolean;
+  isUnanswered: boolean;
+  selectedOptionIndex: number | null;
+  correctOptionIndex: number | null;
+  explanation: string;
+}
+
+export interface ApiPlacementGradeResponse {
+  subjectId: string;
+  subjectName: string;
+  completedAt: string;
+  totalQuestions: number;
+  correctCount: number;
+  wrongCount: number;
+  unansweredCount: number;
+  score10: number;
+  abilityLevel: "co_ban" | "trung_binh" | "kha" | "gioi";
+  levelBreakdown: {
+    nhan_biet: { total: number; correct: number };
+    thong_hieu: { total: number; correct: number };
+    van_dung: { total: number; correct: number };
+    van_dung_cao: { total: number; correct: number };
+  };
+  weakTopics: string[];
+  strongTopics: string[];
+  aiRoadmapSummary: string;
+  recommendedSteps: string[];
+  items: ApiPlacementGradeItem[];
+}
+
 export const learningApi = {
+  getPublicRuntimeConfig: () =>
+    request<PublicAuthConfig>("/api/auth/config", {
+      skipUnauthorizedHandler: true,
+      cache: "no-store",
+    }),
+
   recordProgressActivity: (
     type:
       | "xem_bai_giang"
@@ -551,6 +601,30 @@ export const learningApi = {
       `/api/practice/mistakes/${encodeURIComponent(questionId)}/resolve`,
       { method: "POST", body: {} },
     ),
+
+  // Placement Assessment (#14): 100% PostgreSQL real questions + server-side grading
+  getPlacementQuestions: (
+    subjectId: string,
+    options?: { limit?: number; signal?: AbortSignal },
+  ) => {
+    const qs = new URLSearchParams();
+    qs.set("subjectId", subjectId);
+    if (options?.limit) qs.set("limit", String(options.limit));
+    return request<ApiPlacementQuestionsResponse>(
+      `/api/practice/placement/questions?${qs.toString()}`,
+      { signal: options?.signal, cache: "no-store" },
+    );
+  },
+
+  gradePlacement: (body: {
+    subjectId: string;
+    questionIds: string[];
+    answers: Record<string, number | null>;
+  }) =>
+    request<ApiPlacementGradeResponse>("/api/practice/placement/grade", {
+      method: "POST",
+      body,
+    }),
 
   // Phase 4: Public Guest Trial (PostgreSQL `public` questions only, server-side graded)
   getPublicTrialQuestions: (params?: { limit?: number; subjectId?: string }) => {

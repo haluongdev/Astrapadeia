@@ -102,6 +102,7 @@ final class LessonRepository
                b.tieu_de, b.noi_dung, b.trang_thai, b.muc_truy_cap,
                b.mo_ta, b.thoi_luong_phut, b.thu_tu, b.phien_ban,
                b.slug, b.meta_title, b.meta_description, b.og_image,
+               b.cms_published_key_points,
                b.created_at, b.updated_at
              FROM bai_giang b
              JOIN chu_de c ON c.ma_chu_de = b.ma_chu_de

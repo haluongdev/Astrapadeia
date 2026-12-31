@@ -378,6 +378,9 @@ Route::prefix('practice')->group(static function (): void {
 
         Route::get('/mistakes', [PracticeApiController::class, 'listMistakes']);
         Route::post('/mistakes/{questionId}/resolve', [PracticeApiController::class, 'resolveMistake']);
+
+        Route::get('/placement/questions', [PracticeApiController::class, 'getPlacementQuestions']);
+        Route::post('/placement/grade', [PracticeApiController::class, 'gradePlacement']);
     });
 });
 

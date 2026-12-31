@@ -169,10 +169,23 @@ final class AuthService
     }
 
     /**
-     * Trả cấu hình Auth công khai (không cần đăng nhập, không gây 401 cho Guest)
-     * để màn Đăng ký, Quên mật khẩu, Đổi mật khẩu và trang admin-password đồng bộ với `#29`.
+     * Trả cấu hình runtime công khai (không cần đăng nhập, không gây 401 cho Guest)
+     * để đồng bộ ngay `registration_enabled`, `minimum_password_length`, `session_idle_minutes`,
+     * `vip_sales_enabled`, `ai_enabled` và 4 hạn mức động từ `#29` (kể cả khi `visibilitychange`).
      *
-     * @return array{registrationEnabled: bool, minPasswordLength: int, sessionIdleMinutes: int}
+     * @return array{
+     *   registrationEnabled: bool,
+     *   minPasswordLength: int,
+     *   sessionIdleMinutes: int,
+     *   vipSalesEnabled: bool,
+     *   aiEnabled: bool,
+     *   limits: array{
+     *     freePracticeDailyLimit: int,
+     *     freeMistakeBookLimit: int,
+     *     freeAiDailyLimit: int,
+     *     vipAiDailyLimit: int
+     *   }
+     * }
      */
     public function getPublicConfig(): array
     {
@@ -181,6 +194,9 @@ final class AuthService
             'registrationEnabled' => SystemRepository::getBoolSetting($pdo, 'registration_enabled', true),
             'minPasswordLength' => SystemRepository::getIntSetting($pdo, 'minimum_password_length', 8, 8, 128),
             'sessionIdleMinutes' => SystemRepository::getIntSetting($pdo, 'session_idle_minutes', SessionRepository::DEFAULT_SESSION_IDLE_MINUTES, 5, 240),
+            'vipSalesEnabled' => SystemRepository::getBoolSetting($pdo, 'vip_sales_enabled', true),
+            'aiEnabled' => SystemRepository::getBoolSetting($pdo, 'ai_enabled', true),
+            'limits' => SystemRepository::getDynamicLimits($pdo),
         ];
     }
 

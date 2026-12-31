@@ -30,7 +30,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { hasActivePermission } from '../routes/screenRegistry';
-import { getVipUpgradeCtaState } from '../utils/studentQtvSyncBatch3Helpers';
+import {
+  buildExamSubjectFilterOptions,
+  getVipUpgradeCtaState,
+  resolveExamSubjectLabel,
+} from '../utils/studentQtvSyncBatch3Helpers';
 import { RichLessonContent } from './common/RichLessonContent';
 import { resolveQuestionImageUrl } from '../utils/questionMedia';
 import {
@@ -60,16 +64,6 @@ interface MockExamModuleProps {
   onOpenVIPModal: () => void;
   onAskAIQuestion: (question: Question) => void;
 }
-
-const SUBJECT_CODE_LABELS: Record<string, string> = {
-  TOAN: 'Toán học',
-  TIENG_ANH: 'Tiếng Anh',
-  VAT_LI: 'Vật lí',
-  HOA_HOC: 'Hóa học',
-  SINH_HOC: 'Sinh học',
-  LICH_SU: 'Lịch sử',
-  DIA_LI: 'Địa lí',
-};
 
 const EXAM_TYPE_LABELS: Record<string, string> = {
   thi_thu: 'Đề Thi Thử THPT',
@@ -1186,10 +1180,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
               >
                 Tất Cả Môn
               </button>
-              {(contextSubjects.length > 0
-                ? contextSubjects.map((s) => [toServerSubjectCode(s.code || s.id), s.name] as [string, string])
-                : Object.entries(SUBJECT_CODE_LABELS)
-              ).map(([code, name]) => (
+              {buildExamSubjectFilterOptions(contextSubjects, dbExams).map(([code, name]) => (
                 <button
                   key={code}
                   onClick={() => setSelectedSubject(code)}
@@ -1261,7 +1252,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                   <BookOpen className="w-3.5 h-3.5" />
                 </span>
                 <span className="text-xs font-bold text-white truncate">
-                  Đang lọc môn: {SUBJECT_CODE_LABELS[selectedSubject] || selectedSubject}
+                  Đang lọc môn: {resolveExamSubjectLabel(selectedSubject, contextSubjects, dbExams)}
                 </span>
               </div>
               <button
@@ -1309,7 +1300,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                 const isLocked = isVIP && currentUser.vipTier !== 'vip';
                 const diffMeta = DIFFICULTY_LABELS[exam.muc_do_de || 'hon_hop'] ?? DIFFICULTY_LABELS.hon_hop;
                 const mySub = myExamHistory.find((h) => h.ma_de === exam.ma_de);
-                const subjectName = exam.ten_mon || SUBJECT_CODE_LABELS[exam.ma_mon] || exam.ma_mon;
+                const subjectName = resolveExamSubjectLabel(exam.ma_mon, contextSubjects, dbExams, exam.ten_mon);
 
                 return (
                   <div
@@ -2610,7 +2601,7 @@ export const MockExamModule: React.FC<MockExamModuleProps> = ({
                 </span>
                 <span className="text-slate-500">•</span>
                 <span className="text-xs text-slate-300">
-                  Môn: <strong>{selectedExamDetail.ten_mon || SUBJECT_CODE_LABELS[selectedExamDetail.ma_mon] || selectedExamDetail.ma_mon}</strong>
+                  Môn: <strong>{resolveExamSubjectLabel(selectedExamDetail.ma_mon, contextSubjects, dbExams, selectedExamDetail.ten_mon)}</strong>
                 </span>
               </div>
               <button

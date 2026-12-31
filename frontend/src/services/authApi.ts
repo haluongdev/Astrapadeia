@@ -1,5 +1,6 @@
 /** Auth & profile service — typed facade over the shared API client. */
 import { request } from './http/apiClient';
+import type { DynamicSystemLimits } from './preApi';
 
 export type ApiUser = {
   id: string;
@@ -19,6 +20,9 @@ export interface PublicAuthConfig {
   registrationEnabled: boolean;
   minPasswordLength: number;
   sessionIdleMinutes: number;
+  vipSalesEnabled?: boolean;
+  aiEnabled?: boolean;
+  limits?: DynamicSystemLimits;
 }
 
 export interface RegisterPayload {
@@ -58,7 +62,10 @@ export interface PersonalDataExport {
 
 export const authApi = {
   publicConfig: () =>
-    request<PublicAuthConfig>('/api/auth/config', { skipUnauthorizedHandler: true }),
+    request<PublicAuthConfig>('/api/auth/config', {
+      skipUnauthorizedHandler: true,
+      cache: 'no-store',
+    }),
 
   register: (body: RegisterPayload) =>
     request<{
