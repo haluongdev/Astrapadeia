@@ -18,6 +18,19 @@ use Scholyx\Shared\Security\Hash;
 final class StorageService
 {
     private const ALLOWED_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf', 'mp4', 'json', 'txt', 'md'];
+    /** @var array<string, list<string>> */
+    private const ALLOWED_MIMES_BY_EXT = [
+        'png'  => ['image/png'],
+        'jpg'  => ['image/jpeg'],
+        'jpeg' => ['image/jpeg'],
+        'webp' => ['image/webp'],
+        'gif'  => ['image/gif'],
+        'pdf'  => ['application/pdf'],
+        'mp4'  => ['video/mp4', 'video/quicktime', 'application/octet-stream'],
+        'json' => ['application/json', 'text/plain'],
+        'txt'  => ['text/plain'],
+        'md'   => ['text/plain', 'text/markdown'],
+    ];
     private const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
     public function activeDisk(): string
@@ -27,8 +40,10 @@ final class StorageService
 
     /**
      * Stores content on the configured disk (`local`, `s3`, or `r2`) under a structured path.
+     * Validates both extension and real content MIME type (`finfo` + magic header check)
+     * to block spoofed files (e.g., HTML/PHP/script renamed as `.png` or `.pdf`).
      *
-     * @return array{path: string, disk: string, sizeBytes: int, mimeType: string, signedUrl: string}
+     * @return array{path: string, disk: string, sizeBytes: int, visibility: string, mimeType: string, signedUrl: string}
      */
     public function putContent(string $accountId, string $filename, string $content, string $visibility = 'private'): array
     {
@@ -44,6 +59,8 @@ final class StorageService
             throw new BadRequestException('Kích thước tệp vượt quá giới hạn cho phép (tối đa 10MB)', 'FILE_TOO_LARGE');
         }
 
+        $detectedMime = $this->assertContentMatchesExtension($ext, $content);
+
         $disk = $this->activeDisk();
         $relativePath = sprintf('%s/%s/%s_%s', $visibility === 'public' ? 'public' : 'private', $accountId, gmdate('Ymd_His'), $cleanName);
 
@@ -56,8 +73,49 @@ final class StorageService
             'disk' => $disk,
             'sizeBytes' => $size,
             'visibility' => $visibility,
+            'mimeType' => $detectedMime,
             'signedUrl' => $this->createSignedUrl($relativePath, $accountId, 3600),
         ];
+    }
+
+    private function assertContentMatchesExtension(string $ext, string $content): string
+    {
+        $allowedMimes = self::ALLOWED_MIMES_BY_EXT[$ext] ?? [];
+        if ($allowedMimes === []) {
+            throw new BadRequestException('Định dạng tệp tải lên không được phép: ' . $ext, 'INVALID_FILE_TYPE');
+        }
+
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $rawMime = (string) $finfo->buffer($content);
+        $detectedMime = strtolower(trim(explode(';', $rawMime, 2)[0]));
+
+        if ($detectedMime === '' || !in_array($detectedMime, $allowedMimes, true)) {
+            throw new BadRequestException(
+                sprintf('Nội dung tệp (%s) không khớp với định dạng .%s được khai báo', $detectedMime ?: 'unknown', $ext),
+                'INVALID_FILE_TYPE'
+            );
+        }
+
+        $magicValid = match ($ext) {
+            'png' => str_starts_with($content, "\x89PNG\r\n\x1a\n"),
+            'jpg', 'jpeg' => str_starts_with($content, "\xff\xd8\xff"),
+            'gif' => str_starts_with($content, 'GIF87a') || str_starts_with($content, 'GIF89a'),
+            'webp' => strlen($content) >= 12 && substr($content, 0, 4) === 'RIFF' && substr($content, 8, 4) === 'WEBP',
+            'pdf' => str_starts_with($content, '%PDF-'),
+            'mp4' => strlen($content) >= 12 && substr($content, 4, 4) === 'ftyp',
+            'json' => json_validate($content),
+            'txt', 'md' => !preg_match('/<\?(?:php|=)|\A\s*<!doctype\s+html|\A\s*<html\b|<script\b/i', $content),
+            default => false,
+        };
+
+        if (!$magicValid) {
+            throw new BadRequestException(
+                sprintf('Nội dung tệp không hợp lệ với định dạng .%s', $ext),
+                'INVALID_FILE_TYPE'
+            );
+        }
+
+        return $detectedMime;
     }
 
     public function createSignedUrl(string $path, string $accountId, int $ttlSeconds = 3600): string

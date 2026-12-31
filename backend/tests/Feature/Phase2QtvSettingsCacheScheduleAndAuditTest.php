@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Scholyx\Tests\Feature;
 
+use Illuminate\Http\Client\Factory as HttpClientFactory;
 use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -381,6 +382,7 @@ final class Phase2QtvSettingsCacheScheduleAndAuditTest extends TestCaseHelper
 
             // 3. Khi Resend được cấu hình -> gửi mail qua Http NGOÀI transaction (Resend trả 200 -> resend_sent)
             config(['services.resend.key' => 're_test_p2_key', 'mail.default' => 'log']);
+            Http::swap(new HttpClientFactory());
             Http::fake([
                 'https://api.resend.com/emails' => Http::response(['id' => 're_msg_p2'], 200),
             ]);
@@ -398,6 +400,7 @@ final class Phase2QtvSettingsCacheScheduleAndAuditTest extends TestCaseHelper
                     && in_array($inviteEmail2, (array)($req['to'] ?? []), true);
             });
         } finally {
+            Http::swap(new HttpClientFactory());
             config([
                 'services.resend.key' => $origResendKey,
                 'mail.default' => $origMailDefault,
@@ -452,6 +455,7 @@ final class Phase2QtvSettingsCacheScheduleAndAuditTest extends TestCaseHelper
             // Bật AI_SERVICE_URL giả lập và fake HTTP cho mọi lệnh xóa cache Python RAM
             config(['scholyx.legacy.AI_SERVICE_URL' => 'http://127.0.0.1:18001']);
             $capturedClearCalls = [];
+            Http::swap(new HttpClientFactory());
             Http::fake(function (HttpClientRequest $req) use (&$capturedClearCalls) {
                 if (str_ends_with($req->url(), '/index/cache/clear')) {
                     $capturedClearCalls[] = [
@@ -511,6 +515,7 @@ final class Phase2QtvSettingsCacheScheduleAndAuditTest extends TestCaseHelper
             self::assertSame(200, $reDraft['status'], $reDraft['rawBody']);
             self::assertSame('draft', $reDraft['body']['document']['trang_thai'] ?? null);
 
+            Http::swap(new HttpClientFactory());
             Http::fake(static function (): never {
                 throw new \Illuminate\Http\Client\ConnectionException('Simulated Python AI Service offline');
             });
@@ -520,6 +525,7 @@ final class Phase2QtvSettingsCacheScheduleAndAuditTest extends TestCaseHelper
             self::assertSame(200, $reRevoke['status'], $reRevoke['rawBody']);
             self::assertSame('revoked', $reRevoke['body']['document']['trang_thai'] ?? null);
         } finally {
+            Http::swap(new HttpClientFactory());
             config([
                 'scholyx.legacy.AI_SERVICE_URL' => $origAiUrl,
                 'scholyx.legacy.AI_INTERNAL_KEY' => $origInternalKey,
@@ -719,6 +725,7 @@ final class Phase2QtvSettingsCacheScheduleAndAuditTest extends TestCaseHelper
             self::assertSame('published', $this->pdo->query("SELECT trang_thai FROM bai_giang WHERE ma_bai_giang = '{$standaloneLessonId}'")->fetchColumn());
             self::assertSame('published', $this->pdo->query("SELECT trang_thai FROM de_thi WHERE ma_de = '{$examId}'")->fetchColumn());
         } finally {
+            Http::swap(new HttpClientFactory());
             config([
                 'scholyx.legacy.AI_SERVICE_URL' => $origAiUrl,
                 'queue.default' => $origQueue,

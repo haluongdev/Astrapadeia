@@ -5,7 +5,8 @@ DECLARE
 BEGIN
   FOREACH v_tbl IN ARRAY ARRAY[
     'cms_assets', 'bai_giang_tai_nguyen', 'chu_de_tai_nguyen', 'cms_video_versions', 'cms_lesson_revisions',
-    'bai_giang_binh_luan', 'bai_giang_cau_hoi'
+    'bai_giang_binh_luan', 'bai_giang_cau_hoi',
+    'rag_query_logs', 'rag_semantic_cache', 'rag_reindex_runs'
   ] LOOP
     IF to_regclass('public.' || v_tbl) IS NULL THEN
       RAISE EXCEPTION 'Missing additive CMS table public.%', v_tbl;
@@ -13,10 +14,12 @@ BEGIN
   END LOOP;
   FOR r IN SELECT * FROM (VALUES
     ('bai_giang','cms_published_key_points','jsonb',false), ('cms_lesson_revisions','snapshot','jsonb',true),
+    ('cms_lesson_revisions','scheduled_publish_at','timestamp with time zone',false),
     ('bai_giang','scheduled_publish_at','timestamp with time zone',false), ('bai_giang','slug','text',false),
-    ('bai_giang','og_image','text',false),
+    ('bai_giang','og_image','text',false), ('bai_giang','meta_title','text',false), ('bai_giang','meta_description','text',false),
     ('de_thi','scheduled_publish_at','timestamp with time zone',false), ('de_thi','slug','text',false),
-    ('de_thi','og_image','text',false),
+    ('de_thi','og_image','text',false), ('de_thi','meta_title','text',false), ('de_thi','meta_description','text',false),
+    ('de_thi','updated_by','uuid',false),
     ('mon_hoc','trang_thai','text',true),
     ('cau_hoi','content_hash','text',false),
     ('so_cau_sai','streak_khac_phuc','integer',true), ('so_cau_sai','lan_on_tiep_theo','timestamp with time zone',false),
@@ -26,6 +29,7 @@ BEGIN
     ('tai_lieu_tri_thuc','rag_job_state','text',true), ('tai_lieu_tri_thuc','rag_job_at','timestamp with time zone',false),
     ('tai_lieu_tri_thuc','rag_checksum','text',false), ('tai_lieu_tri_thuc_doan','rag_version','bigint',true),
     ('tai_lieu_tri_thuc_doan','embedding_model','text',false), ('tai_lieu_tri_thuc_doan','ts_vector','tsvector',false),
+    ('tin_nhan_ai','xu_ly_trang_thai','text',false),
     ('deletion_requests','review_note','text',false)
   ) AS v(tbl,col,typ,required) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('public.'||r.tbl) AND a.attname=r.col

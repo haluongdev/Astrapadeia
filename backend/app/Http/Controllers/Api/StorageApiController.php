@@ -53,9 +53,13 @@ final class StorageApiController
         $actorId = ScholyxRequestInput::actorId($request);
         $file = $this->storage->readWithSignedParams($path, $uid, $expires, $signature, $actorId !== '' ? $actorId : null);
 
+        $downloadName = preg_replace('/[^A-Za-z0-9._-]/', '_', basename($file['path'])) ?: 'download.bin';
+
         return new Response($file['content'], 200, [
             'Content-Type' => 'application/octet-stream',
             'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Disposition' => 'attachment; filename="' . $downloadName . '"',
         ]);
     }
 }

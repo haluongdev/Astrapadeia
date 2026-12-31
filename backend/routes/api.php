@@ -43,14 +43,14 @@ Route::get('/health', [HealthApiController::class, 'check']);
 // 2. Authentication & OTP (`/api/auth/*`)
 Route::prefix('auth')->group(static function (): void {
     Route::get('/config', [AuthApiController::class, 'publicConfig']);
-    Route::post('/register', [AuthApiController::class, 'register']);
-    Route::post('/resend-otp', [AuthApiController::class, 'resendOtp']);
-    Route::post('/activate', [AuthApiController::class, 'activate']);
+    Route::post('/register', [AuthApiController::class, 'register'])->middleware('throttle:auth-otp');
+    Route::post('/resend-otp', [AuthApiController::class, 'resendOtp'])->middleware('throttle:auth-otp');
+    Route::post('/activate', [AuthApiController::class, 'activate'])->middleware('throttle:auth-sensitive');
     Route::post('/dev-otp', [AuthApiController::class, 'devOtpInbox']);
-    Route::post('/forgot-password', [AuthApiController::class, 'forgotPassword']);
-    Route::post('/reset-password', [AuthApiController::class, 'resetPassword']);
-    Route::post('/login', [AuthApiController::class, 'login']);
-    Route::post('/admin-password-link', [AuthApiController::class, 'adminPasswordLink']);
+    Route::post('/forgot-password', [AuthApiController::class, 'forgotPassword'])->middleware('throttle:auth-otp');
+    Route::post('/reset-password', [AuthApiController::class, 'resetPassword'])->middleware('throttle:auth-sensitive');
+    Route::post('/login', [AuthApiController::class, 'login'])->middleware('throttle:auth-sensitive');
+    Route::post('/admin-password-link', [AuthApiController::class, 'adminPasswordLink'])->middleware('throttle:auth-sensitive');
 
     Route::middleware('auth:scholyx')->group(static function (): void {
         Route::get('/me', [AuthApiController::class, 'me']);
@@ -449,7 +449,7 @@ Route::prefix('personalized-learning')->group(static function (): void {
 Route::prefix('storage')->group(static function (): void {
     Route::get('/download', [StorageApiController::class, 'download']);
     Route::middleware('auth:scholyx')->group(static function (): void {
-        Route::post('/upload', [StorageApiController::class, 'upload']);
+        Route::post('/upload', [StorageApiController::class, 'upload'])->middleware('throttle:storage-upload');
         Route::get('/signed-url', [StorageApiController::class, 'signedUrl']);
     });
 });

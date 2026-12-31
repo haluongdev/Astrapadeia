@@ -17,6 +17,7 @@ use Scholyx\Shared\Database\DatabaseConnection;
 use Scholyx\Shared\Exceptions\AppError;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -63,6 +64,14 @@ return Application::configure(basePath: dirname(__DIR__))
                     'error' => 'File vượt giới hạn tải lên của máy chủ',
                     'code' => 'UPLOAD_TOO_LARGE',
                 ], 413);
+            } elseif ($e instanceof TooManyRequestsHttpException) {
+                $headers = $e->getHeaders();
+                $retryAfter = isset($headers['Retry-After']) ? max(1, (int) $headers['Retry-After']) : 60;
+                $response = response()->json([
+                    'error' => 'Bạn thao tác quá nhanh. Vui lòng thử lại sau giây lát.',
+                    'code' => 'TOO_MANY_REQUESTS',
+                    'retryAfter' => $retryAfter,
+                ], 429, $headers);
             } elseif ($e instanceof AuthenticationException && in_array('scholyx', $e->guards(), true)) {
                 $response = response()->json([
                     'error' => $request->attributes->get(ScholyxGuard::TOKEN_PRESENT)

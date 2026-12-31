@@ -2717,6 +2717,15 @@ final class AIService
             }
         }
 
+        // Xóa ngay semantic cache PostgreSQL và RAM cache bên Python (ngoài DB tx, timeout 3s, fail-safe)
+        // để tránh trả câu trả lời cũ trong lúc job lập chỉ mục chạy bất đồng bộ hoặc bị trì hoãn.
+        try {
+            $repo->invalidateSemanticCacheForDoc($docId);
+        } catch (\Throwable $cacheErr) {
+            report($cacheErr);
+        }
+        self::invalidatePythonRagCacheForDocs([$docId], 3);
+
         $indexResult = null;
         if (!in_array((string)($updated['trang_thai'] ?? ''), ['revoked', 'archived'], true)) {
             try {

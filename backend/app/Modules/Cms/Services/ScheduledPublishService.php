@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PDO;
 use Scholyx\Modules\AI\Services\LessonRagSyncService;
+use Scholyx\Modules\Auth\Repositories\AccountRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Database\UnitOfWork;
 
@@ -30,18 +31,21 @@ final class ScheduledPublishService
      *   publishedStandaloneLessons: list<string>,
      *   publishedExams: list<string>,
      *   pausedActorLocked: list<array{type: string, id: string, actorId: string, actorStatus: string}>,
+     *   pausedActorUnauthorized: list<array{type: string, id: string, actorId: string, requiredPermission: string}>,
      *   failed: list<array{type: string, id: string, reason: string}>
      * }
      */
     public function publishDue(bool $dryRun = false): array
     {
         $db = DB::connection('pgsql');
+        $accountRepo = new AccountRepository($db->getPdo());
         $summary = [
             'dryRun' => $dryRun,
             'publishedLessonRevisions' => [],
             'publishedStandaloneLessons' => [],
             'publishedExams' => [],
             'pausedActorLocked' => [],
+            'pausedActorUnauthorized' => [],
             'failed' => [],
         ];
 
@@ -67,6 +71,18 @@ final class ScheduledPublishService
                     'id' => $lessonId,
                     'actorId' => $actor,
                     'actorStatus' => $actorStatus,
+                ];
+                continue;
+            }
+            if ($actor !== null && !$accountRepo->hasPermission($actor, 'cms.lessons')) {
+                if (!$dryRun) {
+                    $this->pauseScheduledRevisionForUnauthorizedActor((string) $rev->id, $lessonId, $actor, 'cms.lessons');
+                }
+                $summary['pausedActorUnauthorized'][] = [
+                    'type' => 'lesson_revision',
+                    'id' => $lessonId,
+                    'actorId' => $actor,
+                    'requiredPermission' => 'cms.lessons',
                 ];
                 continue;
             }
@@ -119,6 +135,18 @@ final class ScheduledPublishService
                     'id' => $lessonId,
                     'actorId' => $actor,
                     'actorStatus' => $actorStatus,
+                ];
+                continue;
+            }
+            if ($actor !== null && !$accountRepo->hasPermission($actor, 'cms.lessons')) {
+                if (!$dryRun) {
+                    $this->pauseScheduledStandaloneLessonForUnauthorizedActor($lessonId, $actor, 'cms.lessons');
+                }
+                $summary['pausedActorUnauthorized'][] = [
+                    'type' => 'lesson',
+                    'id' => $lessonId,
+                    'actorId' => $actor,
+                    'requiredPermission' => 'cms.lessons',
                 ];
                 continue;
             }
@@ -204,6 +232,18 @@ final class ScheduledPublishService
                     'id' => $examId,
                     'actorId' => $actor,
                     'actorStatus' => $actorStatus,
+                ];
+                continue;
+            }
+            if ($actor !== null && !$accountRepo->hasPermission($actor, 'cms.questions')) {
+                if (!$dryRun) {
+                    $this->pauseScheduledExamForUnauthorizedActor($examId, $actor, 'cms.questions');
+                }
+                $summary['pausedActorUnauthorized'][] = [
+                    'type' => 'exam',
+                    'id' => $examId,
+                    'actorId' => $actor,
+                    'requiredPermission' => 'cms.questions',
                 ];
                 continue;
             }
@@ -345,6 +385,85 @@ final class ScheduledPublishService
                     'lockedActorId' => $actorId,
                     'actorStatus' => $actorStatus,
                     'reason' => 'Tài khoản lên lịch không còn hoạt động; tạm dừng xuất bản về trạng thái Chờ duyệt (in_review) để QTND khác kiểm tra.',
+                ]);
+            });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function pauseScheduledRevisionForUnauthorizedActor(string $revisionId, string $lessonId, string $actorId, string $requiredPermission): void
+    {
+        try {
+            UnitOfWork::withTransaction(static function (PDO $pdo) use ($revisionId, $lessonId, $actorId, $requiredPermission): void {
+                UnitOfWork::acquireAdvisoryLock($pdo, 20261208, UnitOfWork::hashStringToInt($lessonId));
+                DB::connection('pgsql')->table('cms_lesson_revisions')
+                    ->where('id', $revisionId)
+                    ->where('state', 'scheduled')
+                    ->update([
+                        'state' => 'in_review',
+                        'scheduled_publish_at' => null,
+                        'version' => DB::raw('version + 1'),
+                        'updated_at' => now(),
+                    ]);
+                (new AuditLogRepository($pdo))->record($actorId, 'CMS_SCHEDULED_PUBLISH_PAUSED_ACTOR_UNAUTHORIZED', $lessonId, [
+                    'type' => 'lesson_revision',
+                    'revisionId' => $revisionId,
+                    'unauthorizedActorId' => $actorId,
+                    'requiredPermission' => $requiredPermission,
+                    'reason' => "Tài khoản lên lịch không còn quyền biên tập ({$requiredPermission}); tạm dừng xuất bản về trạng thái Chờ duyệt (in_review) để QTND khác tiếp quản.",
+                ]);
+            });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function pauseScheduledStandaloneLessonForUnauthorizedActor(string $lessonId, string $actorId, string $requiredPermission): void
+    {
+        try {
+            UnitOfWork::withTransaction(static function (PDO $pdo) use ($lessonId, $actorId, $requiredPermission): void {
+                UnitOfWork::acquireAdvisoryLock($pdo, 20261208, UnitOfWork::hashStringToInt($lessonId));
+                DB::connection('pgsql')->table('bai_giang')
+                    ->where('ma_bai_giang', $lessonId)
+                    ->where('trang_thai', 'scheduled')
+                    ->update([
+                        'trang_thai' => 'in_review',
+                        'scheduled_publish_at' => null,
+                        'phien_ban' => DB::raw('phien_ban + 1'),
+                        'updated_at' => now(),
+                    ]);
+                (new AuditLogRepository($pdo))->record($actorId, 'CMS_SCHEDULED_PUBLISH_PAUSED_ACTOR_UNAUTHORIZED', $lessonId, [
+                    'type' => 'lesson',
+                    'unauthorizedActorId' => $actorId,
+                    'requiredPermission' => $requiredPermission,
+                    'reason' => "Tài khoản lên lịch không còn quyền biên tập ({$requiredPermission}); tạm dừng xuất bản về trạng thái Chờ duyệt (in_review) để QTND khác tiếp quản.",
+                ]);
+            });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function pauseScheduledExamForUnauthorizedActor(string $examId, string $actorId, string $requiredPermission): void
+    {
+        try {
+            UnitOfWork::withTransaction(static function (PDO $pdo) use ($examId, $actorId, $requiredPermission): void {
+                UnitOfWork::acquireAdvisoryLock($pdo, 20261222, UnitOfWork::hashStringToInt($examId));
+                DB::connection('pgsql')->table('de_thi')
+                    ->where('ma_de', $examId)
+                    ->where('trang_thai', 'scheduled')
+                    ->update([
+                        'trang_thai' => 'in_review',
+                        'scheduled_publish_at' => null,
+                        'phien_ban' => DB::raw('phien_ban + 1'),
+                        'updated_at' => DB::raw('NOW()'),
+                    ]);
+                (new AuditLogRepository($pdo))->record($actorId, 'CMS_SCHEDULED_PUBLISH_PAUSED_ACTOR_UNAUTHORIZED', $examId, [
+                    'type' => 'exam',
+                    'unauthorizedActorId' => $actorId,
+                    'requiredPermission' => $requiredPermission,
+                    'reason' => "Tài khoản lên lịch không còn quyền biên tập ({$requiredPermission}); tạm dừng xuất bản về trạng thái Chờ duyệt (in_review) để QTND khác tiếp quản.",
                 ]);
             });
         } catch (\Throwable $e) {

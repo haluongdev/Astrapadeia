@@ -20,17 +20,46 @@ final class LessonRevisionTest extends TestCaseHelper
     private array $teacher;
     private array $other;
     private array $student;
+    private bool $installedBarrierTrigger = false;
 
     protected function setUp(): void
     {
         parent::setUp();
         $config = config('database.connections.pgsql');
-        if (getenv('QTND_G4_DISPOSABLE') !== 'yes' || !str_starts_with((string) $config['host'], '/')
-            || !str_ends_with((string) $config['database'], '_test') || !empty($config['url'])) {
-            self::markTestSkipped('Requires explicit opt-in to an isolated socket-only PostgreSQL fixture database.');
+        $host = strtolower(trim((string) ($config['host'] ?? '')));
+        $isLoopbackOrSocket = str_starts_with($host, '/')
+            || in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
+        if (getenv('QTND_G4_DISPOSABLE') !== 'yes' || !$isLoopbackOrSocket
+            || !str_ends_with((string) ($config['database'] ?? ''), '_test') || !empty($config['url'])) {
+            self::markTestSkipped('Requires explicit opt-in to an isolated local loopback or socket PostgreSQL *_test fixture database.');
         }
         $this->pdo = DatabaseConnection::getInstance();
-        self::assertNull($this->pdo->query('SELECT inet_server_addr()')->fetchColumn());
+        $serverAddr = $this->pdo->query('SELECT inet_server_addr()::text')->fetchColumn();
+        self::assertTrue(
+            $serverAddr === false || $serverAddr === null || $serverAddr === ''
+                || in_array((string) $serverAddr, ['127.0.0.1', '127.0.0.1/32', '::1', '::1/128'], true),
+            'Expected Unix socket or loopback PostgreSQL server, got: ' . var_export($serverAddr, true)
+        );
+        $hasTrigger = (bool) $this->pdo->query(
+            "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'g4_test_publish_barrier' AND tgrelid = 'public.cms_lesson_revisions'::regclass AND NOT tgisinternal)"
+        )->fetchColumn();
+        if (!$hasTrigger) {
+            $this->pdo->exec(<<<'SQL'
+                CREATE OR REPLACE FUNCTION g4_test_publish_barrier() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                 IF NEW.state = 'published' THEN
+                   IF NEW.snapshot #>> '{document,title}' = 'G4 TEST: fail after projection' THEN
+                     RAISE EXCEPTION 'fixture: fail after projection';
+                   ELSIF NEW.snapshot #>> '{document,title}' = 'Bản mới' THEN
+                     PERFORM pg_advisory_xact_lock(20261215, 401);
+                   END IF;
+                 END IF;
+                 RETURN NEW;
+                END $$;
+                CREATE TRIGGER g4_test_publish_barrier BEFORE UPDATE ON cms_lesson_revisions
+                 FOR EACH ROW EXECUTE FUNCTION g4_test_publish_barrier();
+            SQL);
+            $this->installedBarrierTrigger = true;
+        }
         $this->teacher = $this->createAuthenticatedUser(['qtnd']);
         $this->other = $this->createAuthenticatedUser(['qtnd']);
         $this->student = $this->createAuthenticatedUser();
@@ -42,6 +71,16 @@ final class LessonRevisionTest extends TestCaseHelper
             VALUES (?,?,'Bản cũ','Nội dung cũ','published','public')", [$this->lesson, $this->topic]);
         $this->initialVideoAsset = $this->asset('abcdefghijk', 'Video ban đầu');
         $this->sql("INSERT INTO bai_giang_tai_nguyen(bai_giang_id,tai_nguyen_id,vai_tro,thu_tu) VALUES (?,?,'video',0)", [$this->lesson, $this->initialVideoAsset]);
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->installedBarrierTrigger && isset($this->pdo)) {
+            $this->pdo->exec('DROP TRIGGER IF EXISTS g4_test_publish_barrier ON cms_lesson_revisions');
+            $this->pdo->exec('DROP FUNCTION IF EXISTS g4_test_publish_barrier()');
+            $this->installedBarrierTrigger = false;
+        }
+        parent::tearDown();
     }
 
     private function sql(string $sql, array $args = []): mixed
@@ -205,7 +244,11 @@ final class LessonRevisionTest extends TestCaseHelper
         self::assertSame($old, $this->studentDetail());
         $file = '/api/lessons/' . $this->lesson . '/assets/' . $asset . '/file';
         self::assertSame(404, $this->request('GET', $file, cookies: $this->student['cookies'])['status']);
-        $this->ok($this->request('DELETE', '/api/cms/assets/' . $missing, cookies: $this->teacher['cookies']));
+        $deleteBlocked = $this->request('DELETE', '/api/cms/assets/' . $missing, cookies: $this->teacher['cookies']);
+        self::assertSame(409, $deleteBlocked['status'], $deleteBlocked['rawBody']);
+        self::assertSame('ASSET_IN_USE', $deleteBlocked['body']['code'] ?? null);
+        // Simulate out-of-band deactivation to verify publish-time defense-in-depth guard as well.
+        $this->sql("UPDATE cms_assets SET trang_thai = 'archived' WHERE id = ?", [$missing]);
         $invalid = $this->revision('POST', 'publish', $this->cas($draft));
         self::assertSame(409, $invalid['status'], $invalid['rawBody']);
         self::assertSame('REVISION_ASSET_CHANGED', $invalid['body']['code']);

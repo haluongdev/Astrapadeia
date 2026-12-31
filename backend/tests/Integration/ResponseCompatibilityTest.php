@@ -174,7 +174,8 @@ final class ResponseCompatibilityTest extends TestCaseHelper
                 self::assertSame(200, $file->getStatusCode());
                 self::assertSame('application/octet-stream', $file->headers->get('Content-Type'));
                 self::assertSame('no-store, private', $file->headers->get('Cache-Control'));
-                self::assertFalse($file->headers->has('Content-Disposition'));
+                self::assertSame('nosniff', $file->headers->get('X-Content-Type-Options'));
+                self::assertSame('attachment; filename="sample.pdf"', $file->headers->get('Content-Disposition'));
                 self::assertSame([], $file->headers->all('set-cookie'));
                 self::assertTrue($contents === $file->getContent(), 'Download bytes must match the stored bytes.');
             }
