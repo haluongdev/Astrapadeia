@@ -77,6 +77,19 @@ Schedule::command('scholyx:cms-publish-scheduled')
     ->everyMinute()
     ->withoutOverlapping();
 
+Artisan::command('scholyx:vip-expire-due {--dry-run : Liệt kê số lượng thuê bao PRE quá hạn mà không cập nhật}', function (): void {
+    $dryRun = (bool) $this->option('dry-run');
+    $summary = \Scholyx\Modules\Billing\Services\VipEntitlementService::expireDueSubscriptions(
+        DatabaseConnection::getInstance(),
+        $dryRun
+    );
+    $this->line(json_encode($summary, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+})->purpose('Automatically mark overdue active PRE/VIP subscriptions in dang_ky_pre as expired');
+
+Schedule::command('scholyx:vip-expire-due')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();
+
 Artisan::command('rag:pgvector-sync {--dim=768 : Target vector dimension (768/1536 -> vector, >2000 -> halfvec)}', function (): int {
     $dim = max(64, min(4000, (int) $this->option('dim')));
     $db = \Illuminate\Support\Facades\DB::connection('pgsql');

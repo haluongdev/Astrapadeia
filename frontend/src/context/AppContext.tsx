@@ -1680,7 +1680,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const createPendingQRTransaction = async (
     planId: string,
     method: 'vietqr' | 'momo' | 'zalopay' | 'vnpay',
-    coupon?: string
+    _coupon?: string
   ): Promise<Transaction> => {
     if (!canInitiateStudentVipCheckout(currentUser)) {
       throw new Error('Vui lòng đăng nhập tài khoản học sinh trước khi đăng ký gói VIP.');
@@ -1711,20 +1711,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Fallback below if catalog fetch fails
     }
     targetPlan = targetPlan || plansMap[planId] || plansMap['PRE_90'];
-    let discount = 0;
-    if (coupon?.toUpperCase() === 'ASTRA2025' || coupon?.toUpperCase() === 'SCHOLYX2025') {
-      discount = Math.round(targetPlan.price * 0.2);
-    } else if (coupon?.toUpperCase() === 'VIP20') {
-      discount = 20000;
-    }
-    const finalAmount = Math.max(0, targetPlan.price - discount);
     const txnCode = Math.floor(100000 + Math.random() * 900000);
     const clientRef = `TXN-${txnCode}`;
     const transferSyntax = `ASTRAPEIDIA VIP ${txnCode}`;
-    const invoiceNum = `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const invoiceNum = `INV-${clientRef.replace(/[^A-Za-z0-9]/g, '').slice(-8).toUpperCase()}`;
 
-    // Tạo giao dịch mô phỏng thật trên PostgreSQL (tôn trọng PAYMENT_SIMULATION_ENABLED & auth)
-    await preApi.createDemo({ clientReference: clientRef, planCode: planId, method });
+    // Tạo giao dịch mô phỏng thật trên PostgreSQL (giá & thời hạn luôn do máy chủ quyết định từ `goi_pre`)
+    const created = await preApi.createDemo({ clientReference: clientRef, planCode: planId, method });
+    const serverAmount = Number(created?.transaction?.amount_vnd);
+    const finalAmount =
+      Number.isFinite(serverAmount) && serverAmount >= 0 ? Math.round(serverAmount) : Math.max(0, targetPlan.price);
+    const expiresAtIso =
+      created?.transaction?.expires_at || new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    const expiresDisplay = new Date(expiresAtIso).toLocaleTimeString('vi-VN');
 
     const bankDetails = method === 'momo'
       ? { name: MOCK_PAYMENT_CONFIG.momo.accountName, num: MOCK_PAYMENT_CONFIG.momo.walletPhone }
@@ -1741,7 +1740,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       durationDays: targetPlan.days,
       isDemo: true,
       amountVND: finalAmount,
-      discountVND: discount,
+      discountVND: 0,
       paymentMethod: method,
       status: 'pending',
       createdAt: new Date().toLocaleString('vi-VN'),
@@ -1750,7 +1749,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       bankName: bankDetails.name,
       accountNumber: bankDetails.num,
       vatAmount: Math.round(finalAmount * 0.1 / 1.1),
-      expiresAt: new Date(Date.now() + 15 * 60 * 1000).toLocaleTimeString('vi-VN'),
+      expiresAt: expiresDisplay,
+      expiresAtIso,
       customerNote: 'Đang chờ xác nhận thanh toán Demo trên máy chủ'
     };
 

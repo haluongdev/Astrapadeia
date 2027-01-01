@@ -115,8 +115,10 @@ Route::prefix('admin')->middleware('auth:scholyx')->group(static function (): vo
             ->middleware('scholyx.permission:system.deletions');
 
         Route::prefix('vip')->group(static function (): void {
+            Route::get('/overview', [BillingApiController::class, 'overview'])
+                ->middleware('scholyx.permission:vip.plans,vip.transactions,vip.revenue');
+
             Route::middleware('scholyx.permission:vip.plans')->group(static function (): void {
-                Route::get('/overview', [BillingApiController::class, 'overview']);
                 Route::get('/plans', [BillingApiController::class, 'listPlans']);
                 Route::post('/plans', [BillingApiController::class, 'createPlan']);
                 Route::patch('/plans/{id}', [BillingApiController::class, 'updatePlan']);
@@ -131,15 +133,18 @@ Route::prefix('admin')->middleware('auth:scholyx')->group(static function (): vo
                 Route::post('/subscriptions/manual-grant', [BillingApiController::class, 'manualGrantSubscription']);
                 Route::post('/subscriptions/{id}/revoke', [BillingApiController::class, 'revokeSubscription']);
                 Route::get('/transactions', [BillingApiController::class, 'transactions']);
+                Route::get('/transactions.csv', [BillingApiController::class, 'transactionsCsv']);
                 Route::get('/transactions-detailed', [BillingApiController::class, 'transactionsDetailed']);
+                Route::post('/transactions/reconcile', [BillingApiController::class, 'reconcileAction']);
+                Route::post('/transactions/{id}/cancel-pending', [BillingApiController::class, 'cancelPendingTransaction']);
                 Route::get('/transactions/{id}', [BillingApiController::class, 'transactionDetail']);
                 Route::get('/reconciliation', [BillingApiController::class, 'reconciliation']);
-                Route::post('/transactions/reconcile', [BillingApiController::class, 'reconcileAction']);
                 Route::get('/demo-transactions', [BillingApiController::class, 'demoTransactions']);
             });
 
             Route::middleware('scholyx.permission:vip.revenue')->group(static function (): void {
                 Route::get('/report', [BillingApiController::class, 'report']);
+                Route::get('/report.csv', [BillingApiController::class, 'reportCsv']);
                 Route::get('/report-full', [BillingApiController::class, 'reporting']);
                 Route::get('/reports', [BillingApiController::class, 'reporting']);
             });

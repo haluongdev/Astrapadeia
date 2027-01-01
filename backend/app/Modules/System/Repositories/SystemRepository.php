@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Scholyx\Modules\System\Repositories;
 
 use PDO;
+use Scholyx\Modules\Billing\Services\VipEntitlementService;
 use Scholyx\Shared\Database\DatabaseConnection;
 
 /**
@@ -98,7 +99,19 @@ final class SystemRepository
                  AND created_at < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')), 0)::bigint AS pending_vnd,
                COUNT(*) FILTER (WHERE NOT la_demo AND trang_thai IN ('pending', 'processing', 'khoi_tao', 'cho_thanh_toan')
                  AND created_at >= (CAST(:start_date AS date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
-                 AND created_at < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS pending_transactions
+                 AND created_at < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS pending_transactions,
+               COALESCE(SUM(so_tien_vnd) FILTER (WHERE la_demo AND trang_thai = 'simulated'
+                 AND COALESCE(completed_at, updated_at, created_at) >= (CAST(:start_date AS date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                 AND COALESCE(completed_at, updated_at, created_at) < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')), 0)::bigint AS demo_completed_vnd,
+               COUNT(*) FILTER (WHERE la_demo AND trang_thai = 'simulated'
+                 AND COALESCE(completed_at, updated_at, created_at) >= (CAST(:start_date AS date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                 AND COALESCE(completed_at, updated_at, created_at) < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS demo_completed_count,
+               COALESCE(SUM(so_tien_vnd) FILTER (WHERE la_demo AND trang_thai = 'pending'
+                 AND created_at >= (CAST(:start_date AS date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                 AND created_at < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')), 0)::bigint AS demo_pending_vnd,
+               COUNT(*) FILTER (WHERE la_demo AND trang_thai = 'pending'
+                 AND created_at >= (CAST(:start_date AS date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                 AND created_at < ((CAST(:end_date AS date) + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS demo_pending_count
              FROM giao_dich"
         );
         $revStmt->execute([
@@ -180,6 +193,29 @@ final class SystemRepository
             'transactions' => (int)$r['transactions'],
         ], $dailyRevStmt->fetchAll(PDO::FETCH_ASSOC));
 
+        $dailyDemoStmt = $this->pdo->prepare(
+            "SELECT
+               to_char(gs.day, 'YYYY-MM-DD') AS date,
+               COALESCE(SUM(t.so_tien_vnd), 0)::bigint AS amount_vnd,
+               COUNT(t.id)::int AS transactions
+             FROM generate_series(CAST(:start_date AS date), CAST(:end_date AS date), INTERVAL '1 day') AS gs(day)
+             LEFT JOIN giao_dich t
+               ON t.la_demo
+              AND t.trang_thai = 'simulated'
+              AND (COALESCE(t.completed_at, t.updated_at, t.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = gs.day::date
+             GROUP BY gs.day
+             ORDER BY gs.day ASC"
+        );
+        $dailyDemoStmt->execute([
+            ':start_date' => $range['start'],
+            ':end_date' => $range['end'],
+        ]);
+        $dailyDemoBilling = array_map(static fn(array $r): array => [
+            'date' => (string)$r['date'],
+            'amountVnd' => (int)$r['amount_vnd'],
+            'transactions' => (int)$r['transactions'],
+        ], $dailyDemoStmt->fetchAll(PDO::FETCH_ASSOC));
+
         // Một truy vấn tổng hợp duy nhất (0 N+1, chỉ đọc) cho sức khỏe học liệu, RAG và phản hồi.
         // Đếm DISTINCT bài giảng (b.ma_bai_giang là PK) khi gộp trạng thái in_review/scheduled từ cms_lesson_revisions.
         $opsHealth = $this->pdo->query(
@@ -245,6 +281,14 @@ final class SystemRepository
                 'pendingTransactions' => (int)($revRow['pending_transactions'] ?? 0),
                 'currency' => 'VND',
             ],
+            'demoBilling' => [
+                'completedVnd' => (int)($revRow['demo_completed_vnd'] ?? 0),
+                'completedCount' => (int)($revRow['demo_completed_count'] ?? 0),
+                'pendingVnd' => (int)($revRow['demo_pending_vnd'] ?? 0),
+                'pendingCount' => (int)($revRow['demo_pending_count'] ?? 0),
+                'currency' => 'VND',
+            ],
+            'paymentRuntime' => VipEntitlementService::paymentRuntimeStatus($this->pdo),
             'conversion' => [
                 'total_students' => (int)($convRow['total_students'] ?? 0),
                 'active_pre' => (int)($convRow['active_pre'] ?? 0),
@@ -252,6 +296,7 @@ final class SystemRepository
             ],
             'dailyActivity' => $dailyActivity,
             'dailyRevenue' => $dailyRevenue,
+            'dailyDemoBilling' => $dailyDemoBilling,
             'contentHealth' => [
                 'lessons' => [
                     'total' => (int)($opsHealth['lessons_total'] ?? 0),

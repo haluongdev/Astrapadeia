@@ -120,16 +120,25 @@ export function evaluateVipCheckoutGate(opts: {
 }
 
 /**
- * Chuẩn hóa thông báo lỗi thanh toán gói PRE/VIP khi Backend trả mã `VIP_SALES_DISABLED` (403).
+ * Chuẩn hóa thông báo lỗi thanh toán gói PRE/VIP khi Backend trả mã `VIP_SALES_DISABLED`, `QR_EXPIRED` hoặc `PAYMENT_SIMULATION_DISABLED`.
  */
 export function formatVipCheckoutError(error: unknown, fallback = 'Không xử lý được giao dịch'): string {
   const errObj = error as { code?: string; message?: string } | null | undefined;
   if (errObj?.code === 'VIP_SALES_DISABLED') {
     return 'Hệ thống đang tạm ngưng mở bán gói PRE/VIP theo cấu hình quản trị viên. Vui lòng quay lại sau.';
   }
+  if (errObj?.code === 'QR_EXPIRED') {
+    return 'Mã QR thanh toán đã hết hạn (quá 15 phút). Vui lòng bấm "Tạo mã QR mới" để tiếp tục.';
+  }
+  if (errObj?.code === 'PAYMENT_SIMULATION_DISABLED') {
+    return 'Chế độ thanh toán mô phỏng (Demo) đang bị tắt bởi cấu hình máy chủ.';
+  }
   if (error instanceof Error && error.message.trim() !== '') {
     if (error.message.includes('VIP_SALES_DISABLED')) {
       return 'Hệ thống đang tạm ngưng mở bán gói PRE/VIP theo cấu hình quản trị viên. Vui lòng quay lại sau.';
+    }
+    if (error.message.includes('QR_EXPIRED')) {
+      return 'Mã QR thanh toán đã hết hạn (quá 15 phút). Vui lòng bấm "Tạo mã QR mới" để tiếp tục.';
     }
     return error.message;
   }

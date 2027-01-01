@@ -248,6 +248,7 @@ export interface ApiStudentTransactionRow {
   is_demo?: boolean | null;
   created_at?: string | null;
   demo_completed_at?: string | null;
+  expires_at?: string | null;
 }
 
 /**
@@ -260,13 +261,15 @@ export function mapServerTransactionToUi(
 ): Transaction {
   const rawStatus = String(row.status || 'pending').toLowerCase();
   const status: Transaction['status'] =
-    rawStatus === 'simulated' || rawStatus === 'paid'
+    rawStatus === 'simulated' || rawStatus === 'paid' || rawStatus === 'thanh_cong'
       ? 'success'
-      : rawStatus === 'refunded'
+      : rawStatus === 'refunded' || rawStatus === 'da_hoan_tien'
         ? 'refunded'
-        : rawStatus === 'failed' || rawStatus === 'cancelled'
-          ? 'failed'
-          : 'pending';
+        : rawStatus === 'expired' || rawStatus === 'het_han'
+          ? 'expired'
+          : rawStatus === 'failed' || rawStatus === 'cancelled' || rawStatus === 'that_bai' || rawStatus === 'da_huy'
+            ? 'failed'
+            : 'pending';
 
   const rawMethod = String(row.payment_method || 'vietqr').toLowerCase();
   const paymentMethod: Transaction['paymentMethod'] =
@@ -301,6 +304,8 @@ export function mapServerTransactionToUi(
     status,
     createdAt: formatTs(row.created_at) || '—',
     completedAt: formatTs(row.demo_completed_at),
+    expiresAt: formatTs(row.expires_at),
+    expiresAtIso: row.expires_at ? String(row.expires_at) : undefined,
     invoiceNumber: `INV-${displayId.replace(/[^A-Za-z0-9]/g, '').slice(-8).toUpperCase()}`,
     vatAmount: Math.round((amountVND * 0.1) / 1.1),
     approvedBy:

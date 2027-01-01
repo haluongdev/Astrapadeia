@@ -6,6 +6,7 @@ namespace Scholyx\Modules\Billing\Gateways;
 
 use App\Validation\ScholyxFormat;
 use PDO;
+use Scholyx\Modules\Billing\Services\VipEntitlementService;
 use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Config\Env;
 use Scholyx\Shared\Database\UnitOfWork;
@@ -206,24 +207,29 @@ final class PaymentWebhookService
                 $providerTxId = (string)(($rawSignatureVerified ? ($payload['providerTransactionId'] ?? null) : null) ?? $eventId);
                 $durationDays = (int)$txRow['duration_days'];
                 $maGoi = (string)$txRow['ma_goi'];
-                // Serialize renewals across different transactions for the same account.
-                UnitOfWork::acquireAdvisoryLock($pdo, 20261203, UnitOfWork::hashUuidToInt($accountId));
-                $expiry = $pdo->prepare("SELECT max(ngay_het_han) FROM dang_ky_pre
-                    WHERE ma_tai_khoan=:acc AND trang_thai='active' AND ngay_het_han>now()");
-                $expiry->execute([':acc' => $accountId]);
-                $previousExpiry = $expiry->fetchColumn() ?: null;
-                $maDangKy = 'SUB_' . strtoupper(bin2hex(random_bytes(6)));
-                $insSub = $pdo->prepare(
-                    "INSERT INTO dang_ky_pre(ma_dang_ky,ma_tai_khoan,ma_goi,ngay_bat_dau,ngay_het_han,trang_thai,nguon_kich_hoat)
-                     SELECT :id,:acc,:goi,window_start,window_start + make_interval(days => CAST(:days AS int)), 'active','thanh_toan'
-                     FROM (SELECT greatest(now(), CAST(:expiry AS timestamptz)) AS window_start) w"
+
+                // Hợp nhất kích hoạt/gia hạn qua VipEntitlementService để bảo toàn bất biến duy nhất 1 dòng `active`
+                // và ghi đầy đủ `ma_thanh_toan` trong `dang_ky_pre`.
+                $sub = VipEntitlementService::activateOrExtendSubscription(
+                    $pdo,
+                    $accountId,
+                    $maGoi,
+                    $durationDays,
+                    'thanh_toan',
+                    $txId
                 );
-                $insSub->execute([':id'=>$maDangKy, ':acc'=>$accountId, ':goi'=>$maGoi,
-                    ':days'=>$durationDays, ':expiry'=>$previousExpiry]);
+                $maDangKy = $sub['ma_dang_ky'];
+                $isRenewal = (bool)$sub['isRenewal'];
+
                 $pdo->prepare("UPDATE giao_dich SET trang_thai='paid', la_demo=false, nha_cung_cap=:prov, ma_tham_chieu_cong=:ref,
                     paid_at=now(),completed_at=now(),updated_at=now(),ma_dang_ky=:sub,da_kich_hoat=true,loai_giao_dich=:kind
-                    WHERE id=:id")->execute([':prov'=>$provider, ':ref'=>$providerTxId, ':sub'=>$maDangKy,
-                        ':kind'=>$previousExpiry === null ? 'mua_goi' : 'gia_han', ':id'=>$txId]);
+                    WHERE id=:id")->execute([
+                        ':prov' => $provider,
+                        ':ref' => $providerTxId,
+                        ':sub' => $maDangKy,
+                        ':kind' => $isRenewal ? 'gia_han' : 'mua_goi',
+                        ':id' => $txId,
+                    ]);
 
                 $audit->record($accountId, 'VIP_PAYMENT_CONFIRMED', $txId, [
                     'provider' => $provider,
@@ -231,6 +237,8 @@ final class PaymentWebhookService
                     'amountVnd' => $amountVnd,
                     'subscriptionId' => $maDangKy,
                     'planCode' => $maGoi,
+                    'isRenewal' => $isRenewal,
+                    'expiresAt' => $sub['expiresAt'],
                 ]);
 
                 return [
@@ -243,6 +251,8 @@ final class PaymentWebhookService
                     'subscriptionActivated' => true,
                     'subscriptionId' => $maDangKy,
                     'planCode' => $maGoi,
+                    'isRenewal' => $isRenewal,
+                    'expiresAt' => $sub['expiresAt'],
                 ];
             }
 

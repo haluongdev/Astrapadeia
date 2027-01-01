@@ -433,12 +433,13 @@ export interface Transaction {
   amountVND: number;
   discountVND: number;
   paymentMethod: 'vnpay' | 'momo' | 'zalopay' | 'credit' | 'vietqr';
-  status: 'success' | 'pending' | 'failed' | 'refunded';
+  status: 'success' | 'pending' | 'expired' | 'failed' | 'refunded';
   createdAt: string;
   completedAt?: string;
   qrCodeUrl?: string;
   transferSyntax?: string;
   expiresAt?: string;
+  expiresAtIso?: string;
   approvedBy?: string;
   invoiceNumber?: string;
   accountNumber?: string;

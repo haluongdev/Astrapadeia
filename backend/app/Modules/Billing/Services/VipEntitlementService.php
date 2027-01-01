@@ -36,6 +36,89 @@ final class VipEntitlementService
         return (bool) config('services.payment.simulation_enabled', true);
     }
 
+    public static function hasAnyRealProviderConfigured(): bool
+    {
+        $payos = trim((string) config('services.payment.payos.checksum_key', ''));
+        $vnpay = trim((string) config('services.payment.vnpay.hash_secret', ''));
+        $momo = trim((string) config('services.payment.momo.secret_key', ''));
+        $shared = trim((string) config('services.payment.webhook_secret', ''));
+
+        return $payos !== '' || $vnpay !== '' || $momo !== '' || $shared !== '';
+    }
+
+    /**
+     * Trạng thái cấu hình vận hành cổng thanh toán (chỉ đọc, không lộ khóa bí mật).
+     *
+     * @return array{
+     *   mode: 'simulation'|'production',
+     *   configuredMode: string,
+     *   simulationEnabled: bool,
+     *   salesEnabled: bool,
+     *   providerConfigured: bool,
+     *   providers: array{payos: bool, vnpay: bool, momo: bool}
+     * }
+     */
+    public static function paymentRuntimeStatus(PDO $pdo): array
+    {
+        $simEnabled = self::isSimulationEnabled();
+        return [
+            'mode' => $simEnabled ? 'simulation' : 'production',
+            'configuredMode' => (string) config('services.payment.mode', 'simulation'),
+            'simulationEnabled' => $simEnabled,
+            'salesEnabled' => StudentBillingService::isVipSalesEnabled($pdo),
+            'providerConfigured' => self::hasAnyRealProviderConfigured(),
+            'providers' => [
+                'payos' => trim((string) config('services.payment.payos.checksum_key', '')) !== '',
+                'vnpay' => trim((string) config('services.payment.vnpay.hash_secret', '')) !== '',
+                'momo' => trim((string) config('services.payment.momo.secret_key', '')) !== '',
+            ],
+        ];
+    }
+
+    /**
+     * Đồng bộ chuyển các thuê bao PRE đã quá hạn (`trang_thai = 'active' AND ngay_het_han <= NOW()`) sang `'expired'`.
+     * Dùng cho Scheduled Job `scholyx:vip-expire-due` (chạy định kỳ mỗi 5 phút).
+     *
+     * @return array{dryRun: bool, dueCount: int, expiredCount: int, expiredIds: array<int, string>, checkedAt: string}
+     */
+    public static function expireDueSubscriptions(PDO $pdo, bool $dryRun = false): array
+    {
+        if ($dryRun) {
+            $stmt = $pdo->query(
+                "SELECT ma_dang_ky
+                 FROM dang_ky_pre
+                 WHERE trang_thai = 'active'
+                   AND ngay_het_han <= NOW()
+                 ORDER BY ngay_het_han ASC"
+            );
+            $ids = $stmt ? array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)) : [];
+            return [
+                'dryRun' => true,
+                'dueCount' => count($ids),
+                'expiredCount' => 0,
+                'expiredIds' => $ids,
+                'checkedAt' => gmdate('Y-m-d\TH:i:s.000\Z'),
+            ];
+        }
+
+        $stmt = $pdo->query(
+            "UPDATE dang_ky_pre
+             SET trang_thai = 'expired'
+             WHERE trang_thai = 'active'
+               AND ngay_het_han <= NOW()
+             RETURNING ma_dang_ky"
+        );
+        $ids = $stmt ? array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)) : [];
+
+        return [
+            'dryRun' => false,
+            'dueCount' => count($ids),
+            'expiredCount' => count($ids),
+            'expiredIds' => $ids,
+            'checkedAt' => gmdate('Y-m-d\TH:i:s.000\Z'),
+        ];
+    }
+
     /**
      * Chuẩn hóa mã gói từ client (`plan-comet`, `PRE_30`, hoặc UUID `goi_pre.id`) thành dòng `goi_pre`.
      *
@@ -243,6 +326,7 @@ final class VipEntitlementService
                 "UPDATE dang_ky_pre
                  SET ma_goi = :goi,
                      ngay_het_han = ngay_het_han + make_interval(days => CAST(:days AS int)),
+                     nguon_kich_hoat = CASE WHEN :source = 'thanh_toan' THEN 'thanh_toan' ELSE nguon_kich_hoat END,
                      ma_thanh_toan = COALESCE(:pay_ref, ma_thanh_toan)
                  WHERE ma_dang_ky = :id
                  RETURNING ma_dang_ky, ma_goi, ngay_bat_dau, ngay_het_han"
@@ -250,6 +334,7 @@ final class VipEntitlementService
             $upd->execute([
                 ':goi' => $maGoi,
                 ':days' => $durationDays,
+                ':source' => $source,
                 ':pay_ref' => $paymentRef,
                 ':id' => $primaryId,
             ]);

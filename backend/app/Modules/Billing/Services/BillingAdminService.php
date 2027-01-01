@@ -6,6 +6,7 @@ namespace Scholyx\Modules\Billing\Services;
 
 use App\Validation\ScholyxFormat;
 use PDO;
+use Scholyx\Modules\Auth\Repositories\AccountRepository;
 use Scholyx\Modules\Billing\Repositories\BillingAdminRepository;
 use Scholyx\Shared\Audit\AuditLogRepository;
 use Scholyx\Shared\Database\DatabaseConnection;
@@ -21,8 +22,10 @@ use Scholyx\Shared\Validation\Guards;
  */
 final class BillingAdminService
 {
-    public const TRANSACTION_STATUSES = ['pending', 'paid', 'failed', 'cancelled', 'refunded'];
-    public const DETAILED_TRANSACTION_STATUSES = ['pending', 'paid', 'failed', 'cancelled', 'refunded', 'simulated'];
+    public const TRANSACTION_STATUSES = ['pending', 'paid', 'failed', 'cancelled', 'expired', 'refunded'];
+    public const DETAILED_TRANSACTION_STATUSES = ['pending', 'paid', 'failed', 'cancelled', 'expired', 'refunded', 'simulated'];
+    public const DEMO_TRANSACTION_STATUSES = ['pending', 'overdue_pending', 'simulated', 'expired', 'cancelled', 'failed'];
+    public const SUBSCRIPTION_FILTER_STATUSES = ['active', 'expired', 'expiring_soon', 'revoked', 'refunded'];
     public const MAX_PLAN_DURATION_DAYS = 3650;
 
     public const NOTES = [
@@ -43,18 +46,42 @@ final class BillingAdminService
     }
 
     /**
+     * Trả dữ liệu tổng quan VIP theo đúng phân quyền RBAC 3 quyền con:
+     * - `vip.plans`: trả `plans`
+     * - `vip.transactions`: trả `transactions`
+     * - `vip.revenue`: trả `monthlyRevenue`
+     * Tài khoản có đủ 3 quyền (như `qtv`) vẫn nhận đầy đủ cả 3 trường; role tách quyền không bị lộ dữ liệu chéo.
+     *
      * @return array<string, mixed>
      */
-    public function overview(mixed $rawStatus = null): array
+    public function overview(string $actorId, mixed $rawStatus = null): array
     {
         $status = Guards::optionalString($rawStatus, 20);
-        $repo = new BillingAdminRepository(DatabaseConnection::getInstance());
-        return [
-            'plans' => $repo->listPlans(),
-            'transactions' => $repo->transactions($status),
-            'monthlyRevenue' => $repo->monthlyRevenue(),
+        if ($status !== '' && !in_array($status, self::TRANSACTION_STATUSES, true)) {
+            throw new BadRequestException('Bộ lọc không hợp lệ');
+        }
+        $pdo = DatabaseConnection::getInstance();
+        $accounts = new AccountRepository($pdo);
+        $repo = new BillingAdminRepository($pdo);
+
+        $canPlans = $accounts->hasPermission($actorId, 'vip.plans');
+        $canTransactions = $accounts->hasPermission($actorId, 'vip.transactions');
+        $canRevenue = $accounts->hasPermission($actorId, 'vip.revenue');
+
+        $result = [
+            'paymentRuntime' => VipEntitlementService::paymentRuntimeStatus($pdo),
             'note' => self::NOTES['transactions'],
         ];
+        if ($canPlans) {
+            $result['plans'] = $repo->listPlans();
+        }
+        if ($canTransactions) {
+            $result['transactions'] = $repo->transactions($status);
+        }
+        if ($canRevenue) {
+            $result['monthlyRevenue'] = $repo->monthlyRevenue();
+        }
+        return $result;
     }
 
     /**
@@ -68,6 +95,11 @@ final class BillingAdminService
         $priceVnd = isset($body['priceVnd']) && is_int($body['priceVnd']) ? $body['priceVnd'] : -1;
         $description = isset($body['description']) && is_string($body['description']) ? mb_substr($body['description'], 0, 1000) : '';
         $benefits = $body['benefits'] ?? [];
+        $rawCode = isset($body['code']) && is_string($body['code']) ? strtoupper(trim($body['code'])) : '';
+        $customCode = $rawCode !== '' ? $rawCode : null;
+        $sortOrder = isset($body['sortOrder']) && is_int($body['sortOrder'])
+            ? max(0, min(9999, $body['sortOrder']))
+            : 0;
 
         if (
             mb_strlen($name) < 2
@@ -76,20 +108,27 @@ final class BillingAdminService
             || $durationDays > self::MAX_PLAN_DURATION_DAYS
             || $priceVnd < 0
             || !is_array($benefits)
+            || ($customCode !== null && !preg_match('/^[A-Z0-9_-]{3,40}$/', $customCode))
         ) {
             throw new BadRequestException('Thông tin gói VIP không hợp lệ');
         }
 
-        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $name, $durationDays, $priceVnd, $description, $benefits): array {
+        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $name, $durationDays, $priceVnd, $description, $benefits, $customCode, $sortOrder): array {
             $repo = new BillingAdminRepository($pdo);
+            if ($customCode !== null && $repo->planCodeExists($customCode)) {
+                throw new ConflictException('Mã gói PRE đã tồn tại trong danh mục');
+            }
             $plan = $repo->createPlan([
+                'code' => $customCode,
                 'name' => $name,
                 'durationDays' => $durationDays,
                 'priceVnd' => $priceVnd,
                 'description' => $description,
                 'benefitsJson' => json_encode($benefits, JSON_UNESCAPED_UNICODE) ?: '{}',
+                'sortOrder' => $sortOrder,
             ]);
             (new AuditLogRepository($pdo))->record($actorId, 'VIP_PLAN_CREATE', (string)$plan['id'], [
+                'code' => $plan['code'] ?? $customCode,
                 'name' => $name,
                 'priceVnd' => $priceVnd,
                 'durationDays' => $durationDays,
@@ -280,7 +319,7 @@ final class BillingAdminService
     public function subscriptions(array $query): array
     {
         $status = trim((string)($query['status'] ?? ''));
-        if ($status !== '' && !in_array($status, ['active', 'expired', 'revoked', 'refunded'], true)) {
+        if ($status !== '' && !in_array($status, self::SUBSCRIPTION_FILTER_STATUSES, true)) {
             throw new BadRequestException('Trạng thái đăng ký PRE không hợp lệ');
         }
         $q = mb_substr(trim((string)($query['q'] ?? '')), 0, 120);
@@ -418,6 +457,10 @@ final class BillingAdminService
             if ((string)$existing['trang_thai'] !== 'active') {
                 throw new ConflictException('Chỉ có thể thu hồi gói PRE đang ở trạng thái hoạt động (active)');
             }
+            $expTs = strtotime((string)($existing['ngay_het_han'] ?? ''));
+            if ($expTs !== false && $expTs <= time()) {
+                throw new ConflictException('Gói PRE này đã hết hạn, không cần thu hồi');
+            }
 
             $accountId = (string)$existing['ma_tai_khoan'];
             UnitOfWork::acquireAdvisoryLock($pdo, 20261203, UnitOfWork::hashUuidToInt($accountId));
@@ -458,7 +501,7 @@ final class BillingAdminService
 
     /**
      * @param array<string, mixed> $query
-     * @return array{items: array<int, array<string, mixed>>, total: int, page: int, limit: int, providerConfigured: bool, note: string}
+     * @return array{items: array<int, array<string, mixed>>, total: int, page: int, limit: int, range: array<string, mixed>, providerConfigured: bool, note: string}
      */
     public function transactionsDetailed(array $query): array
     {
@@ -466,42 +509,120 @@ final class BillingAdminService
         if ($status !== '' && !in_array($status, self::DETAILED_TRANSACTION_STATUSES, true)) {
             throw new BadRequestException('Bộ lọc trạng thái không hợp lệ');
         }
+        $method = Guards::optionalString($query['method'] ?? null, 30);
         $account = mb_substr(trim((string)($query['account'] ?? '')), 0, 120);
-        $days = self::dayWindow($query['days'] ?? 90);
+        $range = self::parseReportRange($query);
         $pagination = Guards::parsePagination($query['page'] ?? 1, $query['limit'] ?? 50, [
             'defaultLimit' => 50,
             'maxLimit' => 100,
         ]);
 
         $repo = new BillingAdminRepository(DatabaseConnection::getInstance());
-        $data = $repo->transactionsDetailed($status, $account, $days, $pagination['page'], $pagination['limit']);
+        $data = $repo->transactionsDetailed(
+            $status,
+            $account,
+            $range['start'],
+            $range['end'],
+            $pagination['page'],
+            $pagination['limit'],
+            $method
+        );
         return [
             'items' => $data['items'],
             'total' => $data['total'],
             'page' => $data['page'],
             'limit' => $data['limit'],
-            'providerConfigured' => false,
+            'range' => $range,
+            'providerConfigured' => VipEntitlementService::hasAnyRealProviderConfigured(),
             'note' => self::NOTES['detailed'],
         ];
     }
 
     /**
-     * @return array{items: array<int, array<string, mixed>>, stalePending: array<int, array<string, mixed>>, requiresProviderConnection: bool, checkedAt: string, note: string}
+     * QTV hủy/đóng giao dịch `pending` treo quá 15 phút (`vip.transactions`, có ghi audit_logs).
+     *
+     * @param array<string, mixed> $body
+     * @return array{ok: bool, transaction: array<string, mixed>}
+     */
+    public function cancelPendingTransaction(string $actorId, string $transactionId, array $body): array
+    {
+        if (!ScholyxFormat::matches($transactionId, ScholyxFormat::UUID)) {
+            throw new BadRequestException('ID giao dịch không hợp lệ');
+        }
+
+        $reason = isset($body['reason']) && is_string($body['reason']) ? trim($body['reason']) : '';
+        if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
+            throw new BadRequestException('Cần nhập lý do đóng giao dịch treo quá hạn (5–500 ký tự)');
+        }
+
+        $rawTargetStatus = isset($body['status']) && is_string($body['status']) ? strtolower(trim($body['status'])) : 'cancelled';
+        if (!in_array($rawTargetStatus, ['cancelled', 'expired'], true)) {
+            throw new BadRequestException('Trạng thái đóng chỉ chấp nhận cancelled hoặc expired');
+        }
+
+        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($actorId, $transactionId, $reason, $rawTargetStatus): array {
+            $repo = new BillingAdminRepository($pdo);
+            $existing = $repo->findTransactionForCancelPending($transactionId);
+            if ($existing === null) {
+                throw new NotFoundException('Không tìm thấy giao dịch');
+            }
+            if (!in_array((string)$existing['trang_thai'], ['pending', 'processing', 'khoi_tao', 'cho_thanh_toan'], true)) {
+                throw new ConflictException('Chỉ có thể đóng giao dịch đang ở trạng thái chờ (pending)');
+            }
+            if (!$existing['is_stale'] && (float)$existing['pending_minutes'] < 15.0) {
+                throw new ConflictException(
+                    'Giao dịch chưa quá 15 phút chờ thanh toán, không thể hủy sớm.',
+                    'PENDING_NOT_STALE'
+                );
+            }
+
+            $note = sprintf('[QTV đóng treo] %s', $reason);
+            $updated = $repo->markPendingTransactionClosed($transactionId, $rawTargetStatus, $note);
+            if ($updated === null) {
+                throw new ConflictException('Không thể cập nhật giao dịch');
+            }
+
+            (new AuditLogRepository($pdo))->record($actorId, 'VIP_PENDING_TRANSACTION_CANCELLED', $transactionId, [
+                'accountId' => $existing['account_id'],
+                'accountEmail' => $existing['email'],
+                'accountName' => $existing['full_name'],
+                'maGiaoDich' => $existing['ma_giao_dich'],
+                'clientReference' => $existing['client_reference'],
+                'isDemo' => $existing['la_demo'],
+                'amountVnd' => (int)$existing['so_tien_vnd'],
+                'previousStatus' => $existing['trang_thai'],
+                'newStatus' => $rawTargetStatus,
+                'pendingMinutes' => $existing['pending_minutes'],
+                'reason' => $reason,
+            ]);
+
+            return [
+                'ok' => true,
+                'transaction' => $updated,
+            ];
+        });
+    }
+
+    /**
+     * @return array{items: array<int, array<string, mixed>>, stalePending: array<int, array<string, mixed>>, demoStalePending: array<int, array<string, mixed>>, requiresProviderConnection: bool, checkedAt: string, note: string}
      */
     public function reconciliation(?string $actorId = null, bool $recordAudit = false): array
     {
         $pdo = DatabaseConnection::getInstance();
         $repo = new BillingAdminRepository($pdo);
         $items = $repo->stalePendingTransactions();
+        $demoStale = $repo->staleDemoPendingTransactions();
         if ($recordAudit && $actorId !== null && $actorId !== '') {
             (new AuditLogRepository($pdo))->record($actorId, 'VIP_TRANSACTION_RECONCILE_CHECK', null, [
                 'stalePendingCount' => count($items),
+                'demoStalePendingCount' => count($demoStale),
             ]);
         }
         return [
             'items' => $items,
             'stalePending' => $items,
-            'requiresProviderConnection' => true,
+            'demoStalePending' => $demoStale,
+            'requiresProviderConnection' => !VipEntitlementService::hasAnyRealProviderConfigured(),
             'checkedAt' => gmdate('Y-m-d\TH:i:s.000\Z'),
             'note' => self::NOTES['reconciliation'],
         ];
@@ -513,35 +634,225 @@ final class BillingAdminService
      */
     public function reporting(array $query): array
     {
-        $days = self::dayWindow($query['days'] ?? 90);
-        $repo = new BillingAdminRepository(DatabaseConnection::getInstance());
-        $daily = $repo->revenueByPeriod('YYYY-MM-DD', $days);
-        $monthly = $repo->revenueByPeriod('YYYY-MM', $days);
+        $range = self::parseReportRange($query);
+        $pdo = DatabaseConnection::getInstance();
+        $repo = new BillingAdminRepository($pdo);
+        $daily = $repo->revenueByPeriodRange('YYYY-MM-DD', $range['start'], $range['end']);
+        $monthly = $repo->revenueByPeriodRange('YYYY-MM', $range['start'], $range['end']);
+        $dailySeries = $repo->dailyDualSeries($range['start'], $range['end']);
         $conversion = $repo->conversion();
-        $summary = $repo->revenueSummary($days);
+        $summary = $repo->revenueSummaryRange($range['start'], $range['end'], $range['days']);
+        $demoSummary = $repo->demoSummaryRange($range['start'], $range['end']);
+        $planBreakdown = $repo->planBreakdown($range['start'], $range['end']);
+        $methodBreakdown = $repo->methodBreakdown($range['start'], $range['end']);
 
         return [
             'daily' => $daily,
             'monthly' => $monthly,
             'byDay' => $daily,
             'byMonth' => $monthly,
+            'dailySeries' => $dailySeries,
             'conversion' => $conversion,
             'summary' => $summary,
+            'demoSummary' => $demoSummary,
+            'planBreakdown' => $planBreakdown,
+            'methodBreakdown' => $methodBreakdown,
+            'range' => $range,
+            'paymentRuntime' => VipEntitlementService::paymentRuntimeStatus($pdo),
             'note' => self::NOTES['reporting'],
         ];
     }
 
     /**
-     * @return array{items: array<int, array<string, mixed>>, simulation: bool, notice: string}
+     * Xuất CSV báo cáo chuỗi ngày Doanh thu Thực vs Hoạt động Demo (`vip.revenue`, múi giờ `Asia/Ho_Chi_Minh`).
+     *
+     * @param array<string, mixed> $query
      */
-    public function demoTransactions(): array
+    public function reportCsv(array $query): string
     {
+        $range = self::parseReportRange($query);
         $repo = new BillingAdminRepository(DatabaseConnection::getInstance());
+        $series = $repo->dailyDualSeries($range['start'], $range['end']);
+
+        $lines = ['date,real_transactions,real_revenue_vnd,demo_completed_count,demo_amount_vnd,demo_pending_count'];
+        foreach ($series as $r) {
+            $lines[] = implode(',', [
+                self::escapeCsvCell($r['date']),
+                self::escapeCsvCell($r['realTransactions']),
+                self::escapeCsvCell($r['realRevenueVnd']),
+                self::escapeCsvCell($r['demoCompletedCount']),
+                self::escapeCsvCell($r['demoAmountVnd']),
+                self::escapeCsvCell($r['demoPendingCount']),
+            ]);
+        }
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Xuất CSV sổ giao dịch theo bộ lọc (`vip.transactions`).
+     *
+     * @param array<string, mixed> $query
+     */
+    public function transactionsCsv(array $query): string
+    {
+        $scope = strtolower(trim((string)($query['scope'] ?? 'all')));
+        if (!in_array($scope, ['all', 'real', 'demo'], true)) {
+            throw new BadRequestException('Phạm vi xuất CSV không hợp lệ (chỉ chấp nhận all, real, demo)');
+        }
+        $status = trim((string)($query['status'] ?? ''));
+        if ($status !== '' && !in_array($status, self::DETAILED_TRANSACTION_STATUSES, true)) {
+            throw new BadRequestException('Bộ lọc trạng thái không hợp lệ');
+        }
+        $method = Guards::optionalString($query['method'] ?? null, 30);
+        $account = mb_substr(trim((string)($query['account'] ?? '')), 0, 120);
+        $range = self::parseReportRange($query);
+
+        $rows = (new BillingAdminRepository(DatabaseConnection::getInstance()))
+            ->listTransactionsForCsv($scope, $status, $method, $account, $range['start'], $range['end'], 10000);
+
+        $lines = ['id,ma_giao_dich,client_reference,channel,email,full_name,plan_name,provider,payment_method,status,amount_vnd,created_at,paid_at,completed_at'];
+        foreach ($rows as $r) {
+            $lines[] = implode(',', [
+                self::escapeCsvCell($r['id'] ?? ''),
+                self::escapeCsvCell($r['ma_giao_dich'] ?? ''),
+                self::escapeCsvCell($r['client_reference'] ?? ''),
+                self::escapeCsvCell(!empty($r['la_demo']) ? 'demo' : 'real'),
+                self::escapeCsvCell($r['email'] ?? ''),
+                self::escapeCsvCell($r['full_name'] ?? ''),
+                self::escapeCsvCell($r['plan_name'] ?? ''),
+                self::escapeCsvCell($r['provider'] ?? ''),
+                self::escapeCsvCell($r['payment_method'] ?? ''),
+                self::escapeCsvCell($r['status'] ?? ''),
+                self::escapeCsvCell($r['amount_vnd'] ?? 0),
+                self::escapeCsvCell(self::toIsoUtc($r['created_at'] ?? null)),
+                self::escapeCsvCell(self::toIsoUtc($r['paid_at'] ?? null)),
+                self::escapeCsvCell(self::toIsoUtc($r['completed_at'] ?? null)),
+            ]);
+        }
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     * @return array<string, mixed>
+     */
+    public function demoTransactions(array $query = []): array
+    {
+        $status = trim((string)($query['status'] ?? ''));
+        if ($status !== '' && !in_array($status, self::DEMO_TRANSACTION_STATUSES, true)) {
+            throw new BadRequestException('Bộ lọc trạng thái giao dịch mô phỏng không hợp lệ');
+        }
+        $method = Guards::optionalString($query['method'] ?? null, 30);
+        $q = mb_substr(trim((string)($query['q'] ?? $query['account'] ?? '')), 0, 120);
+        $pagination = Guards::parsePagination($query['page'] ?? 1, $query['limit'] ?? 20, [
+            'defaultLimit' => 20,
+            'maxLimit' => 100,
+        ]);
+
+        $startDate = null;
+        $endDate = null;
+        $hasRangeInput = (isset($query['start']) && $query['start'] !== '')
+            || (isset($query['end']) && $query['end'] !== '')
+            || (isset($query['days']) && $query['days'] !== '');
+        if ($hasRangeInput) {
+            $range = self::parseReportRange($query);
+            $startDate = $range['start'];
+            $endDate = $range['end'];
+        }
+
+        $repo = new BillingAdminRepository(DatabaseConnection::getInstance());
+        $data = $repo->demoTransactionsPaged($status, $method, $q, $startDate, $endDate, $pagination['page'], $pagination['limit']);
+
         return [
-            'items' => $repo->demoTransactions(),
+            'items' => $data['items'],
+            'total' => $data['total'],
+            'page' => $data['page'],
+            'limit' => $data['limit'],
+            'summary' => $data['summary'],
             'simulation' => true,
             'notice' => 'Danh sách giao dịch mô phỏng từ học sinh. Không cộng vào doanh thu thật.',
         ];
+    }
+
+    /**
+     * Chuẩn hóa khoảng thời gian báo cáo (hỗ trợ cả `days` 1..365 lẫn `start`/`end` YYYY-MM-DD theo Asia/Ho_Chi_Minh).
+     *
+     * @param array<string, mixed> $query
+     * @return array{start: string, end: string, days: int, timezone: string}
+     */
+    public static function parseReportRange(array $query): array
+    {
+        $tz = new \DateTimeZone('Asia/Ho_Chi_Minh');
+        $today = (new \DateTimeImmutable('now', $tz))->format('Y-m-d');
+
+        $rawStart = $query['start'] ?? null;
+        $rawEnd = $query['end'] ?? null;
+        $hasStart = $rawStart !== null && $rawStart !== '';
+        $hasEnd = $rawEnd !== null && $rawEnd !== '';
+
+        if ($hasStart || $hasEnd) {
+            if (!$hasStart) {
+                throw new BadRequestException('Cần cung cấp ngày bắt đầu khi lọc theo ngày kết thúc');
+            }
+            if (!Guards::isIsoDate($rawStart)) {
+                throw new BadRequestException('Ngày bắt đầu không đúng định dạng YYYY-MM-DD');
+            }
+            $start = (string)$rawStart;
+            if ($hasEnd) {
+                if (!Guards::isIsoDate($rawEnd)) {
+                    throw new BadRequestException('Ngày kết thúc không đúng định dạng YYYY-MM-DD');
+                }
+                $end = (string)$rawEnd;
+            } else {
+                $end = $today;
+            }
+            if ($start > $end) {
+                throw new BadRequestException('Khoảng ngày không hợp lệ');
+            }
+            $startDt = new \DateTimeImmutable($start, $tz);
+            $endDt = new \DateTimeImmutable($end, $tz);
+            $spanDays = (int)$startDt->diff($endDt)->days + 1;
+            if ($spanDays > 365) {
+                throw new BadRequestException('Khoảng thời gian báo cáo tối đa là 365 ngày');
+            }
+            return [
+                'start' => $start,
+                'end' => $end,
+                'days' => $spanDays,
+                'timezone' => 'Asia/Ho_Chi_Minh',
+            ];
+        }
+
+        $days = self::dayWindow($query['days'] ?? 90);
+        $endDt = new \DateTimeImmutable($today, $tz);
+        $startDt = $endDt->modify('-' . ($days - 1) . ' days');
+        return [
+            'start' => $startDt->format('Y-m-d'),
+            'end' => $endDt->format('Y-m-d'),
+            'days' => $days,
+            'timezone' => 'Asia/Ho_Chi_Minh',
+        ];
+    }
+
+    private static function escapeCsvCell(mixed $val): string
+    {
+        $str = (string)($val ?? '');
+        if (preg_match('/^[=+\-@\t\r]/', $str)) {
+            $str = "'" . $str;
+        }
+        if (str_contains($str, ',') || str_contains($str, '"') || str_contains($str, "\n") || str_contains($str, "\r")) {
+            return '"' . str_replace('"', '""', $str) . '"';
+        }
+        return $str;
+    }
+
+    private static function toIsoUtc(mixed $raw): string
+    {
+        if ($raw === null || $raw === '') {
+            return '';
+        }
+        $ts = strtotime((string)$raw);
+        return $ts !== false ? gmdate('Y-m-d\TH:i:s.000\Z', $ts) : (string)$raw;
     }
 
     private static function dayWindow(mixed $raw): int

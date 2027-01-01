@@ -221,11 +221,20 @@ final class StudentBillingService
             throw new BadRequestException('Mã giao dịch không hợp lệ');
         }
 
-        return UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId, $reference): array {
+        $result = UnitOfWork::withTransaction(static function (PDO $pdo) use ($accountId, $reference): array {
             $repo = new StudentBillingRepository($pdo);
             $pending = $repo->findPendingPreDemoForUpdate($accountId, $reference);
             if ($pending === null) {
                 throw new ConflictException('Không có giao dịch mô phỏng đang chờ thuộc tài khoản');
+            }
+
+            $isExpired = (string)($pending['trang_thai'] ?? '') === 'expired'
+                || (bool)($pending['is_expired'] ?? false);
+            if ($isExpired) {
+                if ((string)($pending['trang_thai'] ?? '') === 'pending') {
+                    $repo->markPreDemoExpired($accountId, $reference);
+                }
+                return ['__qrExpired' => true];
             }
 
             $lookupKey = (string) ($pending['ma_goi'] ?: ($pending['canonical_plan_code'] ?: ($pending['plan_code'] ?: 'PRE_30')));
@@ -270,6 +279,15 @@ final class StudentBillingService
                 'notice' => 'Mô phỏng thanh toán thành công; đã kích hoạt kỳ hạn VIP trong dang_ky_pre (không thu tiền thật).',
             ];
         });
+
+        if (!empty($result['__qrExpired'])) {
+            throw new ConflictException(
+                'Mã QR thanh toán đã hết hạn (quá 15 phút). Vui lòng tạo mã QR mới để tiếp tục.',
+                'QR_EXPIRED'
+            );
+        }
+
+        return $result;
     }
 
     /**

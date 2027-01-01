@@ -39,9 +39,15 @@ final class StudentBillingRepository
     public function listTransactionsForAccount(string $accountId): array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT t.id,
+            "SELECT t.id,
                     t.ma_tham_chieu_client AS client_reference,
-                    t.trang_thai AS status,
+                    CASE
+                      WHEN t.la_demo
+                       AND t.trang_thai = 'pending'
+                       AND COALESCE(t.expired_at, t.created_at + INTERVAL '15 minutes') <= NOW()
+                      THEN 'expired'
+                      ELSE t.trang_thai
+                    END AS status,
                     t.so_tien_vnd AS amount_vnd,
                     t.nha_cung_cap AS provider,
                     t.phuong_thuc AS payment_method,
@@ -50,13 +56,14 @@ final class StudentBillingRepository
                     t.loai_giao_dich AS transaction_type,
                     t.created_at,
                     t.completed_at AS demo_completed_at,
+                    COALESCE(t.expired_at, CASE WHEN t.la_demo THEN t.created_at + INTERVAL '15 minutes' ELSE NULL END) AS expires_at,
                     COALESCE(t.ten_goi, p.ten_goi, p2.ten_goi) AS plan_name,
                     COALESCE(p.so_ngay, p2.so_ngay) AS duration_days
              FROM giao_dich t
              LEFT JOIN goi_pre p ON p.id = t.goi_id
              LEFT JOIN goi_pre p2 ON t.goi_id IS NULL AND p2.ma_goi = t.ma_goi
              WHERE t.ma_tai_khoan = :acc
-             ORDER BY t.created_at DESC LIMIT 100'
+             ORDER BY t.created_at DESC LIMIT 100"
         );
         $stmt->execute([':acc' => $accountId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -152,15 +159,15 @@ final class StudentBillingRepository
             <<<'SQL'
             INSERT INTO giao_dich(
               ma_giao_dich, ma_tai_khoan, goi_id, ma_goi, ma_tham_chieu_client, ten_goi, so_tien_vnd, phuong_thuc,
-              nha_cung_cap, loai_giao_dich, la_demo, du_lieu_doi_soat
+              nha_cung_cap, loai_giao_dich, la_demo, expired_at, du_lieu_doi_soat
             )
             VALUES (
               gen_random_uuid()::text, :acc, CAST(:goi_id AS uuid), :ma_goi, :ref, :name, :amt, :method,
-              'pre_demo', 'demo', true,
+              'pre_demo', 'demo', true, NOW() + INTERVAL '15 minutes',
               jsonb_build_object('plan_code', CAST(:code AS text), 'canonical_plan_code', CAST(:canon AS text))
             )
             ON CONFLICT (ma_tai_khoan, ma_tham_chieu_client) WHERE ma_tham_chieu_client IS NOT NULL DO NOTHING
-            RETURNING id, ma_tham_chieu_client AS client_reference, trang_thai AS status, ma_goi
+            RETURNING id, ma_tham_chieu_client AS client_reference, trang_thai AS status, ma_goi, so_tien_vnd AS amount_vnd, created_at, expired_at AS expires_at
             SQL
         );
         $stmt->execute([
@@ -192,12 +199,16 @@ final class StudentBillingRepository
                ma_goi,
                ten_goi,
                so_tien_vnd,
+               trang_thai,
+               created_at,
+               expired_at,
+               (COALESCE(expired_at, created_at + INTERVAL '15 minutes') <= NOW()) AS is_expired,
                du_lieu_doi_soat->>'plan_code' AS plan_code,
                du_lieu_doi_soat->>'canonical_plan_code' AS canonical_plan_code
              FROM giao_dich
              WHERE ma_tham_chieu_client = :ref
                AND ma_tai_khoan = :acc
-               AND trang_thai = 'pending'
+               AND trang_thai IN ('pending', 'expired')
                AND la_demo = true
                AND nha_cung_cap = 'pre_demo'
              FOR UPDATE"
@@ -205,6 +216,22 @@ final class StudentBillingRepository
         $stmt->execute([':ref' => $reference, ':acc' => $accountId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
+    }
+
+    public function markPreDemoExpired(string $accountId, string $reference): void
+    {
+        $stmt = $this->pdo->prepare(
+            "UPDATE giao_dich
+             SET trang_thai = 'expired',
+                 expired_at = COALESCE(expired_at, created_at + INTERVAL '15 minutes'),
+                 updated_at = NOW()
+             WHERE ma_tham_chieu_client = :ref
+               AND ma_tai_khoan = :acc
+               AND trang_thai = 'pending'
+               AND la_demo = true
+               AND nha_cung_cap = 'pre_demo'"
+        );
+        $stmt->execute([':ref' => $reference, ':acc' => $accountId]);
     }
 
     /**

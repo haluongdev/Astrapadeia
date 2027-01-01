@@ -35,7 +35,18 @@ export const preApi = {
 
   /** QR/OTP bridge used by the mock payment modal. */
   createDemo: (body: { clientReference: string; planCode: string; method: DemoPaymentMethod }) =>
-    pre.post<{ transaction: { id: string; client_reference: string; status: string }; simulation: true }>('/demo-transactions', body),
+    pre.post<{
+      transaction: {
+        id: string;
+        client_reference: string;
+        status: string;
+        ma_goi?: string;
+        amount_vnd?: number;
+        created_at?: string;
+        expires_at?: string;
+      };
+      simulation: true;
+    }>('/demo-transactions', body),
   completeDemo: (clientReference: string) =>
     pre.post<{
       transaction: any;

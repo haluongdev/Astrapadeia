@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { systemDashboardApi, systemSettingsApi, type AuditLogRow } from '../services/adminApi';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { formatAuditActor } from '../utils/qtvPhase2Helpers';
 import { summarizeOverviewOpsHealth } from '../utils/qtvPhase3Helpers';
 import { formatAuditTarget, isAbortError } from '../utils/qtvPhase4Helpers';
+import { DualRevenueBarChart } from './admin/DualRevenueBarChart';
+import type { DailyDualPoint } from '../utils/qtvBillingHelpers';
 import './QtvSystemPanels.css';
 
 export { formatAuditActor };
@@ -21,8 +23,10 @@ export function SystemRealPanel({ view }: { view: View }) {
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Overview date filter
+  // Overview date filter & dual revenue chart toggle
   const [days, setDays] = useState<number>(30);
+  const [overviewBillingChannel, setOverviewBillingChannel] = useState<'demo' | 'real'>('demo');
+  const overviewChannelTouchedRef = useRef(false);
 
   // Audit Log filters
   const [page, setPage] = useState(1);
@@ -62,6 +66,11 @@ export function SystemRealPanel({ view }: { view: View }) {
             );
       if (signal?.aborted) return;
       setData(next);
+      if (view === 'overview' && !overviewChannelTouchedRef.current && next) {
+        const realCount = Number(next?.revenue?.paidTransactions ?? 0);
+        const isSim = next?.paymentRuntime?.simulationEnabled !== false;
+        setOverviewBillingChannel(realCount > 0 && !isSim ? 'real' : realCount > 0 && Number(next?.demoBilling?.completedCount ?? 0) === 0 ? 'real' : 'demo');
+      }
     } catch (e) {
       if (isAbortError(e) || signal?.aborted) return;
       setErr(e instanceof Error ? e.message : 'Không tải được dữ liệu');
@@ -88,6 +97,30 @@ export function SystemRealPanel({ view }: { view: View }) {
   }
 
   const totalAuditPages = Math.max(1, Math.ceil(Number(data?.total ?? 0) / 30));
+
+  const overviewDualSeries: DailyDualPoint[] = useMemo(() => {
+    if (view !== 'overview' || !Array.isArray(data?.dailyRevenue)) return [];
+    const demoByDate = new Map<string, { amountVnd: number; transactions: number }>();
+    if (Array.isArray(data?.dailyDemoBilling)) {
+      for (const d of data.dailyDemoBilling) {
+        demoByDate.set(String(d.date), {
+          amountVnd: Number(d.amountVnd ?? 0),
+          transactions: Number(d.transactions ?? 0),
+        });
+      }
+    }
+    return data.dailyRevenue.map((r: any) => {
+      const dm = demoByDate.get(String(r.date));
+      return {
+        date: String(r.date),
+        realRevenueVnd: Number(r.revenueVnd ?? 0),
+        realTransactions: Number(r.transactions ?? 0),
+        demoAmountVnd: dm?.amountVnd ?? 0,
+        demoCompletedCount: dm?.transactions ?? 0,
+        demoPendingCount: 0,
+      };
+    });
+  }, [view, data]);
 
   return (
     <div className="qtv-sys-root space-y-5">
@@ -160,12 +193,82 @@ export function SystemRealPanel({ view }: { view: View }) {
               <span className="qtv-sys-text-secondary">
                 Theo vai trò: {(data.roles || []).map((r: any) => `${r.id}: ${r.accounts}`).join(' • ')}
               </span>
-              {data.conversion && (
-                <span className="qtv-sys-badge-info rounded-full px-2.5 py-0.5 font-semibold">
-                  PRE Conversion: {data.conversion.active_pre}/{data.conversion.total_students} ({data.conversion.conversion_pct}%)
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {data.paymentRuntime && (
+                  <span
+                    className={`${
+                      data.paymentRuntime.simulationEnabled ? 'qtv-sys-badge-warn' : 'qtv-sys-badge-ok'
+                    } rounded-full px-2.5 py-0.5 font-semibold`}
+                  >
+                    {data.paymentRuntime.simulationEnabled ? 'Thanh toán: Demo' : 'Thanh toán: Production'}
+                    {' · '}
+                    {data.paymentRuntime.salesEnabled ? 'Đang mở bán' : 'Tạm ngưng bán'}
+                  </span>
+                )}
+                {data.conversion && (
+                  <span className="qtv-sys-badge-info rounded-full px-2.5 py-0.5 font-semibold">
+                    PRE Conversion: {data.conversion.active_pre}/{data.conversion.total_students} ({data.conversion.conversion_pct}%)
+                  </span>
+                )}
+              </div>
             </div>
+
+            {/* Read-only Dual Billing Summary (Real vs Demo) + Compact Chart */}
+            {(data.revenue || data.demoBilling) && (
+              <div className="space-y-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="qtv-sys-card-alt p-3.5 rounded-xl border-l-4 border-l-emerald-500">
+                    <p className="qtv-sys-text-muted text-xs font-semibold">Doanh thu Thực kỳ (Paid)</p>
+                    <strong className="qtv-sys-text-primary text-lg font-bold block mt-0.5">
+                      {Number(data.revenue?.paidVnd ?? 0).toLocaleString('vi-VN')} ₫
+                    </strong>
+                    <span className="qtv-sys-text-muted text-[11px]">
+                      {data.revenue?.paidTransactions ?? 0} giao dịch thực · Chờ: {data.revenue?.pendingTransactions ?? 0}
+                    </span>
+                  </div>
+                  <div className="qtv-sys-card-alt p-3.5 rounded-xl border-l-4 border-l-cyan-500">
+                    <p className="qtv-sys-text-muted text-xs font-semibold">Nâng cấp Demo kỳ (Sandbox)</p>
+                    <strong className="qtv-sys-text-primary text-lg font-bold block mt-0.5">
+                      {Number(data.demoBilling?.completedVnd ?? 0).toLocaleString('vi-VN')} ₫
+                    </strong>
+                    <span className="qtv-sys-text-muted text-[11px]">
+                      {data.demoBilling?.completedCount ?? 0} lượt hoàn tất · {data.demoBilling?.pendingCount ?? 0} đang chờ
+                    </span>
+                  </div>
+                  <div className="qtv-sys-card-alt p-3.5 rounded-xl border-l-4 border-l-indigo-500">
+                    <p className="qtv-sys-text-muted text-xs font-semibold">Học sinh PRE đang hoạt động</p>
+                    <strong className="qtv-sys-text-primary text-lg font-bold block mt-0.5">
+                      {data.conversion?.active_pre ?? 0}
+                      <span className="qtv-sys-text-muted text-xs font-normal"> / {data.conversion?.total_students ?? 0}</span>
+                    </strong>
+                    <span className="qtv-sys-text-muted text-[11px]">
+                      Chuyển đổi: {data.conversion?.conversion_pct ?? 0}%
+                    </span>
+                  </div>
+                  <div className="qtv-sys-card-alt p-3.5 rounded-xl border-l-4 border-l-amber-500">
+                    <p className="qtv-sys-text-muted text-xs font-semibold">Hoạt động học tập trong kỳ</p>
+                    <strong className="qtv-sys-text-primary text-lg font-bold block mt-0.5">
+                      {Number(data.learningAttempts ?? 0) + Number(data.examAttempts ?? 0)}
+                    </strong>
+                    <span className="qtv-sys-text-muted text-[11px]">
+                      Học/Luyện: {data.learningAttempts ?? 0} · Thi: {data.examAttempts ?? 0} · AI: {data.aiQuestions ?? 0}
+                    </span>
+                  </div>
+                </div>
+
+                {overviewDualSeries.length > 0 && (
+                  <DualRevenueBarChart
+                    series={overviewDualSeries}
+                    channel={overviewBillingChannel}
+                    onChannelChange={(next) => {
+                      overviewChannelTouchedRef.current = true;
+                      setOverviewBillingChannel(next);
+                    }}
+                    compact
+                  />
+                )}
+              </div>
+            )}
 
             {(() => {
               const ops = summarizeOverviewOpsHealth(data);

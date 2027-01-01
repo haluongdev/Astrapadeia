@@ -239,7 +239,78 @@ export const systemSettingsApi = {
     management.post<{ ok: boolean; status: string }>(`/deletion-requests/${id}/review`, { status, reason }),
 };
 
+export interface PaymentRuntimeStatus {
+  mode: 'simulation' | 'production';
+  configuredMode: string;
+  simulationEnabled: boolean;
+  salesEnabled: boolean;
+  providerConfigured: boolean;
+  providers: {
+    payos: boolean;
+    vnpay: boolean;
+    momo: boolean;
+  };
+}
+
+export interface VipDualDailyPoint {
+  date: string;
+  realRevenueVnd: number;
+  realTransactions: number;
+  demoAmountVnd: number;
+  demoCompletedCount: number;
+  demoPendingCount: number;
+}
+
+export interface VipPlanBreakdownRow {
+  ma_goi: string;
+  plan_name: string;
+  duration_days: number;
+  price_vnd: number;
+  active: boolean;
+  real_revenue_vnd: number;
+  real_count: number;
+  demo_amount_vnd: number;
+  demo_count: number;
+  active_subscriptions: number;
+}
+
+export interface VipMethodBreakdownRow {
+  method: string;
+  real_revenue_vnd: number;
+  real_count: number;
+  demo_amount_vnd: number;
+  demo_count: number;
+}
+
+export interface VipReportFullResponse {
+  daily: any[];
+  monthly: any[];
+  dailySeries?: VipDualDailyPoint[];
+  conversion: {
+    total_students: number;
+    active_pre: number;
+    conversion_pct: number;
+    expiring_soon?: number;
+    by_source?: Record<string, number>;
+  };
+  summary?: Record<string, any>;
+  demoSummary?: Record<string, any>;
+  planBreakdown?: VipPlanBreakdownRow[];
+  methodBreakdown?: VipMethodBreakdownRow[];
+  range?: { start: string; end: string; days: number; timezone: string };
+  paymentRuntime?: PaymentRuntimeStatus;
+  note: string;
+}
+
 export const vipManagementApi = {
+  overview: (status?: string, signal?: AbortSignal) =>
+    management.get<{
+      plans?: any[];
+      transactions?: any[];
+      monthlyRevenue?: any[];
+      paymentRuntime?: PaymentRuntimeStatus;
+      note: string;
+    }>('/vip/overview', { query: status ? { status } : undefined, signal }),
   listPlans: (signal?: AbortSignal) => management.get<{ items: any[] }>('/vip/plans', { signal }),
   createPlan: (body: Record<string, unknown>) => management.post<any>('/vip/plans', body),
   updatePlan: (id: string, body: Record<string, unknown>) => management.patch<any>(`/vip/plans/${id}`, body),
@@ -257,7 +328,7 @@ export const vipManagementApi = {
     query?: { status?: string; q?: string; page?: number; limit?: number },
     signal?: AbortSignal
   ) =>
-    management.get<{ items: any[]; total: number; page: number; limit: number; summary?: Record<string, number> }>(
+    management.get<{ items: any[]; total: number; page: number; limit: number; summary?: Record<string, any> }>(
       '/vip/subscriptions',
       { query, signal }
     ),
@@ -275,24 +346,92 @@ export const vipManagementApi = {
   transactions: (status?: string, signal?: AbortSignal) =>
     management.get<{ items: any[]; note: string }>('/vip/transactions', { query: { status }, signal }),
   transactionsDetailed: (
-    query: { status?: string; account?: string; days?: number; page?: number; limit?: number },
+    query: {
+      status?: string;
+      method?: string;
+      account?: string;
+      days?: number;
+      start?: string;
+      end?: string;
+      page?: number;
+      limit?: number;
+    },
     signal?: AbortSignal
   ) =>
-    management.get<{ items: any[]; total?: number; page?: number; limit?: number; providerConfigured: boolean; note: string }>(
-      '/vip/transactions-detailed',
-      { query, signal }
-    ),
+    management.get<{
+      items: any[];
+      total?: number;
+      page?: number;
+      limit?: number;
+      range?: { start: string; end: string; days: number; timezone: string };
+      providerConfigured: boolean;
+      note: string;
+    }>('/vip/transactions-detailed', { query, signal }),
   transactionDetail: (id: string) => management.get<{ item: any }>(`/vip/transactions/${id}`),
+  cancelPendingTransaction: (id: string, reason: string, status: 'cancelled' | 'expired' = 'cancelled') =>
+    management.post<{ ok: boolean; transaction: any }>(
+      `/vip/transactions/${encodeURIComponent(id)}/cancel-pending`,
+      { reason, status }
+    ),
   reconciliation: (signal?: AbortSignal) =>
-    management.get<{ items: any[]; requiresProviderConnection: boolean; note: string }>('/vip/reconciliation', { signal }),
+    management.get<{
+      items: any[];
+      stalePending?: any[];
+      demoStalePending?: any[];
+      requiresProviderConnection: boolean;
+      checkedAt?: string;
+      note: string;
+    }>('/vip/reconciliation', { signal }),
+  reconcileAction: () =>
+    management.post<{
+      items: any[];
+      stalePending?: any[];
+      demoStalePending?: any[];
+      requiresProviderConnection: boolean;
+      checkedAt?: string;
+      note: string;
+    }>('/vip/transactions/reconcile', {}),
   report: (signal?: AbortSignal) => management.get<{ monthly: any[]; note: string }>('/vip/report', { signal }),
-  reportFull: (days?: number, signal?: AbortSignal) =>
-    management.get<{ daily: any[]; monthly: any[]; conversion: any; summary?: any; note: string }>('/vip/report-full', {
-      query: { days },
-      signal,
-    }),
-  demoTransactions: (signal?: AbortSignal) =>
-    management.get<{ items: any[]; simulation: boolean }>('/vip/demo-transactions', { signal }),
+  reportFull: (
+    params?: number | { days?: number; start?: string; end?: string },
+    signal?: AbortSignal
+  ) => {
+    const query = typeof params === 'number' ? { days: params } : params;
+    return management.get<VipReportFullResponse>('/vip/report-full', { query, signal });
+  },
+  reportCsv: (query?: { days?: number; start?: string; end?: string }) =>
+    management.blob('/vip/report.csv', { query }),
+  transactionsCsv: (query?: {
+    scope?: 'all' | 'real' | 'demo';
+    status?: string;
+    method?: string;
+    account?: string;
+    days?: number;
+    start?: string;
+    end?: string;
+  }) => management.blob('/vip/transactions.csv', { query }),
+  demoTransactions: (
+    query?: {
+      status?: string;
+      method?: string;
+      q?: string;
+      days?: number;
+      start?: string;
+      end?: string;
+      page?: number;
+      limit?: number;
+    },
+    signal?: AbortSignal
+  ) =>
+    management.get<{
+      items: any[];
+      total?: number;
+      page?: number;
+      limit?: number;
+      summary?: Record<string, number>;
+      simulation: boolean;
+      notice?: string;
+    }>('/vip/demo-transactions', { query, signal }),
 };
 
 // ---------------------------------------------------------------------------

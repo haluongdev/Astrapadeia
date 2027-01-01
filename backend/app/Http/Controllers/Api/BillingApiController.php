@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Scholyx\Modules\Billing\Controllers\BillingAdminController;
 use Scholyx\Modules\Billing\Controllers\StudentBillingController;
 
@@ -96,6 +97,21 @@ final class BillingApiController
     public function reporting(Request $request): JsonResponse
     {
         return $this->adminCtrl->reporting($request);
+    }
+
+    public function cancelPendingTransaction(Request $request): JsonResponse
+    {
+        return $this->adminCtrl->cancelPendingTransaction($request);
+    }
+
+    public function reportCsv(Request $request): Response
+    {
+        return $this->adminCtrl->reportCsv($request);
+    }
+
+    public function transactionsCsv(Request $request): Response
+    {
+        return $this->adminCtrl->transactionsCsv($request);
     }
 
     public function demoTransactions(Request $request): JsonResponse

@@ -33,6 +33,7 @@ import {
   type VipPlanCard,
 } from '../utils/studentPhase2Helpers';
 import { evaluateVipCheckoutGate, formatVipCheckoutError } from '../utils/qtvPhase2Helpers';
+import { computeQrRemainingSeconds, isQrExpiredError } from '../utils/qtvBillingHelpers';
 import { Transaction } from '../types';
 import confetti from 'canvas-confetti';
 
@@ -109,6 +110,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
   // Pending QR payment state
   const [activeQRTransaction, setActiveQRTransaction] = useState<Transaction | null>(null);
   const [timeLeftSeconds, setTimeLeftSeconds] = useState<number>(900); // 15 mins
+  const [isRegeneratingQR, setIsRegeneratingQR] = useState<boolean>(false);
   const [isScanningSimulation, setIsScanningSimulation] = useState<boolean>(false);
   const [scanStep, setScanStep] = useState<number>(0);
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -117,11 +119,19 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
   const [selectedInvoiceTxn, setSelectedInvoiceTxn] = useState<Transaction | null>(null);
   const [modalNotice, setModalNotice] = useState<string | null>(null);
 
-  // 15-minute countdown for QR
+  // 15-minute countdown for QR synced to server expiresAtIso
   useEffect(() => {
     if (activeTab !== 'qr_checkout' || !activeQRTransaction) return;
+    if (activeQRTransaction.expiresAtIso) {
+      setTimeLeftSeconds(computeQrRemainingSeconds(activeQRTransaction.expiresAtIso));
+    }
     const interval = setInterval(() => {
-      setTimeLeftSeconds(prev => {
+      setTimeLeftSeconds((prev) => {
+        if (activeQRTransaction.expiresAtIso) {
+          const next = computeQrRemainingSeconds(activeQRTransaction.expiresAtIso);
+          if (next <= 0) clearInterval(interval);
+          return next;
+        }
         if (prev <= 1) {
           clearInterval(interval);
           return 0;
@@ -144,6 +154,8 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     hasVipPermission: hasVipSelfPermission,
   });
 
+  const isQrExpired = timeLeftSeconds <= 0;
+
   // Launch QR Code Checkout
   const handleStartQRCheckout = async () => {
     if (!checkoutGate.allowed) {
@@ -152,18 +164,50 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     }
     if (!currentPlan) return;
     try {
+      setModalNotice(null);
       const txn = await createPendingQRTransaction(currentPlan.code, paymentMethod);
       setActiveQRTransaction(txn);
-      setTimeLeftSeconds(900);
+      setTimeLeftSeconds(computeQrRemainingSeconds(txn.expiresAtIso));
       setActiveTab('qr_checkout');
     } catch (error) {
       setModalNotice(formatVipCheckoutError(error, 'Không tạo được giao dịch mô phỏng'));
     }
   };
 
+  // Tạo mã QR mới khi mã hiện tại đã hết hạn 15 phút
+  const handleRegenerateQR = async () => {
+    if (isRegeneratingQR) return;
+    if (!checkoutGate.allowed) {
+      setModalNotice(checkoutGate.message || 'Không thể tạo mã QR mới lúc này.');
+      return;
+    }
+    const targetPlanCode = activeQRTransaction?.planId || currentPlan?.code;
+    const targetMethod =
+      activeQRTransaction?.paymentMethod && activeQRTransaction.paymentMethod !== 'credit'
+        ? activeQRTransaction.paymentMethod
+        : paymentMethod;
+    if (!targetPlanCode) return;
+
+    setIsRegeneratingQR(true);
+    setModalNotice(null);
+    try {
+      const txn = await createPendingQRTransaction(targetPlanCode, targetMethod);
+      setActiveQRTransaction(txn);
+      setTimeLeftSeconds(computeQrRemainingSeconds(txn.expiresAtIso));
+    } catch (error) {
+      setModalNotice(formatVipCheckoutError(error, 'Không tạo được mã QR mới'));
+    } finally {
+      setIsRegeneratingQR(false);
+    }
+  };
+
   // Xác nhận thanh toán nhanh < 1s (tổng thời gian ~350ms)
   const handleSimulateWalletScan = async () => {
     if (!activeQRTransaction || isScanningSimulation) return;
+    if (isQrExpired) {
+      setModalNotice('Mã QR thanh toán đã hết hạn (quá 15 phút). Vui lòng bấm "Tạo mã QR mới" để tiếp tục.');
+      return;
+    }
     setIsScanningSimulation(true);
     setScanStep(2);
     setModalNotice(null);
@@ -190,6 +234,11 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
     } catch (error) {
       setIsScanningSimulation(false);
       setScanStep(0);
+      if (isQrExpiredError(error)) {
+        setTimeLeftSeconds(0);
+        setActiveQRTransaction((prev) => (prev ? { ...prev, status: 'expired' } : prev));
+        void refreshTransactions();
+      }
       setModalNotice(formatVipCheckoutError(error, 'Không xử lý được giao dịch'));
     }
   };
@@ -590,13 +639,42 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
         {/* TAB 2: QR CHECKOUT WITH LIVE SIMULATION */}
         {activeTab === 'qr_checkout' && activeQRTransaction && (
           <div className="space-y-6">
-            <div className="p-4 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2 text-cyan-300 text-xs font-semibold">
-                <Clock className="w-4 h-4 animate-spin text-cyan-400" />
-                <span>Mã QR có hiệu lực trong: <strong className="text-white font-mono text-sm">{formatTimer(timeLeftSeconds)}</strong></span>
+            <div
+              className={`p-4 rounded-2xl border flex items-center justify-between gap-4 ${
+                isQrExpired
+                  ? 'bg-rose-500/15 border-rose-500/40'
+                  : 'bg-cyan-500/10 border-cyan-500/30'
+              }`}
+            >
+              <div
+                className={`flex items-center gap-2 text-xs font-semibold ${
+                  isQrExpired ? 'text-rose-200' : 'text-cyan-300'
+                }`}
+              >
+                <Clock
+                  className={`w-4 h-4 ${
+                    isQrExpired ? 'text-rose-400' : 'animate-spin text-cyan-400'
+                  }`}
+                />
+                {isQrExpired ? (
+                  <span>
+                    Mã QR đã hết hạn sau 15 phút (<strong className="text-white font-mono">00:00</strong>). Vui lòng tạo mã QR mới.
+                  </span>
+                ) : (
+                  <span>
+                    Mã QR có hiệu lực trong:{' '}
+                    <strong className="text-white font-mono text-sm">{formatTimer(timeLeftSeconds)}</strong>
+                  </span>
+                )}
               </div>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-cyan-400/20 text-cyan-300 border border-cyan-400/30 font-bold">
-                {activeQRTransaction.paymentMethod.toUpperCase()} DYNAMIC QR
+              <span
+                className={`text-[11px] px-2.5 py-0.5 rounded-full border font-bold shrink-0 ${
+                  isQrExpired
+                    ? 'bg-rose-500/20 text-rose-200 border-rose-400/40'
+                    : 'bg-cyan-400/20 text-cyan-300 border-cyan-400/30'
+                }`}
+              >
+                {isQrExpired ? 'QR HẾT HẠN' : `${activeQRTransaction.paymentMethod.toUpperCase()} DYNAMIC QR`}
               </span>
             </div>
 
@@ -771,10 +849,27 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                   </p>
 
                   <div className="space-y-2 pt-1">
+                    {isQrExpired && (
+                      <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200 space-y-2">
+                        <p className="font-bold text-rose-300">
+                          Mã QR giao dịch {activeQRTransaction.id} đã quá thời hạn 15 phút và không thể xác nhận.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={isRegeneratingQR || !checkoutGate.allowed}
+                          onClick={() => void handleRegenerateQR()}
+                          className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50"
+                        >
+                          <RotateCcw className={`w-4 h-4 ${isRegeneratingQR ? 'animate-spin' : ''}`} />
+                          <span>{isRegeneratingQR ? 'Đang tạo mã QR mới...' : 'Tạo mã QR mới'}</span>
+                        </button>
+                      </div>
+                    )}
+
                     <button
-                      disabled={isScanningSimulation}
+                      disabled={isScanningSimulation || isQrExpired}
                       onClick={handleSimulateWalletScan}
-                      className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 via-indigo-500 to-purple-600 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/20 hover:brightness-110 transition interactive-bounce disabled:opacity-50"
+                      className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 via-indigo-500 to-purple-600 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/20 hover:brightness-110 transition interactive-bounce disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isScanningSimulation ? (
                         <>
@@ -786,6 +881,11 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                               ? '🔐 Đang xác thực OTP & giao dịch...'
                               : '✅ Ngân hàng đã duyệt thành công!'}
                           </span>
+                        </>
+                      ) : isQrExpired ? (
+                        <>
+                          <AlertTriangle className="w-4 h-4 text-rose-200" />
+                          <span>Mã QR đã hết hạn (00:00) — Đã khóa xác nhận</span>
                         </>
                       ) : (
                         <>
@@ -846,8 +946,13 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                     </tr>
                   ) : transactions.map(txn => {
                     const isSuccess = txn.status === 'success';
-                    const isPending = txn.status === 'pending';
+                    const remainingSecs = txn.status === 'pending' && txn.expiresAtIso
+                      ? computeQrRemainingSeconds(txn.expiresAtIso)
+                      : null;
+                    const isExpired = txn.status === 'expired' || (remainingSecs !== null && remainingSecs <= 0);
+                    const isPending = txn.status === 'pending' && !isExpired;
                     const isRefunded = txn.status === 'refunded';
+                    const isFailed = txn.status === 'failed';
 
                     return (
                       <tr key={txn.id} className="hover:bg-white/5 transition">
@@ -870,9 +975,19 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                               Chờ quét Demo
                             </span>
                           )}
+                          {isExpired && (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
+                              Hết hạn QR
+                            </span>
+                          )}
                           {isRefunded && (
                             <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-400 border border-purple-500/30 text-[10px] font-bold">
                               Đã hoàn tiền
+                            </span>
+                          )}
+                          {isFailed && (
+                            <span className="px-2 py-0.5 rounded-full bg-slate-600/30 text-slate-300 border border-slate-500/30 text-[10px] font-bold">
+                              Đã hủy / Lỗi
                             </span>
                           )}
                         </td>
@@ -888,6 +1003,7 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                             <button
                               onClick={() => {
                                 setActiveQRTransaction(txn);
+                                setTimeLeftSeconds(computeQrRemainingSeconds(txn.expiresAtIso));
                                 setActiveTab('qr_checkout');
                               }}
                               className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-bold transition text-[11px]"
@@ -978,6 +1094,8 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
                       <span className="font-bold text-emerald-700">ĐÃ THANH TOÁN THÀNH CÔNG</span>
                     ) : selectedInvoiceTxn.status === 'pending' ? (
                       <span className="font-bold text-amber-700">CHỜ HOÀN TẤT THANH TOÁN DEMO</span>
+                    ) : selectedInvoiceTxn.status === 'expired' ? (
+                      <span className="font-bold text-rose-700">ĐÃ HẾT HẠN QR (QUÁ 15 PHÚT)</span>
                     ) : selectedInvoiceTxn.status === 'refunded' ? (
                       <span className="font-bold text-purple-700">ĐÃ HOÀN TIỀN</span>
                     ) : (
@@ -1027,11 +1145,21 @@ export const VIPPaymentModal: React.FC<VIPPaymentModalProps> = ({ isOpen, onClos
               {/* Financial summary */}
               <div className="flex flex-col sm:flex-row items-end sm:items-center justify-between border-t border-slate-200 pt-4 gap-4">
                 {/* Official Stamp */}
-                <div className="w-40 h-20 rounded-2xl border-2 border-emerald-600/60 p-2 flex flex-col items-center justify-center text-emerald-700 rotate-[-4deg] relative">
-                  <div className="text-[9px] font-bold uppercase tracking-wider">CHỨNG TỪ ĐIỆN TỬ</div>
-                  <div className="text-sm font-black uppercase text-emerald-800">ĐÃ THANH TOÁN</div>
-                  <div className="text-[8px] text-emerald-600">ASTRAPEIDIA EDUCATION CORP</div>
-                </div>
+                {selectedInvoiceTxn.status === 'success' ? (
+                  <div className="w-40 h-20 rounded-2xl border-2 border-emerald-600/60 p-2 flex flex-col items-center justify-center text-emerald-700 rotate-[-4deg] relative">
+                    <div className="text-[9px] font-bold uppercase tracking-wider">CHỨNG TỪ ĐIỆN TỬ</div>
+                    <div className="text-sm font-black uppercase text-emerald-800">ĐÃ THANH TOÁN</div>
+                    <div className="text-[8px] text-emerald-600">ASTRAPEIDIA EDUCATION CORP</div>
+                  </div>
+                ) : (
+                  <div className="w-44 h-20 rounded-2xl border-2 border-amber-600/60 p-2 flex flex-col items-center justify-center text-amber-800 rotate-[-3deg] relative">
+                    <div className="text-[9px] font-bold uppercase tracking-wider">PHIẾU TẠM TÍNH</div>
+                    <div className="text-xs font-black uppercase text-amber-900">
+                      {selectedInvoiceTxn.status === 'expired' ? 'ĐÃ HẾT HẠN QR' : 'CHƯA THANH TOÁN'}
+                    </div>
+                    <div className="text-[8px] text-amber-700">ASTRAPEIDIA EDUCATION CORP</div>
+                  </div>
+                )}
 
                 <div className="w-full sm:w-64 space-y-1 text-xs">
                   <div className="flex justify-between text-slate-500">

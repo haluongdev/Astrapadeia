@@ -162,8 +162,11 @@ final class LaravelApiCompatibilityTest extends TestCaseHelper
             self::assertSame(200, $renewed['status'], $renewed['rawBody']);
             $subscriptions->execute([':id' => $student['accountId']]);
             $windows = $subscriptions->fetchAll();
-            self::assertCount(2, $windows);
-            self::assertSame($firstWindow[0]['ngay_het_han'], $windows[1]['ngay_bat_dau']);
+            self::assertCount(1, $windows, 'Gia hạn qua webhook phải cộng dồn trên duy nhất 1 bản ghi active trong dang_ky_pre');
+            self::assertGreaterThan(
+                strtotime((string)$firstWindow[0]['ngay_het_han']),
+                strtotime((string)$windows[0]['ngay_het_han'])
+            );
             $txKind = $pdo->prepare('SELECT loai_giao_dich FROM giao_dich WHERE id=:id');
             $txKind->execute([':id' => $renewalId]);
             self::assertSame('gia_han', $txKind->fetchColumn());

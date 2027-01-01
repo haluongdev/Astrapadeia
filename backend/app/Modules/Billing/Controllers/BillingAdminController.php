@@ -8,6 +8,7 @@ use App\Http\Support\ScholyxJsonResponse;
 use App\Http\Support\ScholyxRequestInput;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Scholyx\Modules\Billing\Services\BillingAdminService;
 
 final class BillingAdminController
@@ -23,7 +24,9 @@ final class BillingAdminController
 
     public function overview(Request $req): JsonResponse
     {
-        return ScholyxJsonResponse::noStore($this->service->overview($req->query('status')));
+        return ScholyxJsonResponse::noStore(
+            $this->service->overview(ScholyxRequestInput::actorId($req), $req->query('status'))
+        );
     }
 
     public function createPlan(Request $req): JsonResponse
@@ -104,8 +107,39 @@ final class BillingAdminController
         return ScholyxJsonResponse::noStore($this->service->reporting($req->query()));
     }
 
+    public function cancelPendingTransaction(Request $req): JsonResponse
+    {
+        return ScholyxJsonResponse::noStore(
+            $this->service->cancelPendingTransaction(
+                ScholyxRequestInput::actorId($req),
+                (string)ScholyxRequestInput::route($req, 'id', ''),
+                ScholyxRequestInput::body($req)
+            )
+        );
+    }
+
+    public function reportCsv(Request $req): Response
+    {
+        $csv = $this->service->reportCsv($req->query());
+        return response("\xEF\xBB\xBF" . $csv, 200, [
+            'Content-Type' => 'text/csv; charset=utf-8',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Content-Disposition' => 'attachment; filename="astrapeidia-vip-revenue.csv"',
+        ]);
+    }
+
+    public function transactionsCsv(Request $req): Response
+    {
+        $csv = $this->service->transactionsCsv($req->query());
+        return response("\xEF\xBB\xBF" . $csv, 200, [
+            'Content-Type' => 'text/csv; charset=utf-8',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Content-Disposition' => 'attachment; filename="astrapeidia-vip-transactions.csv"',
+        ]);
+    }
+
     public function demoTransactions(Request $req): JsonResponse
     {
-        return ScholyxJsonResponse::noStore($this->service->demoTransactions());
+        return ScholyxJsonResponse::noStore($this->service->demoTransactions($req->query()));
     }
 }
