@@ -76,6 +76,8 @@ final class AIService
         $raw = trim((string)($preferred ?? ''));
         $aliasMap = [
             'gemini-4-hydrogen' => 'gemini-2.5-flash',
+            'gemini-3.5-flash-lite' => 'gemini-2.5-flash',
+            'gemini-3.5-flash' => 'gemini-2.5-flash',
         ];
         $mapped = $aliasMap[strtolower($raw)] ?? $raw;
 
@@ -83,7 +85,6 @@ final class AIService
             $mapped !== '' ? $mapped : 'gemini-2.5-flash',
             'gemini-2.5-flash',
             'gemini-2.5-flash-lite',
-            'gemini-3.5-flash-lite',
             'gemini-flash-latest',
         ])));
     }
