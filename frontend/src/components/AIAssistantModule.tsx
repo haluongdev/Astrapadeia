@@ -24,7 +24,10 @@ import {
   Target,
   PenTool,
   ChevronRight,
-  ScanText
+  ScanText,
+  Copy,
+  Check,
+  Languages
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { hasActivePermission } from '../routes/screenRegistry';
@@ -336,6 +339,8 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
   const [attachedAudio, setAttachedAudio] = useState<{ base64: string; mime: string; previewUrl: string; durationSec: number; transcript?: string } | null>(null);
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordSeconds, setRecordSeconds] = useState<number>(0);
+  const [speechLang, setSpeechLang] = useState<'vi-VN' | 'en-US'>('vi-VN');
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -574,7 +579,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
       if (SpeechRec) {
         try {
           const rec = new SpeechRec();
-          rec.lang = 'vi-VN';
+          rec.lang = speechLang;
           rec.continuous = true;
           rec.interimResults = true;
           rec.onresult = (event: any) => {
@@ -640,6 +645,18 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
       }, 1000);
     } catch {
       setAiNotice('Không thể truy cập micro. Vui lòng cấp quyền micro trên trình duyệt.');
+    }
+  };
+
+  const handleCopyMessage = async (msgId: string, content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedMsgId(msgId);
+      window.setTimeout(() => {
+        setCopiedMsgId(prev => (prev === msgId ? null : prev));
+      }, 1800);
+    } catch {
+      setAiNotice('Trình duyệt không cho phép sao chép tự động.');
     }
   };
 
@@ -723,7 +740,7 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
     setThinkingProgress(25);
     setThinkingStage(
       hasMedia
-        ? 'Đang đọc đề bài từ hình ảnh/âm thanh & truy xuất kho SGK GDPT 2018...'
+        ? 'Đang đọc đề bài từ hình ảnh/âm thanh & truy xuất kho tri thức THPT...'
         : 'Đang truy xuất kho tri thức đã kiểm duyệt (RAG)...',
     );
     setAiNotice(null);
@@ -1582,6 +1599,21 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                             </button>
                             <button
                               type="button"
+                              onClick={() => void handleCopyMessage(msg.id, msg.content)}
+                              className="p-1 rounded hover:text-cyan-300 inline-flex items-center gap-1 transition"
+                              title="Sao chép lời giải"
+                            >
+                              {copiedMsgId === msg.id ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  <span className="text-[10px] text-emerald-300">Đã chép</span>
+                                </>
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => void handleMessageReport(msg)}
                               className={`p-1 rounded transition ${
                                 msg.reported
@@ -1685,10 +1717,25 @@ export const AIAssistantModule: React.FC<AIAssistantModuleProps> = ({
                     ? 'bg-rose-600 text-white border-rose-400 animate-pulse'
                     : 'bg-white/5 hover:bg-white/10 text-slate-300 hover:text-emerald-300 border-white/10'
                 }`}
-                title={isRecording ? 'Dừng ghi âm' : 'Ghi âm giọng nói để hỏi (hỗ trợ Tiếng Anh & các môn)'}
+                title={
+                  isRecording
+                    ? 'Dừng ghi âm'
+                    : `Ghi âm giọng nói (${speechLang === 'en-US' ? 'Tiếng Anh' : 'Tiếng Việt'}) để hỏi AI`
+                }
               >
                 {isRecording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                 {isRecording && <span className="text-xs font-mono">{recordSeconds}s</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSpeechLang(prev => (prev === 'vi-VN' ? 'en-US' : 'vi-VN'))}
+                disabled={isRecording}
+                className="px-2 py-2.5 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-50 text-slate-300 hover:text-cyan-300 border border-white/10 transition shrink-0 flex items-center gap-1 text-[11px] font-bold"
+                title="Chuyển ngôn ngữ nhận diện giọng nói (Tiếng Việt / Tiếng Anh)"
+              >
+                <Languages className="w-3.5 h-3.5" />
+                <span>{speechLang === 'en-US' ? 'EN' : 'VI'}</span>
               </button>
 
               <textarea

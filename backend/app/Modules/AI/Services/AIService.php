@@ -67,6 +67,28 @@ final class AIService
     }
 
     /**
+     * Chuẩn hóa chuỗi fallback model Gemini thực tế (ánh xạ các tên alias cũ để không bị 404 làm chậm phản hồi).
+     *
+     * @return string[]
+     */
+    public static function resolveGeminiModelChain(?string $preferred = null): array
+    {
+        $raw = trim((string)($preferred ?? ''));
+        $aliasMap = [
+            'gemini-4-hydrogen' => 'gemini-2.5-flash',
+        ];
+        $mapped = $aliasMap[strtolower($raw)] ?? $raw;
+
+        return array_values(array_unique(array_filter([
+            $mapped !== '' ? $mapped : 'gemini-2.5-flash',
+            'gemini-2.5-flash',
+            'gemini-2.5-flash-lite',
+            'gemini-3.5-flash-lite',
+            'gemini-flash-latest',
+        ])));
+    }
+
+    /**
      * Resolves active LLM provider, API key, and model from `.env` and PostgreSQL `system_settings`.
      *
      * @return array{provider: string, apiKey: string, model: string, baseUrl: string, source: string}
@@ -1480,7 +1502,11 @@ final class AIService
                         $recentHistory,
                         $contextHint,
                         $isExamMode,
-                        $combinedAdaptive
+                        $combinedAdaptive,
+                        is_string($prep['imageBase64'] ?? null) ? $prep['imageBase64'] : null,
+                        is_string($prep['imageMime'] ?? null) ? $prep['imageMime'] : null,
+                        is_string($prep['audioBase64'] ?? null) ? $prep['audioBase64'] : null,
+                        is_string($prep['audioMime'] ?? null) ? $prep['audioMime'] : null
                     );
                     $llmMs = (int)round((microtime(true) - $tLlm0) * 1000);
                     if ($llmDetailed !== null && is_string($llmDetailed['text'] ?? null) && trim($llmDetailed['text']) !== '') {
@@ -1840,7 +1866,11 @@ final class AIService
                                 $emit('delta', ['text' => $deltaText]);
                             }
                         },
-                        $combinedAdaptive
+                        $combinedAdaptive,
+                        is_string($prep['imageBase64'] ?? null) ? $prep['imageBase64'] : null,
+                        is_string($prep['imageMime'] ?? null) ? $prep['imageMime'] : null,
+                        is_string($prep['audioBase64'] ?? null) ? $prep['audioBase64'] : null,
+                        is_string($prep['audioMime'] ?? null) ? $prep['audioMime'] : null
                     );
                     $llmMs = (int)round((microtime(true) - $tLlm0) * 1000);
                     if (!empty($llmRes['aborted'])) {
@@ -2052,7 +2082,11 @@ final class AIService
         string $contextHint,
         bool $isExamMode,
         callable $onDelta,
-        string $adaptiveInstruction = ''
+        string $adaptiveInstruction = '',
+        ?string $imageBase64 = null,
+        ?string $imageMime = null,
+        ?string $audioBase64 = null,
+        ?string $audioMime = null
     ): array {
         if (!function_exists('curl_init') || $cfg['apiKey'] === '') {
             return ['ok' => false, 'yieldedAny' => false, 'aborted' => false, 'error' => 'Chưa cấu hình khóa LLM'];
@@ -2063,7 +2097,7 @@ final class AIService
             $contextBlocks[] = sprintf(
                 "Tài liệu: %s (Nguồn: %s)\nNội dung: %s",
                 $doc['ten_tai_lieu'] ?? '',
-                $doc['nguon'] ?? 'SGK GDPT 2018',
+                $doc['nguon'] ?? 'Chương trình THPT',
                 $doc['noi_dung'] ?? ''
             );
         }
@@ -2076,8 +2110,9 @@ final class AIService
             : '';
         $hintRule = $contextHint !== '' ? ("\nNGỮ CẢNH CÂU HỎI ĐANG XEM:\n" . $contextHint) : '';
 
-        $systemInstruction = "Bạn là Cosmos, gia sư AI ôn thi tốt nghiệp THPT của hệ thống Astrapeidia (Chương trình GDPT 2018). "
-            . "Trả lời câu hỏi học thuật THPT bằng tiếng Việt rõ ràng, từng bước, dùng LaTeX ($...$) cho công thức toán/lý/hóa, ưu tiên sử dụng thông tin từ Kho tri thức được cung cấp dưới đây và không tự bịa nguồn trích dẫn."
+        $systemInstruction = "Bạn là Cosmos, gia sư AI ôn thi tốt nghiệp THPT của hệ thống Astrapeidia. "
+            . "Trả lời câu hỏi học thuật THPT bằng tiếng Việt rõ ràng, từng bước, dùng LaTeX ($...$) cho công thức toán/lý/hóa, ưu tiên sử dụng thông tin từ Kho tri thức được cung cấp dưới đây và không tự bịa nguồn trích dẫn. "
+            . "Nếu có hình ảnh hoặc đoạn ghi âm đính kèm, hãy đọc kỹ đề bài trong ảnh hoặc lắng nghe trực tiếp đoạn ghi âm để phản hồi chính xác (nếu là luyện nói Tiếng Anh: chép lại, nhận xét phát âm & ngữ pháp)."
             . $adaptiveInstruction
             . $examRule
             . $hintRule
@@ -2207,13 +2242,39 @@ final class AIService
             return ['ok' => false, 'yieldedAny' => false, 'aborted' => false, 'error' => $lastErr];
         }
 
-        // Gemini native SSE streaming (`:streamGenerateContent?alt=sse`) kèm xoay model nếu lỗi trước token đầu tiên
+        // Gemini native SSE streaming (`:streamGenerateContent?alt=sse`) kèm đa phương thức (ảnh/âm thanh) & xoay model chuẩn
         $contents = [];
-        foreach ($messages as $m) {
+        $lastMsgIdx = count($messages) - 1;
+        foreach ($messages as $idx => $m) {
             $role = ($m['role'] ?? 'user') === 'assistant' ? 'model' : 'user';
-            $contents[] = ['role' => $role, 'parts' => [['text' => (string)($m['content'] ?? '')]]];
+            $parts = [['text' => (string)($m['content'] ?? '')]];
+            if ($idx === $lastMsgIdx && $role === 'user') {
+                if ($imageBase64 !== null && $imageBase64 !== '') {
+                    $rawImg = preg_replace('/^data:[^;]+;base64,/', '', $imageBase64) ?? '';
+                    if ($rawImg !== '' && strlen($rawImg) < 3_500_000) {
+                        $parts[] = [
+                            'inline_data' => [
+                                'mime_type' => ($imageMime !== null && $imageMime !== '') ? $imageMime : 'image/jpeg',
+                                'data' => $rawImg,
+                            ],
+                        ];
+                    }
+                }
+                if ($audioBase64 !== null && $audioBase64 !== '') {
+                    $rawAud = preg_replace('/^data:[^;]+;base64,/', '', $audioBase64) ?? '';
+                    if ($rawAud !== '' && strlen($rawAud) < 4_500_000) {
+                        $parts[] = [
+                            'inline_data' => [
+                                'mime_type' => ($audioMime !== null && $audioMime !== '') ? $audioMime : 'audio/webm',
+                                'data' => $rawAud,
+                            ],
+                        ];
+                    }
+                }
+            }
+            $contents[] = ['role' => $role, 'parts' => $parts];
         }
-        $modelsToTry = array_values(array_unique([$cfg['model'] ?: 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash']));
+        $modelsToTry = self::resolveGeminiModelChain($cfg['model'] ?? null);
         $lastError = null;
 
         foreach ($modelsToTry as $model) {
@@ -4385,14 +4446,18 @@ final class AIService
         array $history = [],
         string $contextHint = '',
         bool $isExamMode = false,
-        string $adaptiveInstruction = ''
+        string $adaptiveInstruction = '',
+        ?string $imageBase64 = null,
+        ?string $imageMime = null,
+        ?string $audioBase64 = null,
+        ?string $audioMime = null
     ): ?array {
         $contextBlocks = [];
         foreach ($docs as $doc) {
             $contextBlocks[] = sprintf(
                 "Tài liệu: %s (Nguồn: %s)\nNội dung: %s",
                 $doc['ten_tai_lieu'] ?? '',
-                $doc['nguon'] ?? 'SGK GDPT 2018',
+                $doc['nguon'] ?? 'Chương trình THPT',
                 $doc['noi_dung'] ?? ''
             );
         }
@@ -4405,8 +4470,9 @@ final class AIService
             : '';
         $hintRule = $contextHint !== '' ? ("\nNGỮ CẢNH CÂU HỎI ĐANG XEM:\n" . $contextHint) : '';
 
-        $systemInstruction = "Bạn là Cosmos, gia sư AI ôn thi tốt nghiệp THPT của hệ thống Astrapeidia (Chương trình GDPT 2018). "
-            . "Trả lời câu hỏi học thuật THPT bằng tiếng Việt rõ ràng, từng bước, dùng LaTeX ($...$) cho công thức toán/lý/hóa, ưu tiên sử dụng thông tin từ Kho tri thức được cung cấp dưới đây và không tự bịa nguồn trích dẫn."
+        $systemInstruction = "Bạn là Cosmos, gia sư AI ôn thi tốt nghiệp THPT của hệ thống Astrapeidia. "
+            . "Trả lời câu hỏi học thuật THPT bằng tiếng Việt rõ ràng, từng bước, dùng LaTeX ($...$) cho công thức toán/lý/hóa, ưu tiên sử dụng thông tin từ Kho tri thức được cung cấp dưới đây và không tự bịa nguồn trích dẫn. "
+            . "Nếu có hình ảnh hoặc đoạn ghi âm đính kèm, hãy đọc kỹ đề bài trong ảnh hoặc lắng nghe trực tiếp đoạn ghi âm để phản hồi chính xác (nếu là luyện nói Tiếng Anh: chép lại, nhận xét phát âm & ngữ pháp)."
             . $adaptiveInstruction
             . $examRule
             . $hintRule
@@ -4415,7 +4481,17 @@ final class AIService
         $messages = array_slice($history, -8);
         $messages[] = ['role' => 'user', 'content' => $prompt];
 
-        return self::invokeLlmDetailed($cfg, $systemInstruction, $messages, 0.2, 1200);
+        return self::invokeLlmDetailed(
+            $cfg,
+            $systemInstruction,
+            $messages,
+            0.2,
+            1200,
+            $imageBase64,
+            $imageMime,
+            $audioBase64,
+            $audioMime
+        );
     }
 
     /**
@@ -4643,7 +4719,11 @@ final class AIService
         string $systemInstruction,
         array $messages,
         float $temperature,
-        int $maxOutputTokens
+        int $maxOutputTokens,
+        ?string $imageBase64 = null,
+        ?string $imageMime = null,
+        ?string $audioBase64 = null,
+        ?string $audioMime = null
     ): ?array {
         if (!function_exists('curl_init') || $cfg['apiKey'] === '') {
             return null;
@@ -4699,14 +4779,40 @@ final class AIService
             ];
         }
 
-        // Gemini native REST API with automatic model fallback
+        // Gemini native REST API with multimodal (image/audio) & automatic model fallback
         $contents = [];
-        foreach ($messages as $m) {
+        $lastIdx = count($messages) - 1;
+        foreach ($messages as $idx => $m) {
             $role = ($m['role'] ?? 'user') === 'assistant' ? 'model' : 'user';
-            $contents[] = ['role' => $role, 'parts' => [['text' => (string)($m['content'] ?? '')]]];
+            $parts = [['text' => (string)($m['content'] ?? '')]];
+            if ($idx === $lastIdx && $role === 'user') {
+                if ($imageBase64 !== null && $imageBase64 !== '') {
+                    $rawImg = preg_replace('/^data:[^;]+;base64,/', '', $imageBase64) ?? '';
+                    if ($rawImg !== '' && strlen($rawImg) < 3_500_000) {
+                        $parts[] = [
+                            'inline_data' => [
+                                'mime_type' => ($imageMime !== null && $imageMime !== '') ? $imageMime : 'image/jpeg',
+                                'data' => $rawImg,
+                            ],
+                        ];
+                    }
+                }
+                if ($audioBase64 !== null && $audioBase64 !== '') {
+                    $rawAud = preg_replace('/^data:[^;]+;base64,/', '', $audioBase64) ?? '';
+                    if ($rawAud !== '' && strlen($rawAud) < 4_500_000) {
+                        $parts[] = [
+                            'inline_data' => [
+                                'mime_type' => ($audioMime !== null && $audioMime !== '') ? $audioMime : 'audio/webm',
+                                'data' => $rawAud,
+                            ],
+                        ];
+                    }
+                }
+            }
+            $contents[] = ['role' => $role, 'parts' => $parts];
         }
 
-        $modelsToTry = array_values(array_unique([$cfg['model'] ?: 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash']));
+        $modelsToTry = self::resolveGeminiModelChain($cfg['model'] ?? null);
         foreach ($modelsToTry as $model) {
             $url = sprintf(
                 'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s',
@@ -4739,10 +4845,19 @@ final class AIService
 
             if (is_string($raw) && $status >= 200 && $status < 300) {
                 $decoded = json_decode($raw, true);
-                $text = $decoded['candidates'][0]['content']['parts'][0]['text'] ?? null;
-                if (is_string($text) && trim($text) !== '') {
+                $candParts = $decoded['candidates'][0]['content']['parts'] ?? [];
+                $textChunks = [];
+                if (is_array($candParts)) {
+                    foreach ($candParts as $p) {
+                        if (is_array($p) && is_string($p['text'] ?? null)) {
+                            $textChunks[] = $p['text'];
+                        }
+                    }
+                }
+                $text = trim(implode('', $textChunks));
+                if ($text !== '') {
                     return [
-                        'text' => trim($text),
+                        'text' => $text,
                         'usage' => is_array($decoded['usageMetadata'] ?? null) ? $decoded['usageMetadata'] : null,
                         'model' => $model,
                     ];

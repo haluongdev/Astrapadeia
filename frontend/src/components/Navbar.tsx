@@ -166,31 +166,6 @@ export const Navbar: React.FC<NavbarProps> = ({
       desc: "Ôn lại toàn bộ câu đã làm sai theo từng môn",
       screen: "practice-result" as ScreenId,
     },
-    {
-      label: "Ôn Tập & Công Thức Cốt Lõi",
-      desc: "Tổng hợp lý thuyết trọng tâm các môn THPT",
-      screen: "review-progress" as ScreenId,
-      params: { tab: "review" },
-    },
-  ];
-
-  const examMenuItems: Array<{
-    label: string;
-    desc: string;
-    screen: ScreenId;
-    params?: Record<string, any>;
-  }> = [
-    {
-      label: "Kho Đề Thi Thử THPT",
-      desc: "Đề chuẩn cấu trúc 3 phần & đề các năm gần đây",
-      screen: "exam-catalog" as ScreenId,
-    },
-    {
-      label: "Tiến Độ & Phân Tích Điểm",
-      desc: "Theo dõi kết quả thi thử và mục tiêu điểm số",
-      screen: "review-progress" as ScreenId,
-      params: { tab: "progress" },
-    },
   ];
 
   const progressMenuItems = [
@@ -447,9 +422,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     isMenuEntryAllowed(item.id, item.requiredPermissions),
   );
   const visiblePracticeItems = practiceMenuItems.filter((entry) =>
-    canAccessScreen(currentUser, entry.screen).allowed,
-  );
-  const visibleExamItems = examMenuItems.filter((entry) =>
     canAccessScreen(currentUser, entry.screen).allowed,
   );
   const visibleProgressItems = progressMenuItems.filter((entry) =>
@@ -734,65 +706,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                             }}
                             className="astr-subject-dropdown-item w-full text-left px-3 py-2 rounded-xl border border-transparent transition flex flex-col"
                           >
-                            <span className="text-xs font-bold text-white">
-                              {entry.label}
-                            </span>
-                            <span className="text-[11px] text-slate-400 truncate">
-                              {entry.desc}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            }
-
-            // Menu thả cho mục Thi Thử
-            if (item.id === "exam-catalog" && isStudentOrGuest) {
-              return (
-                <div
-                  key={item.id}
-                  className="relative"
-                  onMouseEnter={() => setOpenDropdownId("exam")}
-                  onMouseLeave={() => setOpenDropdownId(null)}
-                >
-                  <button
-                    type="button"
-                    data-active={isActive ? "true" : "false"}
-                    onClick={() => navigateTo("exam-catalog")}
-                    className="astr-header-btn relative px-2.5 xl:px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{item.label}</span>
-                    <ChevronDown
-                      className={`w-3 h-3 opacity-80 transition-transform ${openDropdownId === "exam" ? "rotate-180" : ""}`}
-                    />
-                  </button>
-
-                  {openDropdownId === "exam" && (
-                    <div className="absolute left-0 top-full pt-1.5 z-50 w-72 animate-fadeIn">
-                      <div className="rounded-2xl cosmic-card p-2 border border-indigo-500/30 shadow-2xl space-y-1">
-                        <div className="px-3 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider text-cyan-400 border border-white/10 bg-white/[0.04] mb-1">
-                          Phòng Thi Thử THPT
-                        </div>
-                        {visibleExamItems.map((entry) => (
-                          <button
-                            key={entry.label}
-                            type="button"
-                            onClick={() => {
-                              const nextParams = entry.params?.openPlacement
-                                ? { ...entry.params, openPlacement: Date.now() }
-                                : entry.params;
-                              navigateTo(entry.screen, nextParams);
-                              setOpenDropdownId(null);
-                            }}
-                            className="astr-subject-dropdown-item w-full text-left px-3 py-2 rounded-xl border border-transparent transition flex flex-col"
-                          >
-                            <span className="text-xs font-bold text-white">
-                              {entry.label}
-                            </span>
+                            <div className="flex items-center justify-between gap-2 w-full">
+                              <span className="text-xs font-bold text-white">
+                                {entry.label}
+                              </span>
+                              {entry.screen === "practice-result" &&
+                                unresolvedMistakesCount > 0 && (
+                                  <span className="text-[9px] uppercase px-1.5 py-0.5 rounded font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                    {unresolvedMistakesCount}
+                                  </span>
+                                )}
+                            </div>
                             <span className="text-[11px] text-slate-400 truncate">
                               {entry.desc}
                             </span>

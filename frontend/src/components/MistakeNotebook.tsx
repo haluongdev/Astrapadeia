@@ -102,10 +102,17 @@ export const MistakeNotebook: React.FC<MistakeNotebookProps> = ({
     }
     setExplainingId(item.id);
     try {
+      const correctAnswerText =
+        typeof fallbackQ?.correctOptionIndex === 'number' && fallbackQ.options
+          ? `${['A', 'B', 'C', 'D'][fallbackQ.correctOptionIndex]}. ${fallbackQ.options[fallbackQ.correctOptionIndex]}`
+          : fallbackQ?.shortAnswerKey ||
+            (item.correctAnswer ? JSON.stringify(item.correctAnswer) : '');
+
       const res = await aiApi.explainMistake({
         questionId: item.questionId,
         questionContent: item.questionContent || fallbackQ?.content || item.topic,
         studentAnswer: item.userLastAnswer,
+        correctAnswer: correctAnswerText,
         officialExplanation: item.explanation || fallbackQ?.explanation || '',
       });
       setAiExplanations(prev => ({ ...prev, [item.id]: res.explanation }));
